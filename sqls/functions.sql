@@ -14,8 +14,7 @@
 -- `SET LOCAL client_min_messages = warning` ... `= notice` when they would emit
 -- NOTICEs. `CREATE OR REPLACE` does not emit that NOTICE.
 --
--- The template below is an example. `generate_nanoid` is defined at the end of
--- this file.
+-- The template below is an example. The real functions follow it.
 --
 -- SET LOCAL client_min_messages = warning;
 --
@@ -95,3 +94,119 @@ $$;
 
 COMMENT ON FUNCTION generate_nanoid(INT, TEXT)
     IS 'Generates a nanoid from cryptographically secure random bytes.';
+
+-- Serves one /mcp/log render in a single round-trip. The `page` CTE uses
+-- idx_mcp_access_log_user_created_at for the user filter, the created_at order
+-- and the LIMIT/OFFSET. The two optional date bounds are folded away by the
+-- planner because these calls go through sql.unsafe(), which sends an unnamed
+-- statement planned with the real values.
+--
+-- The JSON contract: {rows, total, totals}. Rows carry `id` as text (bigint) and
+-- `created_at` as an ISO 8601 UTC string, so the browser can call new Date() on
+-- it without depending on the server's DateStyle.
+CREATE OR REPLACE FUNCTION get_mcp_access_log_page_data(
+    _user_id TEXT,
+    _from    DATE,
+    _to      DATE,
+    _limit   INTEGER,
+    _offset  INTEGER
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH page AS (
+        SELECT l.id,
+               l.created_at,
+               l.tool_name,
+               l.token_id,
+               t.name AS token_name,
+               l.client_name,
+               l.client_version,
+               l.client_session_id,
+               l.ip,
+               l.purpose,
+               l.query,
+               l.tool_arguments,
+               l.success,
+               l.error_stage,
+               l.duration_ms,
+               l.embedding_ms,
+               l.embedding_model,
+               l.vectorize_calls,
+               l.vectorize_cache_hits,
+               l.embedding_tokens,
+               l.embedding_cost_usd::float8 AS embedding_cost_usd,
+               l.input_chars,
+               l.output_chars,
+               l.result_count,
+               l.result_total,
+               l.result_meta,
+               l.truncated
+          FROM mcp_access_log l
+          LEFT JOIN api_tokens t ON t.id = l.token_id
+         WHERE l.user_id = _user_id
+           AND (_from IS NULL OR l.created_at >= _from)
+           AND (_to IS NULL OR l.created_at < _to + 1)
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT _limit OFFSET _offset
+    ),
+    totals AS (
+        SELECT count(*)::int AS total,
+               coalesce(sum(l.vectorize_calls), 0)::int AS vectorize_calls,
+               coalesce(sum(l.vectorize_cache_hits), 0)::int AS vectorize_cache_hits,
+               coalesce(sum(l.embedding_tokens), 0)::int AS embedding_tokens,
+               coalesce(sum(l.embedding_cost_usd), 0)::float8 AS embedding_cost_usd
+          FROM mcp_access_log l
+         WHERE l.user_id = _user_id
+           AND (_from IS NULL OR l.created_at >= _from)
+           AND (_to IS NULL OR l.created_at < _to + 1)
+    )
+    SELECT jsonb_build_object(
+        'rows', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'id', id::text,
+                'created_at', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'tool_name', tool_name,
+                'token_id', token_id,
+                'token_name', token_name,
+                'client_name', client_name,
+                'client_version', client_version,
+                'client_session_id', client_session_id,
+                'ip', ip,
+                'purpose', purpose,
+                'query', query,
+                'tool_arguments', tool_arguments,
+                'success', success,
+                'error_stage', error_stage,
+                'duration_ms', duration_ms,
+                'embedding_ms', embedding_ms,
+                'embedding_model', embedding_model,
+                'vectorize_calls', vectorize_calls,
+                'vectorize_cache_hits', vectorize_cache_hits,
+                'embedding_tokens', embedding_tokens,
+                'embedding_cost_usd', embedding_cost_usd,
+                'input_chars', input_chars,
+                'output_chars', output_chars,
+                'result_count', result_count,
+                'result_total', result_total,
+                'result_meta', result_meta,
+                'truncated', truncated
+            ) ORDER BY created_at DESC, id DESC)
+            FROM page
+        ), '[]'::jsonb),
+        'total', (SELECT total FROM totals),
+        'totals', (
+            SELECT jsonb_build_object(
+                'vectorize_calls', vectorize_calls,
+                'vectorize_cache_hits', vectorize_cache_hits,
+                'embedding_tokens', embedding_tokens,
+                'embedding_cost_usd', embedding_cost_usd
+            )
+            FROM totals
+        )
+    );
+$$;
+
+COMMENT ON FUNCTION get_mcp_access_log_page_data(TEXT, DATE, DATE, INTEGER, INTEGER)
+    IS 'Returns one MCP access log page and its totals as one JSONB document: {rows, total, totals}. Rows carry a text id and an ISO 8601 UTC created_at.';

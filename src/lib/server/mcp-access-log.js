@@ -109,70 +109,32 @@ export async function recordMcpAccess({
 export async function getMcpAccessLogPageData({ from, to, page = 1, pageSize = 100, userId }) {
     const offset = (page - 1) * pageSize;
 
-    const conditions = [sql`l.user_id = ${userId}`];
+    // One round-trip for the page and its totals; see ADR 003. All arguments must
+    // use PostgreSQL's named form, which a tagged template cannot express.
+    const [row] = await sql.unsafe(
+        `SELECT get_mcp_access_log_page_data(
+            _user_id => $1::text,
+            _from => $2::date,
+            _to => $3::date,
+            _limit => $4::int,
+            _offset => $5::int
+        ) AS data`,
+        [userId, from, to, pageSize, offset],
+    );
 
-    if (from) conditions.push(sql`l.created_at >= ${from}::date`);
-    if (to) conditions.push(sql`l.created_at < (${to}::date + INTERVAL '1 day')`);
-
-    const where = conditions.reduce((acc, condition) => sql`${acc} AND ${condition}`);
-
-    const [rows, [totals]] = await Promise.all([
-        sql`
-            SELECT l.id,
-                   l.created_at,
-                   l.tool_name,
-                   l.token_id,
-                   t.name AS token_name,
-                   l.client_name,
-                   l.client_version,
-                   l.client_session_id,
-                   l.ip,
-                   l.purpose,
-                   l.query,
-                   l.tool_arguments,
-                   l.success,
-                   l.error_stage,
-                   l.duration_ms,
-                   l.embedding_ms,
-                   l.embedding_model,
-                   l.vectorize_calls,
-                   l.vectorize_cache_hits,
-                   l.embedding_tokens,
-                   l.embedding_cost_usd::float8 AS embedding_cost_usd,
-                   l.input_chars,
-                   l.output_chars,
-                   l.result_count,
-                   l.result_total,
-                   l.result_meta,
-                   l.truncated
-              FROM mcp_access_log l
-              LEFT JOIN api_tokens t ON t.id = l.token_id
-             WHERE ${where}
-             ORDER BY l.created_at DESC
-             LIMIT ${pageSize} OFFSET ${offset}
-        `,
-        sql`
-            SELECT count(*)::int AS total,
-                   coalesce(sum(vectorize_calls), 0)::int AS vectorize_calls,
-                   coalesce(sum(vectorize_cache_hits), 0)::int AS vectorize_cache_hits,
-                   coalesce(sum(embedding_tokens), 0)::int AS embedding_tokens,
-                   coalesce(sum(embedding_cost_usd), 0)::float8 AS embedding_cost_usd
-              FROM mcp_access_log l
-             WHERE ${where}
-        `,
-    ]);
+    const total = Number(row.data.total);
 
     return {
-        rows,
-        total: totals.total,
+        rows: row.data.rows,
+        total,
         totals: {
-            vectorizeCalls: totals.vectorize_calls,
-            vectorizeCacheHits: totals.vectorize_cache_hits,
-            embeddingTokens: totals.embedding_tokens,
-            embeddingCostUsd: totals.embedding_cost_usd,
+            vectorizeCalls: row.data.totals.vectorize_calls,
+            vectorizeCacheHits: row.data.totals.vectorize_cache_hits,
+            embeddingTokens: row.data.totals.embedding_tokens,
+            embeddingCostUsd: row.data.totals.embedding_cost_usd,
         },
         page,
-        pageCount: Math.ceil(totals.total / pageSize),
+        pageCount: Math.ceil(total / pageSize),
         from,
         to,
     };

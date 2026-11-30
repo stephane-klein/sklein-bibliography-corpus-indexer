@@ -107,9 +107,12 @@ round-trip per render. See
 Call a stored function with PostgreSQL's named-argument notation:
 
 ```sql
-SELECT get_page_data(
-    _limit => $1::int,
-    _offset => $2::int
+SELECT get_mcp_access_log_page_data(
+    _user_id => $1::text,
+    _from => $2::date,
+    _to => $3::date,
+    _limit => $4::int,
+    _offset => $5::int
 )
 ```
 

@@ -104,13 +104,43 @@ Applied now, the middleware case: `validateSession` and `validateApiToken` join 
 longer runs a second `SELECT` on `users`. A session or bearer-authenticated request
 saves one round-trip.
 
+Applied now, the first page: `/mcp/log`. Before, the page load ran its page query
+and its totals query in parallel. `src/lib/server/mcp-access-log.js` now calls
+`get_mcp_access_log_page_data(_user_id, _from, _to, _limit, _offset)`, which
+returns one document:
+
+```json
+{
+  "rows": [
+    {
+      "id": "136",
+      "created_at": "2026-11-30T16:16:07Z",
+      "tool_name": "readOnlySqlQuery",
+      "tool_arguments": {},
+      "embedding_cost_usd": 0
+    }
+  ],
+  "total": 136,
+  "totals": {
+    "vectorize_calls": 13,
+    "vectorize_cache_hits": 0,
+    "embedding_tokens": 243,
+    "embedding_cost_usd": 0.000005
+  }
+}
+```
+
+The `page` CTE walks `idx_mcp_access_log_user_created_at (user_id, created_at
+DESC)` for the user filter, the `created_at DESC` order and the `LIMIT/OFFSET`.
+The JSON aggregate carries an explicit `ORDER BY created_at DESC, id DESC`: the
+array order and the tie-break between two rows with the same timestamp are part of
+the contract instead of a planner detail. `id` is emitted as text and `created_at`
+as a UTC ISO 8601 string. The two date bounds are optional, and the planner folds
+`(_from IS NULL OR ...)` away because `sql.unsafe()` sends an unnamed statement
+planned with the real values.
+
 Recorded as follow-ups, in the order they should be taken:
 
-- `/mcp/log` — `get_mcp_access_log_page_data(_user_id, _from, _to, _limit, _offset)`
-  returns the page rows, the total and the embedding totals as one document. The
-  existing `idx_mcp_access_log_user_created_at (user_id, created_at DESC)` serves
-  the filter and the order. This is the direct equivalent of the contacts page in
-  the source doctrine.
 - `/documents/[nanoid]` — `get_document_page_data(_nanoid, _embedding_model)`
   returns the content node, the recursive outline and the book navigation. The
   JavaScript keeps `buildOutline()` and `buildBookNavigation()`.
@@ -127,12 +157,12 @@ Recorded as follow-ups, in the order they should be taken:
 - Good, because the functions live in `sqls/functions.sql` and reload idempotently:
   a body edit takes effect on the next `pnpm migrate` without a new migration.
 - Good, because the SQL is testable in isolation and documents the page contract.
+- Neutral, because `created_at` arrives as an ISO string instead of a `Date`; the
+  component already calls `new Date(row.created_at)`.
 - Bad, because `sql.unsafe()` gives up the tagged template: placeholders and the
   parameter array must stay in sync by hand.
 - Bad, because the JSON contract is not type-checked; the `COMMENT ON FUNCTION` and
   this ADR carry it.
-- Bad, because the rule is declared before any page applies it: the first page
-  conversion still has to prove the pattern on a real contract.
 
 ## Pros and Cons of the Options
 
