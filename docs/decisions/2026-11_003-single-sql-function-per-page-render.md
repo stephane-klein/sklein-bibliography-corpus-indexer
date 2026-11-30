@@ -58,11 +58,16 @@ Chosen option: **A. One stored SQL function per page render**, because it reache
 the single round-trip target with a contract that can be tested in isolation, and
 because stored functions are already a project pattern (`generate_nanoid`).
 
-Every page that needs several values derived from the database is served by a
-single stored SQL function returning one JSONB document, built with CTEs for the
+Every page's data that needs several values derived from the database is served by
+a single stored SQL function returning one JSONB document, built with CTEs for the
 page, the total and the lookups. The JavaScript `load` decodes the JSON and applies
-the presentation logic: page arithmetic, hrefs, formatting. A page render therefore
+the presentation logic: page arithmetic, hrefs, formatting. The page data therefore
 costs **one round-trip** regardless of how many values it needs.
+
+An auxiliary list (the documents author picker) or two independent scans whose
+parallelism matters (the hybrid search candidates) may stay separate parallel
+queries: serializing them into the page function adds their duration to the render.
+The measurements are recorded under "Applications".
 
 ### Conventions
 
@@ -89,6 +94,10 @@ costs **one round-trip** regardless of how many values it needs.
   browser will call `new Date()` on them, emit an ISO 8601 UTC string with
   `to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`.
 - Give the function's `ORDER BY` and filters an index that serves them.
+- Build filter conditions inside the function from typed arguments and quote every
+  value with `format('%L')`; never pass an SQL fragment into the function. When each
+  word needs its own `ILIKE` so the trigram index keeps serving the condition, this
+  means `EXECUTE`, and the function's statement is planned on every call.
 - Keep the JSON contract small and document it with `COMMENT ON FUNCTION`.
 - The same rule applies to request middleware: when the session or API token check
   needs the user row, join it into the same statement instead of running a second
@@ -139,18 +148,38 @@ as a UTC ISO 8601 string. The two date bounds are optional, and the planner fold
 `(_from IS NULL OR ...)` away because `sql.unsafe()` sends an unnamed statement
 planned with the real values.
 
-Recorded as follow-ups, in the order they should be taken:
+Applied now, the documents page. `get_documents_page_data(_q, _author_words,
+_author_names, _title_words, _kind, _embedding_model, _page, _page_size)` serves the
+list and the BM25 search: one JSONB document with the page, the counts and the
+pagination. The filters are built inside the function with `format('%L')`, one
+`ILIKE` condition per word, so the trigram indexes on `immutable_unaccent(title)`
+and `immutable_unaccent(immutable_authors_text(authors))` keep serving each
+condition. Passing the words as an array and filtering with
+`bool_and(unnest(...))` measured 39 ms against 0.5 ms for the indexed form, which
+is why the dynamic path exists.
+
+The function counts first and gives the page query literal `LIMIT` and `OFFSET`
+values: an `OFFSET` subquery made PostgreSQL re-execute the chapter-stats LATERAL,
+409 ms against 81 ms. The list filter on `kind` uses the direct `CASE` because the
+list only contains roots; `?kind=book` went from 536 ms to 83 ms.
+
+The author picker stays a separate query, run in parallel by the route: merging it
+into the page function adds its 12 ms to the render wall time instead of hiding it
+behind the page query. The hybrid search keeps its two candidate queries in
+parallel and its prepared plans: one function returning both lists ran the BM25 and
+vector scans one after the other and added about 6 ms to the render wall time. The
+page is opt-in and the saved round-trip did not pay for that latency. The query
+embedding remains outside SQL: a cache read, then the provider call on a miss.
+
+Recorded as a follow-up:
 
 - `/documents/[nanoid]` — `get_document_page_data(_nanoid, _embedding_model)`
   returns the content node, the recursive outline and the book navigation. The
   JavaScript keeps `buildOutline()` and `buildBookNavigation()`.
-- `/documents` — the search page stays out of scope for now: the query embedding is
-  computed by an external provider before any SQL runs, and the hybrid path keeps
-  several statements by construction.
 
 ### Consequences
 
-- Good, because a page render costs one round-trip instead of two or more.
+- Good, because the page data costs one round-trip instead of two or more.
 - Good, because one statement replaces several parse/plan/execute cycles and
   result-set parsings with one parse, one plan and one JSON payload to decode.
 - Good, because intermediate values stay in the database.
@@ -159,6 +188,11 @@ Recorded as follow-ups, in the order they should be taken:
 - Good, because the SQL is testable in isolation and documents the page contract.
 - Neutral, because `created_at` arrives as an ISO string instead of a `Date`; the
   component already calls `new Date(row.created_at)`.
+- Bad, because a function that builds its filters uses `EXECUTE`, so its statement
+  is planned on every call. The list and BM25 functions still measure faster than
+  the three or four prepared queries they replace.
+- Bad, because the author picker and the hybrid candidates stay separate parallel
+  queries: one function would serialize them and lengthen the render.
 - Bad, because `sql.unsafe()` gives up the tagged template: placeholders and the
   parameter array must stay in sync by hand.
 - Bad, because the JSON contract is not type-checked; the `COMMENT ON FUNCTION` and

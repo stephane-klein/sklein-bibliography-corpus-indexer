@@ -210,3 +210,392 @@ $$;
 
 COMMENT ON FUNCTION get_mcp_access_log_page_data(TEXT, DATE, DATE, INTEGER, INTEGER)
     IS 'Returns one MCP access log page and its totals as one JSONB document: {rows, total, totals}. Rows carry a text id and an ISO 8601 UTC created_at.';
+
+-- Shared by the documents page functions. Filters are built word by word so the
+-- trigram indexes on immutable_unaccent(title) and
+-- immutable_unaccent(immutable_authors_text(authors)) still serve each
+-- condition; a bool_and over an array would force a sequential scan. Values are
+-- quoted with %L: never pass SQL text into these functions.
+CREATE OR REPLACE FUNCTION documents_filter_sql(
+    _author_words TEXT[],
+    _author_names TEXT[],
+    _title_words TEXT[],
+    _kind TEXT,
+    _kind_expression TEXT
+) RETURNS TEXT
+LANGUAGE plpgsql
+STABLE
+PARALLEL SAFE
+AS $$
+DECLARE
+    _filter TEXT := 'TRUE';
+    _word   TEXT;
+    _name   TEXT;
+BEGIN
+    FOREACH _word IN ARRAY COALESCE(_author_words, '{}'::text[]) LOOP
+        _filter := _filter || format(
+            ' AND immutable_unaccent(immutable_authors_text(n.authors)) ILIKE %L',
+            '%' || immutable_unaccent(_word) || '%'
+        );
+    END LOOP;
+
+    FOREACH _name IN ARRAY COALESCE(_author_names, '{}'::text[]) LOOP
+        _filter := _filter || format(
+            ' AND EXISTS (
+                SELECT 1
+                  FROM unnest(n.authors) AS author
+                 WHERE lower(immutable_unaccent(author)) = lower(immutable_unaccent(%L))
+            )',
+            _name
+        );
+    END LOOP;
+
+    FOREACH _word IN ARRAY COALESCE(_title_words, '{}'::text[]) LOOP
+        _filter := _filter || format(
+            ' AND immutable_unaccent(n.title) ILIKE %L',
+            '%' || immutable_unaccent(_word) || '%'
+        );
+    END LOOP;
+
+    IF COALESCE(_kind, '') <> '' THEN
+        _filter := _filter || format(' AND (%s) = %L', _kind_expression, _kind);
+    END IF;
+
+    RETURN _filter;
+END;
+$$;
+
+COMMENT ON FUNCTION documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT)
+    IS 'Builds the WHERE fragment for the documents page filters, one condition per word, with %L-quoted values. Internal.';
+
+-- Serves the list mode of /documents: the root page, the counts and the
+-- pagination as one document. The filters are built inside so the per-word
+-- trigram index plans survive; the whole page data is one client round-trip.
+-- The author picker stays a separate query, run in parallel by the route: the
+-- list scans the roots and serializing it here would add its duration to the
+-- render.
+--
+-- The count runs first, then the page query receives literal LIMIT and OFFSET
+-- values. A subquery in OFFSET makes the planner re-execute the chapter-stats
+-- LATERAL; the literal keeps the plan on the primary-key order and the nested
+-- loop.
+CREATE OR REPLACE FUNCTION get_documents_list_page_data(
+    _author_words TEXT[],
+    _author_names TEXT[],
+    _title_words TEXT[],
+    _kind TEXT,
+    _embedding_model TEXT,
+    _page INTEGER,
+    _page_size INTEGER
+) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+PARALLEL SAFE
+AS $$
+DECLARE
+    _filters        TEXT;
+    _total          INTEGER;
+    _total_pages    INTEGER;
+    _page_effective INTEGER;
+    _offset         INTEGER;
+    _result         JSONB;
+BEGIN
+    -- The list only shows roots, so the kind is the direct CASE; the recursive
+    -- expression would walk every root for nothing.
+    _filters := documents_filter_sql(
+        _author_words,
+        _author_names,
+        _title_words,
+        _kind,
+        $expr$CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END$expr$
+    );
+
+    EXECUTE format(
+        'SELECT count(*)::int FROM hierarchical_content_nodes n WHERE n.parent_id IS NULL AND %s',
+        _filters
+    )
+    INTO _total;
+
+    _total_pages := CEIL(_total::numeric / _page_size)::int;
+    _page_effective := CASE
+        WHEN _total_pages > 0 THEN LEAST(GREATEST(_page, 1), _total_pages)
+        ELSE 1
+    END;
+    _offset := (_page_effective - 1) * _page_size;
+
+    EXECUTE format($query$
+        WITH page AS (
+            SELECT n.id,
+                   n.nanoid,
+                   n.title,
+                   n.authors,
+                   n.original_published_date,
+                   n.source_url,
+                   n.source_kind,
+                   CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END AS kind,
+                   COALESCE(chunks.chapter_count, 0) AS chapter_count,
+                   COALESCE(chunks.ready_chapter_count, 0) AS ready_chapter_count,
+                   COALESCE(chunks.chunk_count, 0) AS chunk_count,
+                   COALESCE(chunks.ready_chunk_count, 0) AS ready_chunk_count,
+                   COALESCE(chunks.embedded_chunk_count, 0) AS embedded_chunk_count
+              FROM hierarchical_content_nodes n
+              LEFT JOIN LATERAL (
+                  WITH RECURSIVE subtree AS (
+                      SELECT id, markdown_source_file
+                        FROM hierarchical_content_nodes
+                       WHERE id = n.id
+                      UNION ALL
+                      SELECT child.id, child.markdown_source_file
+                        FROM hierarchical_content_nodes child
+                        JOIN subtree ON child.parent_id = subtree.id
+                  ),
+                  chapter_stats AS (
+                      SELECT subtree.id,
+                             count(c.id)::int AS chunk_count,
+                             count(c.id) FILTER (
+                                 WHERE c.embedding IS NOT NULL
+                                   AND c.embedding_model = $1::text
+                                   AND c.embedding_strategy = 'standard'
+                             )::int AS ready_chunk_count,
+                             count(c.id) FILTER (WHERE c.embedding IS NOT NULL)::int AS embedded_chunk_count
+                        FROM subtree
+                        LEFT JOIN content_chunks c ON c.content_node_id = subtree.id
+                       WHERE subtree.markdown_source_file IS NOT NULL
+                       GROUP BY subtree.id
+                  )
+                  SELECT count(*)::int AS chapter_count,
+                         count(*) FILTER (
+                             WHERE chunk_count > 0 AND ready_chunk_count = chunk_count
+                         )::int AS ready_chapter_count,
+                         COALESCE(sum(chunk_count), 0)::int AS chunk_count,
+                         COALESCE(sum(ready_chunk_count), 0)::int AS ready_chunk_count,
+                         COALESCE(sum(embedded_chunk_count), 0)::int AS embedded_chunk_count
+                    FROM chapter_stats
+              ) chunks ON true
+             WHERE n.parent_id IS NULL AND %1$s
+             ORDER BY n.original_published_date DESC NULLS LAST, n.id DESC
+             LIMIT %2$s
+             OFFSET %3$s
+        ),
+        corpus AS (
+            SELECT count(*)::int AS n
+              FROM hierarchical_content_nodes
+             WHERE parent_id IS NULL
+        )
+        SELECT jsonb_build_object(
+            'mode', 'list',
+            'documents', COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'nanoid', nanoid,
+                        'title', title,
+                        'authors', to_jsonb(authors),
+                        'original_published_date', original_published_date,
+                        'source_url', source_url,
+                        'source_kind', source_kind,
+                        'kind', kind,
+                        'chapter_count', chapter_count,
+                        'ready_chapter_count', ready_chapter_count,
+                        'chunk_count', chunk_count,
+                        'ready_chunk_count', ready_chunk_count,
+                        'embedded_chunk_count', embedded_chunk_count
+                    )
+                    ORDER BY original_published_date DESC NULLS LAST, id DESC
+                )
+                FROM page
+            ), '[]'::jsonb),
+            'page', %4$s,
+            'total', %5$s,
+            'total_pages', %6$s,
+            'corpus_total', (SELECT n FROM corpus),
+            'selection_total', %5$s
+        )
+    $query$, _filters, _page_size, _offset, _page_effective, _total, _total_pages)
+    INTO _result
+    USING _embedding_model;
+
+    RETURN _result;
+END;
+$$;
+
+COMMENT ON FUNCTION get_documents_list_page_data(TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER)
+    IS 'Returns the documents list page (root nodes), its pagination, the corpus and selection totals and the author options as one JSONB document.';
+
+-- Serves one BM25 search render of /documents. pdb.snippets() runs in the page
+-- CTE, so the snippets travel with the page in the same statement.
+--
+-- The count runs first, then the page query receives literal LIMIT and OFFSET
+-- values, for the same plan reason as the list.
+CREATE OR REPLACE FUNCTION get_documents_search_page_data(
+    _q TEXT,
+    _author_words TEXT[],
+    _author_names TEXT[],
+    _title_words TEXT[],
+    _kind TEXT,
+    _page INTEGER,
+    _page_size INTEGER
+) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+PARALLEL SAFE
+AS $$
+DECLARE
+    _filters         TEXT;
+    _match           TEXT;
+    _kind_expression TEXT;
+    _total           INTEGER;
+    _total_pages     INTEGER;
+    _page_effective  INTEGER;
+    _offset          INTEGER;
+    _result          JSONB;
+BEGIN
+    _kind_expression := $expr$(
+        WITH RECURSIVE ancestors AS (
+            SELECT id, parent_id, markdown_source_file
+              FROM hierarchical_content_nodes
+             WHERE id = n.id
+            UNION ALL
+            SELECT parent.id, parent.parent_id, parent.markdown_source_file
+              FROM hierarchical_content_nodes parent
+              JOIN ancestors ON ancestors.parent_id = parent.id
+        )
+        SELECT CASE WHEN markdown_source_file IS NULL THEN 'book' ELSE 'document' END
+          FROM ancestors
+         WHERE parent_id IS NULL
+    )$expr$;
+
+    _filters := documents_filter_sql(_author_words, _author_names, _title_words, _kind, _kind_expression);
+    _match := '(n.content_fr @@@ pdb.parse($1, lenient => true) OR n.content_en @@@ pdb.parse($1, lenient => true))';
+
+    EXECUTE format(
+        'SELECT count(*)::int FROM hierarchical_content_nodes n WHERE %s AND %s',
+        _filters,
+        _match
+    )
+    INTO _total
+    USING _q;
+
+    _total_pages := CEIL(_total::numeric / _page_size)::int;
+    _page_effective := CASE
+        WHEN _total_pages > 0 THEN LEAST(GREATEST(_page, 1), _total_pages)
+        ELSE 1
+    END;
+    _offset := (_page_effective - 1) * _page_size;
+
+    EXECUTE format($query$
+        WITH page AS (
+            SELECT n.id,
+                   n.nanoid,
+                   n.title,
+                   n.authors,
+                   n.original_published_date,
+                   n.source_url,
+                   n.source_kind,
+                   %3$s AS kind,
+                   pdb.snippets(
+                       n.content_fr,
+                       max_num_chars => 200,
+                       start_tag => '<mark>',
+                       end_tag => '</mark>',
+                       "limit" => 3
+                   ) AS snippets_fr,
+                   pdb.snippets(
+                       n.content_en,
+                       max_num_chars => 200,
+                       start_tag => '<mark>',
+                       end_tag => '</mark>',
+                       "limit" => 3
+                   ) AS snippets_en,
+                   pdb.score(n.id) AS bm25_score
+              FROM hierarchical_content_nodes n
+             WHERE %1$s AND %2$s
+             ORDER BY bm25_score DESC, n.id ASC
+             LIMIT %4$s
+             OFFSET %5$s
+        ),
+        corpus AS (
+            SELECT count(*)::int AS n
+              FROM hierarchical_content_nodes
+        ),
+        selection AS (
+            SELECT count(*)::int AS n
+              FROM hierarchical_content_nodes n
+             WHERE %1$s
+        )
+        SELECT jsonb_build_object(
+            'mode', 'bm25',
+            'documents', COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'id', id,
+                        'nanoid', nanoid,
+                        'title', title,
+                        'authors', to_jsonb(authors),
+                        'original_published_date', original_published_date,
+                        'source_url', source_url,
+                        'source_kind', source_kind,
+                        'kind', kind,
+                        'snippets', to_jsonb(COALESCE(snippets_fr, '{}'::text[]) || COALESCE(snippets_en, '{}'::text[]))
+                    )
+                    ORDER BY bm25_score DESC, id ASC
+                )
+                FROM page
+            ), '[]'::jsonb),
+            'page', %6$s,
+            'total', %7$s,
+            'total_pages', %8$s,
+            'corpus_total', (SELECT n FROM corpus),
+            'selection_total', (SELECT n FROM selection)
+        )
+    $query$, _filters, _match, _kind_expression, _page_size, _offset, _page_effective, _total, _total_pages)
+    INTO _result
+    USING _q;
+
+    RETURN _result;
+END;
+$$;
+
+COMMENT ON FUNCTION get_documents_search_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, INTEGER, INTEGER)
+    IS 'Returns one BM25 search page, its pagination, the corpus and selection totals and the author options as one JSONB document.';
+
+CREATE OR REPLACE FUNCTION get_documents_page_data(
+    _q TEXT,
+    _author_words TEXT[],
+    _author_names TEXT[],
+    _title_words TEXT[],
+    _kind TEXT,
+    _embedding_model TEXT,
+    _page INTEGER,
+    _page_size INTEGER
+) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+PARALLEL SAFE
+AS $$
+BEGIN
+    IF NULLIF(_q, '') IS NULL THEN
+        RETURN get_documents_list_page_data(
+            _author_words,
+            _author_names,
+            _title_words,
+            _kind,
+            _embedding_model,
+            _page,
+            _page_size
+        );
+    END IF;
+
+    RETURN get_documents_search_page_data(
+        _q,
+        _author_words,
+        _author_names,
+        _title_words,
+        _kind,
+        _page,
+        _page_size
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION get_documents_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER)
+    IS 'Serves one /documents render: list mode when _q is empty, BM25 search mode otherwise. Author options are included.';

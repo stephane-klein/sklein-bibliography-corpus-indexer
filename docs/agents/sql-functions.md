@@ -130,6 +130,17 @@ such as `(_from IS NULL OR created_at >= _from)` is folded away when `_from` is
 NULL, so the index that serves the `ORDER BY` and the remaining conditions stays
 usable.
 
+Filters that need one `ILIKE` per word are built inside the function with
+`format('%L')` and run with `EXECUTE`: an array argument filtered with
+`bool_and(unnest(...))` cannot use the trigram index (measured 39 ms against 0.5 ms
+on the title filter). Never pass an SQL fragment into the function; it receives
+typed arguments and quotes them itself.
+
+The rule covers the page data. An auxiliary list (the documents author picker) or
+two independent scans whose parallelism matters (the hybrid search candidates) may
+stay separate parallel queries: one function would serialize them and lengthen the
+render. ADR 003 records those measurements.
+
 Keep the JSON contract small and document it with `COMMENT ON FUNCTION`. Cast
 `bigint` columns to text (`id::text`) when the JavaScript layer treats them as
 strings: JSON numbers lose precision above 2^53. `timestamptz` values arrive as

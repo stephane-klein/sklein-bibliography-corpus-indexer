@@ -26,6 +26,7 @@ export async function searchDocuments({
     pageSize = PAGE_SIZE,
 }) {
     const effectivePageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : PAGE_SIZE;
+    const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     const filterConditions = [
         authorWords.length > 0 ? allWords(sql`immutable_unaccent(immutable_authors_text(authors))`, authorWords) : null,
         authorNames.length > 0 ? anyAuthorCondition(authorNames) : null,
@@ -33,82 +34,48 @@ export async function searchDocuments({
         DOCUMENT_KINDS.includes(kind) ? documentKindCondition(kind) : null,
     ].filter((condition) => condition !== null);
     const filtered = filterConditions.length > 0;
-
-    const [{ total: corpusTotal, roots: rootTotal }] = await sql`
-        SELECT count(*)::int AS total,
-               count(*) FILTER (WHERE parent_id IS NULL)::int AS roots
-          FROM hierarchical_content_nodes
-    `;
-    const selectionCounts = filtered
-        ? await sql`
-              SELECT count(*)::int AS total,
-                     count(*) FILTER (WHERE n.parent_id IS NULL)::int AS roots
-                FROM hierarchical_content_nodes n
-                ${whereClause(filterConditions)}
-          `
-        : [{ total: corpusTotal, roots: rootTotal }];
-    const selectionTotal = selectionCounts[0].total;
-    const rootSelectionTotal = selectionCounts[0].roots;
+    // The stored functions quote their own filters with %L; the words still go
+    // through escapeLike() as they did in the inline queries.
+    const storedFilters = {
+        authorWords: authorWords.map((word) => escapeLike(word)),
+        authorNames,
+        titleWords: (titleWords ?? []).map((word) => escapeLike(word)),
+        kind: DOCUMENT_KINDS.includes(kind) ? kind : "",
+    };
+    const embeddingModel = getEmbeddingModel();
 
     if (!q) {
-        const embeddingModel = getEmbeddingModel();
-        const { page, totalPages, offset } = pageWindow(rootSelectionTotal, requestedPage, effectivePageSize);
-        const documents = await sql`
-            SELECT n.nanoid, n.title, n.authors, n.original_published_date, n.source_url,
-                   n.source_kind,
-                   CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END AS kind,
-                   COALESCE(chunks.chapter_count, 0) AS chapter_count,
-                   COALESCE(chunks.ready_chapter_count, 0) AS ready_chapter_count,
-                   COALESCE(chunks.chunk_count, 0) AS chunk_count,
-                   COALESCE(chunks.ready_chunk_count, 0) AS ready_chunk_count,
-                   COALESCE(chunks.embedded_chunk_count, 0) AS embedded_chunk_count
-              FROM hierarchical_content_nodes n
-              LEFT JOIN LATERAL (
-                  WITH RECURSIVE subtree AS (
-                      SELECT id, markdown_source_file
-                        FROM hierarchical_content_nodes
-                       WHERE id = n.id
-                      UNION ALL
-                      SELECT child.id, child.markdown_source_file
-                        FROM hierarchical_content_nodes child
-                        JOIN subtree ON child.parent_id = subtree.id
-                  ),
-                  chapter_stats AS (
-                      SELECT subtree.id,
-                             count(c.id)::int AS chunk_count,
-                             count(c.id) FILTER (
-                                 WHERE c.embedding IS NOT NULL
-                                   AND c.embedding_model = ${embeddingModel}
-                                   AND c.embedding_strategy = 'standard'
-                             )::int AS ready_chunk_count,
-                             count(c.id) FILTER (WHERE c.embedding IS NOT NULL)::int AS embedded_chunk_count
-                        FROM subtree
-                        LEFT JOIN content_chunks c ON c.content_node_id = subtree.id
-                       WHERE subtree.markdown_source_file IS NOT NULL
-                       GROUP BY subtree.id
-                  )
-                  SELECT count(*)::int AS chapter_count,
-                         count(*) FILTER (
-                             WHERE chunk_count > 0 AND ready_chunk_count = chunk_count
-                         )::int AS ready_chapter_count,
-                         COALESCE(sum(chunk_count), 0)::int AS chunk_count,
-                         COALESCE(sum(ready_chunk_count), 0)::int AS ready_chunk_count,
-                         COALESCE(sum(embedded_chunk_count), 0)::int AS embedded_chunk_count
-                    FROM chapter_stats
-              ) chunks ON true
-              ${whereClause([sql`n.parent_id IS NULL`, ...filterConditions])}
-             ORDER BY n.original_published_date DESC NULLS LAST, n.id DESC
-             LIMIT ${effectivePageSize} OFFSET ${offset}
-        `;
+        const [row] = await sql.unsafe(
+            `SELECT get_documents_page_data(
+                _q => NULL,
+                _author_words => $1::text[],
+                _author_names => $2::text[],
+                _title_words => $3::text[],
+                _kind => $4::text,
+                _embedding_model => $5::text,
+                _page => $6::int,
+                _page_size => $7::int
+            ) AS data`,
+            [
+                storedFilters.authorWords,
+                storedFilters.authorNames,
+                storedFilters.titleWords,
+                storedFilters.kind,
+                embeddingModel,
+                page,
+                effectivePageSize,
+            ],
+        );
+        const data = row.data;
 
         return {
-            documents: attachVectorization(documents),
+            documents: attachVectorization(data.documents),
             embeddingModel,
-            page,
-            total: rootSelectionTotal,
-            totalPages,
-            corpusTotal: rootTotal,
-            selectionTotal: rootSelectionTotal,
+            page: data.page,
+            total: data.total,
+            totalPages: data.total_pages,
+            corpusTotal: data.corpus_total,
+            selectionTotal: data.selection_total,
             filtered,
             hasQuery: false,
             semantic,
@@ -119,11 +86,30 @@ export async function searchDocuments({
         };
     }
 
-    let semanticError = null;
-    let semanticMeta = null;
-    let semanticDiagnostics = null;
-
+    // The hybrid path keeps its two candidate queries in parallel and its
+    // prepared plans. Wrapping them in one stored function runs the BM25 and
+    // vector scans one after the other and adds about 6 ms to the render wall
+    // time; the round-trip is not worth it here.
     if (semantic) {
+        const [{ total: corpusTotal, roots: rootTotal }] = await sql`
+            SELECT count(*)::int AS total,
+                   count(*) FILTER (WHERE parent_id IS NULL)::int AS roots
+              FROM hierarchical_content_nodes
+        `;
+        const selectionCounts = filtered
+            ? await sql`
+                  SELECT count(*)::int AS total,
+                         count(*) FILTER (WHERE n.parent_id IS NULL)::int AS roots
+                    FROM hierarchical_content_nodes n
+                    ${whereClause(filterConditions)}
+              `
+            : [{ total: corpusTotal, roots: rootTotal }];
+        const selectionTotal = selectionCounts[0].total;
+
+        let semanticError;
+        let semanticMeta = null;
+        let semanticDiagnostics;
+
         try {
             const result = await hybridSearch({
                 q,
@@ -147,21 +133,65 @@ export async function searchDocuments({
             semanticError = "unavailable";
             semanticDiagnostics = null;
         }
+
+        return await bm25Search({
+            q,
+            filterConditions,
+            requestedPage,
+            pageSize: effectivePageSize,
+            corpusTotal,
+            selectionTotal,
+            filtered,
+            semantic,
+            semanticError,
+            semanticMeta,
+            diagnostics: semanticDiagnostics,
+        });
     }
 
-    return await bm25Search({
-        q,
-        filterConditions,
-        requestedPage,
-        pageSize: effectivePageSize,
-        corpusTotal,
-        selectionTotal,
+    const [row] = await sql.unsafe(
+        `SELECT get_documents_page_data(
+            _q => $1::text,
+            _author_words => $2::text[],
+            _author_names => $3::text[],
+            _title_words => $4::text[],
+            _kind => $5::text,
+            _embedding_model => $6::text,
+            _page => $7::int,
+            _page_size => $8::int
+        ) AS data`,
+        [
+            q,
+            storedFilters.authorWords,
+            storedFilters.authorNames,
+            storedFilters.titleWords,
+            storedFilters.kind,
+            embeddingModel,
+            page,
+            effectivePageSize,
+        ],
+    );
+    const data = row.data;
+
+    return {
+        documents: data.documents.map((document, index) => ({
+            ...document,
+            bm25Rank: (data.page - 1) * effectivePageSize + index + 1,
+        })),
+        embeddingModel,
+        page: data.page,
+        total: data.total,
+        totalPages: data.total_pages,
+        corpusTotal: data.corpus_total,
+        selectionTotal: data.selection_total,
         filtered,
-        semantic,
-        semanticError,
-        semanticMeta,
-        diagnostics: semanticDiagnostics,
-    });
+        hasQuery: true,
+        semantic: false,
+        hybrid: false,
+        semanticError: null,
+        semanticMeta: null,
+        diagnostics: null,
+    };
 }
 
 export async function getQueryEmbedding(query) {

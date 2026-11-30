@@ -123,6 +123,14 @@ which PostgreSQL always custom-plans; a function whose body branches on a
 parameter value, or that relies on an index-only count or an early-exit `LIMIT`,
 needs that plan-time visibility.
 
+Build filter conditions inside the function from typed arguments and quote every
+value with `format('%L')`; never pass an SQL fragment into it. A function that
+needs one `ILIKE` per word to keep a trigram index uses `EXECUTE` for that reason.
+
+An auxiliary list or two independent scans may stay separate parallel queries when
+serializing them into the page function would add their duration to the render;
+see ADR 003.
+
 ### Local database access
 
 Use the `execute-read-sql` mise task for every database query. Do not call
