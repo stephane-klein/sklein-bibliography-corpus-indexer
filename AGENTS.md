@@ -119,6 +119,11 @@ Use `execute-write-sql` only when the user explicitly asks for a write:
 mise run execute-write-sql -- "UPDATE ..."
 ```
 
+Production dumps: `mise run size-prod-db`, `mise run dump-prod-db`,
+`mise run import-prod-db` and `mise run sync-prod-db`. The CNPG coordinates
+come from `mise.local.toml`, which is git-ignored. See the same document for
+the restore caveats.
+
 See [`docs/agents/database.md`](docs/agents/database.md) for the connection
 details, the schema overview and troubleshooting.
 

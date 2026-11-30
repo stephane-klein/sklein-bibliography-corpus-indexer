@@ -95,6 +95,27 @@ run = "node src/seed.js"
 [tasks.dump-schema]
 run = "./scripts/dump-schema.sh"
 
+[tasks.size-prod-db]
+description = "Show the production CNPG database size, tables and indexes (read-only)"
+run = "scripts/size-prod-db.sh"
+
+[tasks.dump-prod-db]
+description = "Dump the production CNPG database to a timestamped file in dumps/"
+run = "scripts/dump-prod-db.sh"
+
+[tasks.import-prod-db]
+description = "Restore a selected dump from dumps/ into the local PostgreSQL container (destructive)"
+usage = '''
+arg "[dump]" help="Dump file to import; omit to choose interactively"
+'''
+run = 'scripts/import-prod-db.sh "${usage_dump:-}"'
+
+[tasks.sync-prod-db]
+description = "Dump the production database to dumps/, then restore that dump locally (destructive)"
+run = """
+dump_file="$(scripts/dump-prod-db.sh)" && scripts/import-prod-db.sh "$dump_file"
+"""
+
 [tasks.teardown]
 description = "Stop the supervised daemons, then remove containers and volumes (destructive)"
 run = """

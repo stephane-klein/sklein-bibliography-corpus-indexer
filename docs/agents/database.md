@@ -62,6 +62,69 @@ stack). The read-only setting is a guard rail, not a security boundary: a
 superuser can still turn it off inside the statement. Use `execute-write-sql`
 only when a write is intended.
 
+## Production dump and restore
+
+Production is a CloudNativePG cluster. The scripts read its coordinates from
+the environment:
+
+- `CNPG_NAMESPACE` — Kubernetes namespace of the cluster.
+- `CNPG_CLUSTER` — CloudNativePG cluster name.
+- `CNPG_DATABASE` — database name; it defaults to the cluster name.
+
+Set them in `mise.local.toml` at the repository root. This file is git-ignored,
+so the production coordinates do not appear in the repository:
+
+```toml
+[env]
+CNPG_NAMESPACE = "<namespace>"
+CNPG_CLUSTER = "<cluster>"
+```
+
+The dump tasks run `pg_dump` inside the primary pod as the `postgres`
+superuser, over the local socket, so no production password is needed and the
+client version matches the server. The dump is streamed to a timestamped file
+in `dumps/`, in custom format:
+
+```text
+dumps/prod-db-20261130-223000.dump
+```
+
+| Task                      | Purpose                                                                                          |
+| :------------------------ | :----------------------------------------------------------------------------------------------- |
+| `mise run size-prod-db`   | Read-only report: database size, WAL size, largest tables and indexes.                           |
+| `mise run dump-prod-db`   | Stream a timestamped custom-format dump to `dumps/`.                                             |
+| `mise run import-prod-db` | Restore a chosen dump into the local `postgres` database (destructive), then run `pnpm migrate`. |
+| `mise run sync-prod-db`   | Dump to `dumps/`, then restore that dump.                                                        |
+
+`mise run import-prod-db` with no argument lists the dumps in `dumps/`, newest
+first, and asks which one to restore. Pass a path to skip the prompt:
+
+```bash
+$ mise run import-prod-db -- dumps/prod-db-20261130-223000.dump
+```
+
+`mise run sync-prod-db` captures the path printed by the dump task and passes
+it to the import task, so it never prompts.
+
+`kubectl cnpg status` reports the PVC size in its `Size` field, not the
+logical database size. The PVC also contains WAL, indexes and free space. A
+logical dump does not contain WAL or index contents; `pg_restore` rebuilds the
+indexes, including the ParadeDB BM25 indexes and the pgvector HNSW index.
+
+The local restore uses `--clean --if-exists --no-owner --no-privileges` because
+the production objects are owned by the production application role, which does
+not exist locally. `pnpm migrate` then aligns the schema with the local code and
+recreates the MCP reader grants.
+
+The dump contains production users, password hashes, token hashes and MCP audit
+logs. The dump script creates it with `umask 077` under `dumps/`, which is
+git-ignored. Delete old dumps when they are no longer needed.
+
+The local image must provide the same extensions as production: use
+`paradedb/paradedb:0.26.6-pg18`, which bundles PostgreSQL 18, `pg_search` and
+pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
+`vector(1024)` columns.
+
 ## Schema overview
 
 - `hierarchical_content_nodes` — one row per content node: a work or part

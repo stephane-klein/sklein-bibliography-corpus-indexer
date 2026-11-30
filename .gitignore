@@ -2,6 +2,9 @@ node_modules/
 dist/
 .svelte-kit/
 build/
+tmp/
+dumps/
+mise.local.toml
 .pitchfork-webapp-port
 .secret
 NEXT_STEPS.md
