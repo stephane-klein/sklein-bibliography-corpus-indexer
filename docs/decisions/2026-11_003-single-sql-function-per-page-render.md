@@ -99,6 +99,8 @@ The measurements are recorded under "Applications".
   word needs its own `ILIKE` so the trigram index keeps serving the condition, this
   means `EXECUTE`, and the function's statement is planned on every call.
 - Keep the JSON contract small and document it with `COMMENT ON FUNCTION`.
+- Set `jit = off` on a page function whose recursive LATERAL pushes the planner's
+  estimate above `jit_above_cost`: the compilation can cost more than the query.
 - The same rule applies to request middleware: when the session or API token check
   needs the user row, join it into the same statement instead of running a second
   `SELECT` on `users`.
@@ -160,8 +162,19 @@ is why the dynamic path exists.
 
 The function counts first and gives the page query literal `LIMIT` and `OFFSET`
 values: an `OFFSET` subquery made PostgreSQL re-execute the chapter-stats LATERAL,
-409 ms against 81 ms. The list filter on `kind` uses the direct `CASE` because the
-list only contains roots; `?kind=book` went from 536 ms to 83 ms.
+409 ms against 81 ms. The page roots are selected in a `page_nodes` CTE before the
+LATERAL, so the rows skipped by `OFFSET` do not pay for their chapter stats. The
+stats count each subtree node's chunks through
+`content_chunks_node_chunk_unique (content_node_id, chunk_index)` instead of
+hashing the whole `content_chunks` table (94,916 rows, 43 ms per render).
+
+Both page functions set `jit = off`. The recursive LATERAL makes the planner
+estimate millions of rows, above `jit_above_cost`, and the compilation alone took
+about 250 ms on `?page=2` (292 ms with JIT, 45 ms without) for a query whose real
+work is a few milliseconds. With the page-nodes selection and the per-node index
+counts, `?page=2` went from 301 ms to 21 ms. The list filter on `kind` uses the
+direct `CASE` because the list only contains roots; `?kind=book` went from 536 ms
+to 58 ms.
 
 The author picker stays a separate query, run in parallel by the route: merging it
 into the page function adds its 12 ms to the render wall time instead of hiding it

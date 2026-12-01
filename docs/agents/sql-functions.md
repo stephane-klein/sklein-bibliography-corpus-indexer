@@ -151,6 +151,15 @@ on them, emit an ISO 8601 UTC string with `to_char(created_at AT TIME ZONE 'UTC'
 Give the function's `ORDER BY` and filters an index that serves them. A paginated
 view with a filtered or time-ordered predicate usually needs a dedicated index.
 
+Count per-node aggregates through an index on the node id, not with a hash join
+over the whole table when the page holds few nodes: the hash build is paid on every
+render.
+
+A page function with a recursive LATERAL can push the planner's estimate above
+`jit_above_cost` even when it runs in milliseconds; the JIT compilation then costs
+more than the query. Set `jit = off` on the function (measured 292 ms against 45 ms
+on `?page=2`).
+
 The same rule applies to request middleware: when the session or API token check
 needs the user row, join it into the same statement instead of running a second
 `SELECT` on `users`.

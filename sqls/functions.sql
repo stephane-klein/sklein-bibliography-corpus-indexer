@@ -279,6 +279,13 @@ COMMENT ON FUNCTION documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT)
 -- values. A subquery in OFFSET makes the planner re-execute the chapter-stats
 -- LATERAL; the literal keeps the plan on the primary-key order and the nested
 -- loop.
+--
+-- The page roots are selected in page_nodes before the LATERAL, so the rows
+-- skipped by OFFSET do not pay for their chapter stats. The stats count each
+-- subtree node's chunks through content_chunks_node_chunk_unique
+-- (content_node_id, chunk_index) instead of hashing the whole content_chunks
+-- table. jit is off: the recursive LATERAL makes the planner estimate millions
+-- of rows, and the JIT compilation costs more than the query.
 CREATE OR REPLACE FUNCTION get_documents_list_page_data(
     _author_words TEXT[],
     _author_names TEXT[],
@@ -291,6 +298,7 @@ CREATE OR REPLACE FUNCTION get_documents_list_page_data(
 LANGUAGE plpgsql
 STABLE
 PARALLEL SAFE
+SET jit = off
 AS $$
 DECLARE
     _filters        TEXT;
@@ -324,7 +332,7 @@ BEGIN
     _offset := (_page_effective - 1) * _page_size;
 
     EXECUTE format($query$
-        WITH page AS (
+        WITH page_nodes AS (
             SELECT n.id,
                    n.nanoid,
                    n.title,
@@ -332,18 +340,33 @@ BEGIN
                    n.original_published_date,
                    n.source_url,
                    n.source_kind,
-                   CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END AS kind,
+                   CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END AS kind
+              FROM hierarchical_content_nodes n
+             WHERE n.parent_id IS NULL AND %1$s
+             ORDER BY n.original_published_date DESC NULLS LAST, n.id DESC
+             LIMIT %2$s
+             OFFSET %3$s
+        ),
+        page AS (
+            SELECT pn.id,
+                   pn.nanoid,
+                   pn.title,
+                   pn.authors,
+                   pn.original_published_date,
+                   pn.source_url,
+                   pn.source_kind,
+                   pn.kind,
                    COALESCE(chunks.chapter_count, 0) AS chapter_count,
                    COALESCE(chunks.ready_chapter_count, 0) AS ready_chapter_count,
                    COALESCE(chunks.chunk_count, 0) AS chunk_count,
                    COALESCE(chunks.ready_chunk_count, 0) AS ready_chunk_count,
                    COALESCE(chunks.embedded_chunk_count, 0) AS embedded_chunk_count
-              FROM hierarchical_content_nodes n
+              FROM page_nodes pn
               LEFT JOIN LATERAL (
                   WITH RECURSIVE subtree AS (
                       SELECT id, markdown_source_file
                         FROM hierarchical_content_nodes
-                       WHERE id = n.id
+                       WHERE id = pn.id
                       UNION ALL
                       SELECT child.id, child.markdown_source_file
                         FROM hierarchical_content_nodes child
@@ -351,17 +374,21 @@ BEGIN
                   ),
                   chapter_stats AS (
                       SELECT subtree.id,
-                             count(c.id)::int AS chunk_count,
-                             count(c.id) FILTER (
-                                 WHERE c.embedding IS NOT NULL
-                                   AND c.embedding_model = $1::text
-                                   AND c.embedding_strategy = 'standard'
-                             )::int AS ready_chunk_count,
-                             count(c.id) FILTER (WHERE c.embedding IS NOT NULL)::int AS embedded_chunk_count
+                             (SELECT count(*)::int
+                                FROM content_chunks c
+                               WHERE c.content_node_id = subtree.id) AS chunk_count,
+                             (SELECT count(*)::int
+                                FROM content_chunks c
+                               WHERE c.content_node_id = subtree.id
+                                 AND c.embedding IS NOT NULL
+                                 AND c.embedding_model = $1::text
+                                 AND c.embedding_strategy = 'standard') AS ready_chunk_count,
+                             (SELECT count(*)::int
+                                FROM content_chunks c
+                               WHERE c.content_node_id = subtree.id
+                                 AND c.embedding IS NOT NULL) AS embedded_chunk_count
                         FROM subtree
-                        LEFT JOIN content_chunks c ON c.content_node_id = subtree.id
                        WHERE subtree.markdown_source_file IS NOT NULL
-                       GROUP BY subtree.id
                   )
                   SELECT count(*)::int AS chapter_count,
                          count(*) FILTER (
@@ -372,10 +399,6 @@ BEGIN
                          COALESCE(sum(embedded_chunk_count), 0)::int AS embedded_chunk_count
                     FROM chapter_stats
               ) chunks ON true
-             WHERE n.parent_id IS NULL AND %1$s
-             ORDER BY n.original_published_date DESC NULLS LAST, n.id DESC
-             LIMIT %2$s
-             OFFSET %3$s
         ),
         corpus AS (
             SELECT count(*)::int AS n
@@ -425,7 +448,9 @@ COMMENT ON FUNCTION get_documents_list_page_data(TEXT[], TEXT[], TEXT[], TEXT, T
 -- CTE, so the snippets travel with the page in the same statement.
 --
 -- The count runs first, then the page query receives literal LIMIT and OFFSET
--- values, for the same plan reason as the list.
+-- values, for the same plan reason as the list. jit is off for the same reason:
+-- the planner's estimate for this shape is above the JIT threshold and the
+-- compilation costs more than the query.
 CREATE OR REPLACE FUNCTION get_documents_search_page_data(
     _q TEXT,
     _author_words TEXT[],
@@ -438,6 +463,7 @@ CREATE OR REPLACE FUNCTION get_documents_search_page_data(
 LANGUAGE plpgsql
 STABLE
 PARALLEL SAFE
+SET jit = off
 AS $$
 DECLARE
     _filters         TEXT;
