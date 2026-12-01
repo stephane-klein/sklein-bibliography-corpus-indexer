@@ -5,6 +5,20 @@ client search the bibliography corpus by meaning and run one read-only SQL
 statement against it. The tools are declared in
 [`src/lib/server/mcp/mcp-readonly-tools.js`](../../src/lib/server/mcp/mcp-readonly-tools.js).
 
+## Tool descriptions and catalog truncation
+
+A client may show only the first line of a tool description. OpenCode's Code
+Mode does: it renders each tool as its signature plus the first line of the
+description, and its inline budget of about 2 000 tokens is shared by every
+configured MCP server. A namespace can therefore show one tool out of two,
+labelled `(2 tools, 1 shown)`.
+
+Keep the first line self-sufficient: name the access paths (BM25, `vectorize()`,
+`semanticSearch`) and stay near 200 characters. A capability moved below the
+first newline is invisible to such a client, and a reader takes the visible line
+for the whole inventory. Do not use client-specific vocabulary such as
+`search(...)`, which only exists in OpenCode Code Mode.
+
 ## Authentication and routing
 
 - The public documentation page is `/mcp/`

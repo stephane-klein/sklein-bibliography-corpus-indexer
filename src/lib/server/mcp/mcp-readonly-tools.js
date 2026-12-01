@@ -58,10 +58,9 @@ export async function createMcpReadonlyServer({ context }) {
             {
                 name: TOOL_NAME,
                 description:
-                    "Read-only access to the bibliography corpus: " +
-                    "documents (hierarchical_content_nodes) and their paragraph-level chunks " +
-                    "(content_chunks), including the semantic embeddings, to answer questions " +
-                    "about the corpus and find passages by BM25 or semantic similarity.\n" +
+                    "Read-only SQL over the bibliography corpus (documents, chunks). " +
+                    "BM25 keyword search, semantic search with vectorize('text') and pgvector <=>; " +
+                    "semanticSearch fuses both.\n" +
                     `Available tables:\n${schema}\n` +
                     "Semantics and tips:\n" +
                     "  - hierarchical_content_nodes has one row per content node: a work or part (no\n" +
@@ -120,9 +119,8 @@ export async function createMcpReadonlyServer({ context }) {
             {
                 name: SEMANTIC_TOOL_NAME,
                 description:
-                    "Search the bibliography corpus by meaning. This tool runs BM25 over documents " +
-                    "and vector search over paragraph chunks, fuses the rankings with Reciprocal Rank " +
-                    "Fusion, and returns the best matching passage for each document.\n" +
+                    "Hybrid BM25 + vector search over the corpus, fused with Reciprocal Rank Fusion; " +
+                    "returns the best matching passage per document.\n" +
                     "Use it first for questions like 'what does this author say about X?'. Then read " +
                     "only the returned passages with readOnlySqlQuery, using content_node_id and " +
                     "chunk_index. Do not select every chunk of a document.\n" +
