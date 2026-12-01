@@ -55,6 +55,7 @@ cnpg:
   postgresql:
     shared_preload_libraries:
       - pg_search
+      - pg_stat_statements
     # Tuned for the SSD-backed volume and the page workload. shared_buffers is
     # about 25% of the memory limit; keep effective_cache_size aligned with it.
     parameters:

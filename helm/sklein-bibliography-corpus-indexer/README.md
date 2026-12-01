@@ -77,10 +77,12 @@ URL-encoded credentials, and exposes it as
 
 The cluster runs the CloudNativePG operand image with the ParadeDB extension
 image mounted through `spec.postgresql.extensions`. `shared_preload_libraries`
-includes `pg_search`. The application role is a superuser, so the migration can
-create the untrusted `pg_search` extension and its `pgvector` dependency. The
-BM25 index is created by the application migration; PostgreSQL maintains it
-automatically on every write.
+includes `pg_search` and `pg_stat_statements`. The application role is a
+superuser, so the migration can create the untrusted `pg_search` extension and
+its `pgvector` dependency. The BM25 index is created by the application
+migration; PostgreSQL maintains it automatically on every write. The `00021`
+migration creates `pg_stat_statements` when the library is preloaded; the local
+ParadeDB image does not preload it, so the local migrate skips it.
 
 The `cnpg.extensions` values pin the pgvector and pg_search extension images.
 Keep them aligned with `paradedb/paradedb` used in development. ParadeDB

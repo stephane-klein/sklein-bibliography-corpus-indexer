@@ -42,6 +42,8 @@ spec:
       postInitApplicationSQL:
         - |
           ALTER ROLE "{{ .Release.Name }}" SUPERUSER;
+        - |
+          CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
   managed:
     roles:

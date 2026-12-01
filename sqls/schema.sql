@@ -5,6 +5,10 @@ CREATE EXTENSION IF NOT EXISTS pg_search CASCADE;
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS unaccent;
+-- Requires pg_stat_statements in shared_preload_libraries. The 00021 migration
+-- creates it when the library is preloaded; the local ParadeDB image does not
+-- preload it.
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
 -- generate_nanoid(), immutable_unaccent() and immutable_authors_text() are
 -- defined in sqls/functions.sql.
