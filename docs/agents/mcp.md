@@ -158,6 +158,35 @@ Limits (environment variables in `mcp-readonly-tools.js`):
 - no `SELECT INTO`, `FOR UPDATE`/`FOR SHARE`, DDL, `DO`, `COPY` or multiple
   statements
 
+## Query performance
+
+The `readOnlySqlQuery` description teaches the LLM the access paths: no `LIKE`
+over `content_chunks.content`, chunk reads by `content_node_id` and
+`chunk_index`, the two trigram expressions for title and author filters,
+`LIMIT`, the 10 s `statement_timeout`, `EXPLAIN (ANALYZE, BUFFERS)` and the
+`jit` flag. Keep those examples aligned with the indexes in `sqls/schema.sql`
+when an index changes.
+
+The tool accepts an optional `jit` boolean:
+
+- omitted: the reader default applies (`jit = on`, compiled above the standard
+  cost thresholds).
+- `false`: `SET LOCAL jit = off` for the call.
+- `true`: `SET LOCAL jit = on` and the three cost thresholds at `0`, so the
+  compilation runs even for a query the planner estimates as cheap.
+
+`SET LOCAL` scopes the choice to the transaction, so a pooled connection does
+not keep it. The value goes to `mcp_access_log.tool_arguments.jit`.
+
+When the database spends at least
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_SLOW_QUERY_MS` (default 500 ms) on a
+successful query, the response ends with a hint that names `LIMIT`, narrower
+columns, indexed filters and `EXPLAIN (ANALYZE, BUFFERS)`, plus the `jit`
+advice. The embedding time of `vectorize()` is excluded: the hint measures the
+transaction only. `result_meta.database_ms` keeps the database time apart from
+`duration_ms`, and `result_meta.warnings` lists `large_chunk_read` and
+`slow_query`. An `EXPLAIN` call never gets the hint.
+
 ## Embeddings and cost
 
 `src/lib/server/mcp/query-embeddings.js` reads `query_embedding_cache`, embeds

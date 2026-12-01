@@ -379,7 +379,9 @@ log.
   It accepts `query`, optional `authors`, `title` and `kind` filters (`book` or
   `document`), `page` and `limit` (default 10, max 20).
 - `readOnlySqlQuery` accepts one `SELECT`, `WITH ... SELECT` or
-  `EXPLAIN SELECT` statement. Use it for drill-down and custom queries.
+  `EXPLAIN SELECT` statement. Use it for drill-down and custom queries. The
+  optional `jit` boolean forces (`true`) or disables (`false`) JIT compilation
+  for that call; omit it to use the server default.
 
 A typical `semanticSearch` call:
 
@@ -435,6 +437,11 @@ selects `content` from `content_chunks` (or uses `SELECT *`). The warning
 suggests reading only the `chunk_index` values returned by `semanticSearch`.
 The threshold is configurable with
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_LARGE_RESULT_ROWS`.
+
+It also appends a hint when the database spent at least 500 ms on a successful
+query, with `LIMIT`, indexed filters and `EXPLAIN (ANALYZE, BUFFERS)` as the
+next steps. The embedding time of `vectorize()` is excluded. Use
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_SLOW_QUERY_MS` to change the threshold.
 
 The MCP server connects with a dedicated role,
 `sklein_bibliography_mcp_reader` by default. `pnpm migrate` creates the role when

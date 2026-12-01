@@ -3,7 +3,7 @@ const MAX_ARRAY_ITEMS = 20;
 const MAX_JSON_CHARS = 4096;
 
 const TOOL_ARGUMENT_KEYS = {
-    readOnlySqlQuery: ["maxCharacters"],
+    readOnlySqlQuery: ["maxCharacters", "jit"],
     semanticSearch: ["authors", "title", "kind", "limit", "page", "maxCharacters"],
 };
 

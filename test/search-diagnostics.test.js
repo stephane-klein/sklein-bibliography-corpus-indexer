@@ -4,6 +4,7 @@ import test from "node:test";
 import {
     buildLargeReadWarning,
     buildSemanticNextStep,
+    buildSlowQueryHint,
     classifySemanticError,
 } from "../src/lib/server/search-diagnostics.js";
 
@@ -106,6 +107,47 @@ test("tells the agent to read only the returned passages", () => {
     assert.match(step, /chunk_index/);
     assert.match(step, /Do not select every chunk/);
     assert.doesNotMatch(step, /BM25-only/);
+});
+
+test("describes a slow query with the narrowing steps and the jit advice", () => {
+    const hint = buildSlowQueryHint({
+        databaseMs: 812,
+        jit: null,
+        query: "SELECT count(*) FROM content_chunks",
+        threshold: 500,
+    });
+
+    assert.match(hint, /812 ms/);
+    assert.match(hint, /LIMIT/);
+    assert.match(hint, /EXPLAIN \(ANALYZE, BUFFERS\)/);
+    assert.match(hint, /retry with jit=false/);
+});
+
+test("does not suggest jit=false when the caller already disabled it", () => {
+    const hint = buildSlowQueryHint({
+        databaseMs: 812,
+        jit: false,
+        query: "SELECT count(*) FROM content_chunks",
+        threshold: 500,
+    });
+
+    assert.doesNotMatch(hint, /jit=false/);
+});
+
+test("does not hint below the threshold", () => {
+    assert.equal(buildSlowQueryHint({ databaseMs: 120, jit: null, query: "SELECT 1", threshold: 500 }), null);
+});
+
+test("does not hint on an EXPLAIN query", () => {
+    assert.equal(
+        buildSlowQueryHint({
+            databaseMs: 900,
+            jit: null,
+            query: "EXPLAIN (ANALYZE, BUFFERS) SELECT count(*) FROM content_chunks",
+            threshold: 500,
+        }),
+        null,
+    );
 });
 
 test("marks a positive BM25 fallback as BM25-only", () => {

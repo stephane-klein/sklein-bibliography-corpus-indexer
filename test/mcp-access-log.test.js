@@ -36,6 +36,16 @@ test("keeps only the allowed arguments for readOnlySqlQuery", () => {
     assert.deepEqual(args, { maxCharacters: 20000 });
 });
 
+test("keeps the jit choice for readOnlySqlQuery", () => {
+    const args = toolArgumentsFor("readOnlySqlQuery", {
+        query: "SELECT 1",
+        purpose: "Check",
+        jit: false,
+    });
+
+    assert.deepEqual(args, { jit: false });
+});
+
 test("returns an empty object for an unknown tool", () => {
     assert.deepEqual(toolArgumentsFor("unknown", { query: "SELECT 1" }), {});
 });

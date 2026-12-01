@@ -64,6 +64,18 @@ export function buildSemanticNextStep({ total, semanticError, diagnostics, filte
     }
 }
 
+export function buildSlowQueryHint({ databaseMs, jit, query, threshold }) {
+    if (!Number.isInteger(databaseMs) || databaseMs < threshold) return null;
+    if (typeof query !== "string" || /^\s*EXPLAIN\b/i.test(query)) return null;
+
+    return (
+        `the database spent ${databaseMs} ms on this query. ` +
+        "Add LIMIT, select fewer columns, filter on an indexed column, or run " +
+        "EXPLAIN (ANALYZE, BUFFERS)." +
+        (jit === false ? "" : " If the plan shows JIT compilation, retry with jit=false.")
+    );
+}
+
 export function buildLargeReadWarning({ query, resultCount, threshold }) {
     if (!Number.isInteger(resultCount) || resultCount < threshold) return null;
     if (typeof query !== "string") return null;

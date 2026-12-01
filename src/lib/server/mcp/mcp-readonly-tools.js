@@ -5,7 +5,7 @@ import { DOCUMENT_KINDS, searchDocuments } from "#lib/server/document-search.js"
 import { getEmbeddingInfo } from "#lib/server/embedding.js";
 import { logger } from "#lib/server/logger.js";
 import { recordMcpAccess } from "#lib/server/mcp-access-log.js";
-import { buildLargeReadWarning, buildSemanticNextStep } from "#lib/server/search-diagnostics.js";
+import { buildLargeReadWarning, buildSemanticNextStep, buildSlowQueryHint } from "#lib/server/search-diagnostics.js";
 import {
     DEFAULT_MAX_OUTPUT_CHARS,
     LARGE_RESULT_ROWS,
@@ -14,6 +14,7 @@ import {
     MAX_QUERY_CHARS,
     MAX_VECTORIZE_TEXTS,
     MAX_VECTORIZE_TEXT_CHARS,
+    SLOW_QUERY_MS,
 } from "./config.js";
 import { getQueryEmbeddings } from "./query-embeddings.js";
 import { getReadOnlyTablesSchema, sqlReadonly } from "./mcp-readonly-db.js";
@@ -83,6 +84,7 @@ export async function createMcpReadonlyServer({ context }) {
                     embeddingTips(embeddingInfo) +
                     "  - Only one SELECT, WITH ... SELECT or EXPLAIN SELECT statement is allowed per call.\n" +
                     "  - Use purpose to say why the query is run; it is recorded in the access log.\n" +
+                    performanceTips() +
                     vectorSearchSection(embeddingInfo),
                 inputSchema: {
                     type: "object",
@@ -103,6 +105,13 @@ export async function createMcpReadonlyServer({ context }) {
                                 `Optional cap on the number of characters returned, so large results ` +
                                 `are truncated. Defaults to ${DEFAULT_MAX_OUTPUT_CHARS}. ` +
                                 "Prefer adding LIMIT or narrowing the filter to get the full data.",
+                        },
+                        jit: {
+                            type: "boolean",
+                            description:
+                                "Optional. true forces JIT compilation for this query; false disables it. " +
+                                "Omit to use the server default (JIT on, compiled above the cost thresholds). " +
+                                "JIT helps long scans, joins, sorts and regexp over many rows; it slows short queries.",
                         },
                     },
                     required: ["query", "purpose"],
@@ -202,6 +211,10 @@ export async function createMcpReadonlyServer({ context }) {
             return errorResponse("The 'purpose' field is required and must be 1 to 400 characters.");
         }
 
+        if (args.jit !== undefined && typeof args.jit !== "boolean") {
+            return errorResponse("The 'jit' field must be a boolean when provided.");
+        }
+
         if (!sqlReadonly) {
             return errorResponse("MCP read-only access is disabled because the reader role is not configured.");
         }
@@ -209,6 +222,7 @@ export async function createMcpReadonlyServer({ context }) {
         const clientInfo = server.getClientVersion?.() ?? {};
         const startedAt = Date.now();
         const originalQuery = args.query;
+        const jit = typeof args.jit === "boolean" ? args.jit : null;
         const cap = Math.min(
             Number.isInteger(args.maxCharacters) && args.maxCharacters > 0
                 ? args.maxCharacters
@@ -217,9 +231,11 @@ export async function createMcpReadonlyServer({ context }) {
         );
         const toolArguments = {
             maxCharacters: Number.isInteger(args.maxCharacters) ? args.maxCharacters : null,
+            jit,
         };
 
         let result;
+        let databaseMs = null;
         let success = false;
         let errorStage = null;
         let truncated = false;
@@ -265,12 +281,29 @@ export async function createMcpReadonlyServer({ context }) {
                 sql = await applyVectorizeVectors(ast, embeddings.vectors);
             }
 
+            const databaseStartedAt = performance.now();
             result = await sqlReadonly.begin(async (tx) => {
                 await tx`SET TRANSACTION READ ONLY`;
                 await tx`SET LOCAL statement_timeout = '10s'`;
                 await tx`SET LOCAL idle_in_transaction_session_timeout = '10s'`;
+
+                if (jit !== null) {
+                    // SET LOCAL keeps the choice inside this transaction, so the
+                    // pooled connection returns to the role defaults afterwards.
+                    await tx`SELECT set_config('jit', ${jit ? "on" : "off"}, true)`;
+
+                    if (jit) {
+                        // jit = on alone does nothing below jit_above_cost; lower
+                        // the three thresholds so the compilation really runs.
+                        await tx`SELECT set_config('jit_above_cost', '0', true),
+                                        set_config('jit_inline_above_cost', '0', true),
+                                        set_config('jit_optimize_above_cost', '0', true)`;
+                    }
+                }
+
                 return await tx.unsafe(sql, []);
             });
+            databaseMs = Math.round(performance.now() - databaseStartedAt);
 
             success = true;
         } catch (err) {
@@ -289,14 +322,34 @@ export async function createMcpReadonlyServer({ context }) {
                 resultTotal = resultCount;
                 truncated = text.length > cap;
 
-                const warning = buildLargeReadWarning({
+                const largeReadWarning = buildLargeReadWarning({
                     query: originalQuery,
                     resultCount,
                     threshold: LARGE_RESULT_ROWS,
                 });
-                const warningNote = warning ? `\n\n[... warning: ${warning}]` : "";
+                const slowHint = buildSlowQueryHint({
+                    databaseMs,
+                    jit,
+                    query: originalQuery,
+                    threshold: SLOW_QUERY_MS,
+                });
+                const slowQuery = slowHint !== null;
+                const noteParts = [];
 
-                if (warning) resultMeta = { warning: "large_chunk_read" };
+                if (largeReadWarning) noteParts.push(`warning: ${largeReadWarning}`);
+
+                if (slowHint) noteParts.push(`hint: ${slowHint}`);
+
+                const warningNote = noteParts.length > 0 ? `\n\n[... ${noteParts.join(" ")}]` : "";
+                const warnings = [];
+
+                if (largeReadWarning) warnings.push("large_chunk_read");
+                if (slowQuery) warnings.push("slow_query");
+
+                resultMeta = {
+                    ...(warnings.length > 0 ? { warning: warnings[0], warnings } : {}),
+                    database_ms: databaseMs,
+                };
 
                 response = {
                     content: [
@@ -517,6 +570,26 @@ function readEmbeddingInfo() {
     } catch {
         return null;
     }
+}
+
+function performanceTips() {
+    return (
+        "Performance:\n" +
+        "  - Never run LIKE or ILIKE over content_chunks.content: it scans every paragraph.\n" +
+        "    Use BM25 (@@@) or a vector distance instead.\n" +
+        "  - hierarchical_content_nodes is small; content_chunks is the large table. Read a\n" +
+        "    passage by content_node_id and chunk_index, not by a text search over content.\n" +
+        "  - Metadata filters use two trigram indexes:\n" +
+        "      immutable_unaccent(title) ILIKE '%word%'\n" +
+        "      immutable_unaccent(immutable_authors_text(authors)) ILIKE '%word%'\n" +
+        "    lower(...), authors = ARRAY[...] and metadata filters do not use them.\n" +
+        "  - Always add LIMIT and select only the columns you need. maxCharacters truncates\n" +
+        "    the response after the database has done the work.\n" +
+        "  - The statement timeout is 10 s. EXPLAIN (ANALYZE, BUFFERS) is allowed and runs\n" +
+        "    the query; use it when a query is slow.\n" +
+        "  - jit=false suits short queries; jit=true forces JIT compilation for long scans,\n" +
+        "    joins, sorts and regexp over many rows.\n"
+    );
 }
 
 function embeddingTips(info) {
