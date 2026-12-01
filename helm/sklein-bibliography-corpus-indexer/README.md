@@ -91,17 +91,32 @@ Community does not replicate its index physically, so keep `cnpg.instances` at
 
 ### PostgreSQL tuning
 
-The default cluster has 2–4 GiB of memory and a 5 GiB volume. The volume covers
-the corpus database (about 1.5 GiB, including the 741 MiB HNSW index) and the WAL
-with room to grow; a CloudNativePG volume cannot shrink, so raise
+The default cluster has 2–4 GiB of memory and an 8 GiB volume. The volume covers
+the corpus database (about 1.5 GiB, including the 741 MiB HNSW index), the
+temporary copy needed by the unlogged conversion, and the WAL, which stays small
+once the corpus is unlogged. A CloudNativePG volume cannot shrink, so raise
 `cnpg.storage.size` before importing a larger corpus.
 
 `cnpg.resources` and `cnpg.postgresql.parameters` are sized together. Keep
 `shared_buffers` at about 25% of the memory limit and `effective_cache_size`
 aligned with the rest of the memory. `random_page_cost` and
-`effective_io_concurrency` assume an SSD-backed volume. The parameters take
-effect on the next reconciliation; increasing the storage requires a storage
-class that supports volume expansion.
+`effective_io_concurrency` assume an SSD-backed volume. `wal_compression` is off
+and `checkpoint_timeout` is 30 minutes because the remaining WAL is small. The
+parameters take effect on the next reconciliation; increasing the storage
+requires a storage class that supports volume expansion.
+
+### Unlogged corpus
+
+`hierarchical_content_nodes`, `content_chunks` and `query_embedding_cache` are
+unlogged (ADR 004): a crash truncates them, and `import-books` or
+`import-single-documents` rebuilds them from `contents/` and the embedding
+sidecars, including the HNSW and BM25 indexes. Users, API tokens, sessions and
+the MCP audit log stay logged. The application connects with
+`synchronous_commit=off`, so a crash loses the last commits but not the integrity
+of the cluster; `fsync` and `full_page_writes` stay on.
+
+After a crashed pod or node, run the import again before serving the corpus. The
+logical `dump-prod-db` and `sync-prod-db` tasks still carry the data.
 
 ### Embeddings
 

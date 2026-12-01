@@ -5,9 +5,6 @@ CREATE EXTENSION IF NOT EXISTS pg_search CASCADE;
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS unaccent;
--- Requires pg_stat_statements in shared_preload_libraries. The 00021 migration
--- creates it when the library is preloaded; the local ParadeDB image does not
--- preload it.
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
 -- generate_nanoid(), immutable_unaccent() and immutable_authors_text() are
@@ -25,7 +22,9 @@ CREATE DOMAIN nanoid AS TEXT
 -- abstraction levels and is not stored yet.
 -- markdown_source_file is relative to contents/; metadata stores the
 -- frontmatter and the breadcrumb used by search results.
-CREATE TABLE hierarchical_content_nodes (
+-- The corpus is derived from contents/ and the embedding sidecars. These tables
+-- are unlogged: a crash truncates them and a re-import rebuilds them (ADR 004).
+CREATE UNLOGGED TABLE hierarchical_content_nodes (
     id                                        SERIAL PRIMARY KEY,
     created_at                                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at                                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -100,7 +99,7 @@ CREATE INDEX idx_hierarchical_content_nodes_authors_unaccent_trgm
 
 -- Chunk-level retrieval table. One row per sidecar chunk; the vector dimension
 -- is fixed to 1024 for the Voyage 4 series.
-CREATE TABLE content_chunks (
+CREATE UNLOGGED TABLE content_chunks (
     id                        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -165,7 +164,7 @@ CREATE INDEX idx_content_chunks_bm25
 -- document vectors are in content_chunks. The query text is not stored, only
 -- its SHA-256 hash. No purge yet: last_used_at and hit_count feed a future
 -- retention policy.
-CREATE TABLE query_embedding_cache (
+CREATE UNLOGGED TABLE query_embedding_cache (
     id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_used_at         TIMESTAMPTZ NOT NULL DEFAULT now(),

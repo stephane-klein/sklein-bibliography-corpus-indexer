@@ -70,11 +70,16 @@ cnpg:
       track_io_timing: "on"
       log_min_duration_statement: "200ms"
       max_wal_size: "2GB"
-      wal_compression: "on"
-  # The corpus database is about 1.5 GiB, including the 741 MiB HNSW index.
-  # Keep headroom for the WAL and imports; a CloudNativePG volume cannot shrink.
+      # The corpus tables are unlogged (ADR 004); the remaining WAL is small.
+      # Compression only costs CPU, and fewer checkpoints reduce the peaks.
+      wal_compression: "off"
+      checkpoint_timeout: "30min"
+      checkpoint_completion_target: "0.9"
+  # The corpus is about 1.5 GiB, including the 741 MiB HNSW index. The unlogged
+  # conversion rewrites the two corpus tables and their indexes, so keep room
+  # for the old and the new copies; the WAL stays small once they are unlogged.
   storage:
-    size: 5Gi
+    size: 8Gi
 
 # HTTP server (SvelteKit adapter-node)
 port: 3000

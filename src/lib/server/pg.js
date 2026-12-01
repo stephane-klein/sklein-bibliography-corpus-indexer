@@ -12,6 +12,9 @@ const raw = postgres(POSTGRES_URL, {
     idle_timeout: 1,
     connection: {
         search_path: POSTGRES_SCHEMA,
+        // The derived corpus is unlogged and a crash loses only the last
+        // commits; fsync and full_page_writes stay on. See ADR 004.
+        synchronous_commit: "off",
     },
     onnotice: (notice) => logger.debug({ ...notice }, "PostgreSQL notice"),
 });

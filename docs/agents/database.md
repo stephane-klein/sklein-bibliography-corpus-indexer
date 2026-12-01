@@ -62,6 +62,40 @@ stack). The read-only setting is a guard rail, not a security boundary: a
 superuser can still turn it off inside the statement. Use `execute-write-sql`
 only when a write is intended.
 
+## Unlogged corpus and rebuild
+
+`hierarchical_content_nodes`, `content_chunks` and `query_embedding_cache` are
+unlogged (ADR 004). The application data stays logged: `users`, `api_tokens`,
+`sessions`, `mcp_access_log`, `login_attempts`, `password_reset_tokens` and
+`magic_link_tokens`.
+
+A crash truncates the unlogged tables. After a crashed container or node, import
+the corpus again:
+
+```bash
+$ sklein-bibliography-corpus-indexer import-books contents/books
+```
+
+The command rebuilds the nodes, the chunks and the HNSW and BM25 indexes from
+`contents/` and the embedding sidecars; the query cache refills on the next
+semantic searches. The import needs the admin URL and token
+(`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_URL` and
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TOKEN`) or the CLI flags.
+
+Check the persistence mode:
+
+```bash
+$ mise run execute-read-sql -- "SELECT relname, relpersistence FROM pg_class WHERE relname IN ('hierarchical_content_nodes', 'content_chunks', 'query_embedding_cache')"
+```
+
+`u` means unlogged, `p` means logged. The three tables should be `u`.
+
+The application connects with `synchronous_commit = off`; `fsync` and
+`full_page_writes` stay on, so a crash loses the last commits but not the
+integrity of the cluster. The chart turns `wal_compression` off and sets
+`checkpoint_timeout` to 30 minutes. The logical `dump-prod-db` and `sync-prod-db`
+dumps still carry the unlogged data.
+
 ## Production dump and restore
 
 Production is a CloudNativePG cluster. The scripts read its coordinates from
