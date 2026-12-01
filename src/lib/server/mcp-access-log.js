@@ -81,7 +81,7 @@ export async function recordMcpAccess({
                 ${ip ?? null},
                 ${query},
                 ${purpose ?? null},
-                ${JSON.stringify(safeToolArguments)}::jsonb,
+                ${sql.json(safeToolArguments)},
                 ${success},
                 ${errorStage ?? null},
                 ${durationMs ?? null},
@@ -95,7 +95,7 @@ export async function recordMcpAccess({
                 ${outputChars ?? null},
                 ${safeResultCount},
                 ${safeResultTotal},
-                ${JSON.stringify(safeResultMeta)}::jsonb,
+                ${sql.json(safeResultMeta)},
                 ${truncated ?? false}
             )
         `;

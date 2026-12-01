@@ -127,7 +127,8 @@ AS $$
                l.ip,
                l.purpose,
                l.query,
-               l.tool_arguments,
+               CASE WHEN jsonb_typeof(l.tool_arguments) = 'string'
+                    THEN (l.tool_arguments #>> '{}')::jsonb ELSE l.tool_arguments END AS tool_arguments,
                l.success,
                l.error_stage,
                l.duration_ms,
@@ -141,7 +142,8 @@ AS $$
                l.output_chars,
                l.result_count,
                l.result_total,
-               l.result_meta,
+               CASE WHEN jsonb_typeof(l.result_meta) = 'string'
+                    THEN (l.result_meta #>> '{}')::jsonb ELSE l.result_meta END AS result_meta,
                l.truncated
           FROM mcp_access_log l
           LEFT JOIN api_tokens t ON t.id = l.token_id
