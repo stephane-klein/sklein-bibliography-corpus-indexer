@@ -87,6 +87,20 @@ Keep them aligned with `paradedb/paradedb` used in development. ParadeDB
 Community does not replicate its index physically, so keep `cnpg.instances` at
 `1`.
 
+### PostgreSQL tuning
+
+The default cluster has 2–4 GiB of memory and a 5 GiB volume. The volume covers
+the corpus database (about 1.5 GiB, including the 741 MiB HNSW index) and the WAL
+with room to grow; a CloudNativePG volume cannot shrink, so raise
+`cnpg.storage.size` before importing a larger corpus.
+
+`cnpg.resources` and `cnpg.postgresql.parameters` are sized together. Keep
+`shared_buffers` at about 25% of the memory limit and `effective_cache_size`
+aligned with the rest of the memory. `random_page_cost` and
+`effective_io_concurrency` assume an SSD-backed volume. The parameters take
+effect on the next reconciliation; increasing the storage requires a storage
+class that supports volume expansion.
+
 ### Embeddings
 
 The embedding endpoint uses Voyage by default. Configure it with:

@@ -8,12 +8,17 @@ spec:
   instances: {{ .Values.cnpg.instances }}
   imageName: {{ .Values.cnpg.imageName }}
 
+  resources:
+    {{- toYaml .Values.cnpg.resources | nindent 4 }}
+
   storage:
     size: {{ .Values.cnpg.storage.size }}
 
   postgresql:
     shared_preload_libraries:
-      - pg_search
+      {{- toYaml .Values.cnpg.postgresql.shared_preload_libraries | nindent 6 }}
+    parameters:
+      {{- toYaml .Values.cnpg.postgresql.parameters | nindent 6 }}
     extensions:
       - name: vector
         image:

@@ -37,6 +37,14 @@ cnpg:
   clusterName: sklein-bibliography-corpus-indexer
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6-minimal-trixie
+  # Keep the memory parameters below aligned with these resources.
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
   # Extension images mounted into the CNPG operand image by the operator.
   # Keep these versions aligned with the ParadeDB image used in development.
   extensions:
@@ -44,8 +52,28 @@ cnpg:
       image: ghcr.io/cloudnative-pg/pgvector:0.8.6-18-trixie
     pgSearch:
       image: docker.io/paradedb/paradedb-extension:0.26.6-18-trixie
+  postgresql:
+    shared_preload_libraries:
+      - pg_search
+    # Tuned for the SSD-backed volume and the page workload. shared_buffers is
+    # about 25% of the memory limit; keep effective_cache_size aligned with it.
+    parameters:
+      shared_buffers: "1GB"
+      effective_cache_size: "3GB"
+      work_mem: "16MB"
+      maintenance_work_mem: "512MB"
+      random_page_cost: "1.1"
+      effective_io_concurrency: "200"
+      max_parallel_workers_per_gather: "2"
+      default_statistics_target: "200"
+      track_io_timing: "on"
+      log_min_duration_statement: "200ms"
+      max_wal_size: "2GB"
+      wal_compression: "on"
+  # The corpus database is about 1.5 GiB, including the 741 MiB HNSW index.
+  # Keep headroom for the WAL and imports; a CloudNativePG volume cannot shrink.
   storage:
-    size: 1Gi
+    size: 5Gi
 
 # HTTP server (SvelteKit adapter-node)
 port: 3000
