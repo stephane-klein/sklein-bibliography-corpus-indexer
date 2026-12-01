@@ -59,9 +59,21 @@ grants `USAGE` on the application schema, `SELECT` on
 `default_transaction_read_only`, `statement_timeout = 10s` and
 `idle_in_transaction_session_timeout = 10s`.
 
+The role also sets `hnsw.ef_search = 200` and
+`hnsw.iterative_scan = relaxed_order`, so the `vectorize()` SQL searches 200
+candidates instead of the 40 the pgvector default returns, and a filter cannot
+empty the candidate list.
+
 The reader client repeats the same settings on every connection. Every query
 also runs inside `BEGIN READ ONLY` with local timeouts. These are three
 independent guards: role privileges, session defaults and transaction mode.
+
+The client keeps `max = 5` connections with `idle_timeout = 30` and
+`max_lifetime = 300`, and sets `application_name` to
+`sklein-bibliography-corpus-indexer-mcp-readonly`, so `pg_stat_activity` and
+`pg_stat_statements` separate the reader traffic from the application one. The
+reader keeps the JIT: the user SQL can be a long analysis, which is where the
+compilation pays off.
 
 If the password is absent, `sqlReadonly` is `null`, the endpoint returns 503,
 and non-MCP routes keep working.
@@ -152,6 +164,12 @@ Limits (environment variables in `mcp-readonly-tools.js`):
 the misses in one `embedTexts(..., { inputType: "query" })` call, and writes the
 new vectors back. `vectorize` always uses the query model (`voyage-4-lite` by
 default), not the document model stored in `content_chunks.embedding_model`.
+
+The cache costs two SQL calls per query whatever the number of texts: the stored
+function `get_query_embeddings(_keys jsonb)` resolves every key and bumps the
+hit counters in one `UPDATE`, and `put_query_embeddings(_rows jsonb)` inserts
+the misses in one `INSERT ... ON CONFLICT DO NOTHING`. A query with 8 texts
+therefore does not issue 16 round-trips.
 
 The result carries `calls`, `cacheHits`, `tokens`, `costUsd` and `ms`. These
 values go to `mcp_access_log`.

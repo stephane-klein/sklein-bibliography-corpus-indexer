@@ -96,6 +96,13 @@ integrity of the cluster. The chart turns `wal_compression` off and sets
 `checkpoint_timeout` to 30 minutes. The logical `dump-prod-db` and `sync-prod-db`
 dumps still carry the unlogged data.
 
+The application connection also sets `jit = off`: its queries are short, and the
+compilation costs more than it saves. It sets `hnsw.ef_search = 200` and
+`hnsw.iterative_scan = relaxed_order`, so a vector search examines 200 candidates
+instead of the 40 pgvector returns by default, even behind a filter. The MCP
+reader keeps the JIT for the user SQL and repeats both HNSW settings; it also
+carries its own `application_name`. Both connections use `idle_timeout = 30`.
+
 ## Production dump and restore
 
 Production is a CloudNativePG cluster. The scripts read its coordinates from

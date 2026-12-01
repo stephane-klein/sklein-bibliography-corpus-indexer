@@ -625,3 +625,72 @@ $$;
 
 COMMENT ON FUNCTION get_documents_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER)
     IS 'Serves one /documents render: list mode when _q is empty, BM25 search mode otherwise. Author options are included.';
+
+-- Serves the MCP vectorize() tool: one call resolves every query embedding cache
+-- lookup and bumps the hit counters, instead of one UPDATE per text.
+CREATE OR REPLACE FUNCTION get_query_embeddings(_keys jsonb)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+AS $$
+    WITH keys AS (
+        SELECT query_hash, embedding_provider, embedding_model, embedding_dimension
+          FROM jsonb_to_recordset(_keys) AS k(
+              query_hash TEXT,
+              embedding_provider TEXT,
+              embedding_model TEXT,
+              embedding_dimension INTEGER
+          )
+    ),
+    updated AS (
+        UPDATE query_embedding_cache c
+           SET last_used_at = now(),
+               hit_count = c.hit_count + 1
+          FROM keys k
+         WHERE c.query_hash = k.query_hash
+           AND c.embedding_provider = k.embedding_provider
+           AND c.embedding_model = k.embedding_model
+           AND c.embedding_dimension = k.embedding_dimension
+        RETURNING c.query_hash, c.embedding_provider, c.embedding_model,
+                  c.embedding_dimension, c.embedding::text AS embedding
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'query_hash', query_hash,
+        'embedding_provider', embedding_provider,
+        'embedding_model', embedding_model,
+        'embedding_dimension', embedding_dimension,
+        'embedding', embedding
+    )), '[]'::jsonb)
+      FROM updated;
+$$;
+
+COMMENT ON FUNCTION get_query_embeddings(JSONB)
+    IS 'Returns the cached query embeddings for the given keys as one JSONB array and bumps their hit counters.';
+
+-- Stores the vectors produced for the cache misses in one statement.
+CREATE OR REPLACE FUNCTION put_query_embeddings(_rows jsonb)
+RETURNS void
+LANGUAGE sql
+VOLATILE
+AS $$
+    INSERT INTO query_embedding_cache (
+        query_hash,
+        embedding_provider,
+        embedding_model,
+        embedding_dimension,
+        embedding
+    )
+    SELECT query_hash, embedding_provider, embedding_model, embedding_dimension,
+           embedding::vector
+      FROM jsonb_to_recordset(_rows) AS r(
+          query_hash TEXT,
+          embedding_provider TEXT,
+          embedding_model TEXT,
+          embedding_dimension INTEGER,
+          embedding TEXT
+      )
+    ON CONFLICT ON CONSTRAINT query_embedding_cache_key_unique DO NOTHING;
+$$;
+
+COMMENT ON FUNCTION put_query_embeddings(JSONB)
+    IS 'Inserts the given query embedding cache rows in one statement; existing keys are kept.';

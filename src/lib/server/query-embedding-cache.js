@@ -15,41 +15,40 @@ export function buildQueryEmbeddingKey(query, info) {
     };
 }
 
+function keyId(key) {
+    return `${key.query_hash}|${key.embedding_provider}|${key.embedding_model}|${key.embedding_dimension}`;
+}
+
+export function queryEmbeddingKeyId(key) {
+    return keyId(key);
+}
+
+// One stored function for the whole batch: the MCP vectorize() tool resolves up
+// to 8 texts at once, and a per-text UPDATE would cost 8 round-trips.
+export async function readQueryEmbeddings(keys) {
+    if (keys.length === 0) return new Map();
+
+    const [row] = await sql.unsafe(`SELECT get_query_embeddings(_keys => $1::jsonb) AS data`, [sql.json(keys)]);
+
+    return new Map(row.data.map((entry) => [keyId(entry), JSON.parse(entry.embedding)]));
+}
+
 // `postgres.js` does not know the `vector` type, so the column comes back as
 // text like "[0.1,0.2,...]". JSON.parse turns it into a number array.
 export async function readQueryEmbedding(key) {
-    const [row] = await sql`
-        UPDATE query_embedding_cache
-           SET last_used_at = now(),
-               hit_count = hit_count + 1
-         WHERE query_hash = ${key.query_hash}
-           AND embedding_provider = ${key.embedding_provider}
-           AND embedding_model = ${key.embedding_model}
-           AND embedding_dimension = ${key.embedding_dimension}
-        RETURNING embedding::text AS embedding
-    `;
+    return (await readQueryEmbeddings([key])).get(keyId(key)) ?? null;
+}
 
-    return row ? JSON.parse(row.embedding) : null;
+export async function writeQueryEmbeddings(rows) {
+    if (rows.length === 0) return;
+
+    await sql.unsafe(`SELECT put_query_embeddings(_rows => $1::jsonb)`, [
+        sql.json(rows.map(({ key, embedding }) => ({ ...key, embedding: JSON.stringify(embedding) }))),
+    ]);
 }
 
 // A concurrent search may insert the same key between the miss and this write.
 // DO NOTHING keeps the existing row, and the caller still uses its own vector.
 export async function writeQueryEmbedding(key, embedding) {
-    await sql`
-        INSERT INTO query_embedding_cache (
-            query_hash,
-            embedding_provider,
-            embedding_model,
-            embedding_dimension,
-            embedding
-        )
-        VALUES (
-            ${key.query_hash},
-            ${key.embedding_provider},
-            ${key.embedding_model},
-            ${key.embedding_dimension},
-            ${JSON.stringify(embedding)}::vector
-        )
-        ON CONFLICT ON CONSTRAINT query_embedding_cache_key_unique DO NOTHING
-    `;
+    await writeQueryEmbeddings([{ key, embedding }]);
 }

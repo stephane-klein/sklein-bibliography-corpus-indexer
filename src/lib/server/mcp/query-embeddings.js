@@ -1,6 +1,11 @@
 import { embedTexts, getEmbeddingInfo } from "#lib/server/embedding.js";
 import { logger } from "#lib/server/logger.js";
-import { buildQueryEmbeddingKey, readQueryEmbedding, writeQueryEmbedding } from "#lib/server/query-embedding-cache.js";
+import {
+    buildQueryEmbeddingKey,
+    queryEmbeddingKeyId,
+    readQueryEmbeddings,
+    writeQueryEmbeddings,
+} from "#lib/server/query-embedding-cache.js";
 
 const EXPECTED_DIMENSION = 1024;
 
@@ -40,21 +45,22 @@ export async function getQueryEmbeddings(texts, { timeoutMs = 10_000 } = {}) {
 
     const keys = new Map(uniqueTexts.map((text) => [text, buildQueryEmbeddingKey(text, info)]));
 
-    const cached = await Promise.all(
-        uniqueTexts.map(async (text) => {
-            try {
-                const embedding = await readQueryEmbedding(keys.get(text));
-                return embedding ? [text, embedding] : null;
-            } catch (err) {
-                // The cache is an optimisation; a cache failure must not block
-                // the query. The provider call below still produces a vector.
-                logger.warn({ err }, "Could not read the query embedding cache");
-                return null;
-            }
-        }),
-    );
+    let cached;
 
-    const vectors = new Map(cached.filter((entry) => entry !== null));
+    try {
+        cached = await readQueryEmbeddings([...keys.values()]);
+    } catch (err) {
+        // The cache is an optimisation; a cache failure must not block the
+        // query. The provider call below still produces a vector.
+        logger.warn({ err }, "Could not read the query embedding cache");
+        cached = new Map();
+    }
+
+    const vectors = new Map(
+        uniqueTexts
+            .filter((text) => cached.has(queryEmbeddingKeyId(keys.get(text))))
+            .map((text) => [text, cached.get(queryEmbeddingKeyId(keys.get(text)))]),
+    );
     const misses = uniqueTexts.filter((text) => !vectors.has(text));
 
     let tokens = 0;
@@ -75,15 +81,13 @@ export async function getQueryEmbeddings(texts, { timeoutMs = 10_000 } = {}) {
         tokens = usage?.tokens ?? 0;
         costUsd = usage?.cost_usd ?? 0;
 
-        await Promise.all(
-            misses.map(async (text, index) => {
-                try {
-                    await writeQueryEmbedding(keys.get(text), embeddings[index]);
-                } catch (err) {
-                    logger.warn({ err }, "Could not write the query embedding cache");
-                }
-            }),
-        );
+        try {
+            await writeQueryEmbeddings(
+                misses.map((text, index) => ({ key: keys.get(text), embedding: embeddings[index] })),
+            );
+        } catch (err) {
+            logger.warn({ err }, "Could not write the query embedding cache");
+        }
     }
 
     return {

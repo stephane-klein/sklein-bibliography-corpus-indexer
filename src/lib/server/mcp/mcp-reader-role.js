@@ -117,6 +117,8 @@ async function setReaderSessionDefaults(role) {
             ALTER ROLE "${role}" SET statement_timeout = '10s';
             ALTER ROLE "${role}" SET idle_in_transaction_session_timeout = '10s';
             ALTER ROLE "${role}" SET default_transaction_read_only = on;
+            ALTER ROLE "${role}" SET hnsw.ef_search = 200;
+            ALTER ROLE "${role}" SET hnsw.iterative_scan = relaxed_order;
         `);
     } catch (err) {
         // The application role may not own an externally provisioned role. The

@@ -9,12 +9,20 @@ const POSTGRES_URL = process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL
 export const POSTGRES_SCHEMA = process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_SCHEMA || "public";
 
 const raw = postgres(POSTGRES_URL, {
-    idle_timeout: 1,
+    idle_timeout: 30,
     connection: {
         search_path: POSTGRES_SCHEMA,
         // The derived corpus is unlogged and a crash loses only the last
         // commits; fsync and full_page_writes stay on. See ADR 004.
         synchronous_commit: "off",
+        // The application queries are short; the JIT compilation costs more
+        // than it saves. The MCP reader keeps it for the user SQL.
+        jit: "off",
+        // The vector candidate queries want 200 candidates, not the default 40.
+        // The iterative scan keeps the filtered queries from returning less.
+        "hnsw.ef_search": "200",
+        "hnsw.iterative_scan": "relaxed_order",
+        application_name: "sklein-bibliography-corpus-indexer",
     },
     onnotice: (notice) => logger.debug({ ...notice }, "PostgreSQL notice"),
 });
