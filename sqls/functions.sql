@@ -218,11 +218,14 @@ COMMENT ON FUNCTION get_mcp_access_log_page_data(TEXT, DATE, DATE, INTEGER, INTE
 -- immutable_unaccent(immutable_authors_text(authors)) still serve each
 -- condition; a bool_and over an array would force a sequential scan. Values are
 -- quoted with %L: never pass SQL text into these functions.
+DROP FUNCTION IF EXISTS documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT);
+
 CREATE OR REPLACE FUNCTION documents_filter_sql(
     _author_words TEXT[],
     _author_names TEXT[],
     _title_words TEXT[],
     _kind TEXT,
+    _content TEXT,
     _kind_expression TEXT
 ) RETURNS TEXT
 LANGUAGE plpgsql
@@ -263,11 +266,17 @@ BEGIN
         _filter := _filter || format(' AND (%s) = %L', _kind_expression, _kind);
     END IF;
 
+    IF _content = 'sources' THEN
+        _filter := _filter || ' AND n.derivative_kind IS NULL';
+    ELSIF _content = 'derivatives' THEN
+        _filter := _filter || ' AND n.derivative_kind IS NOT NULL';
+    END IF;
+
     RETURN _filter;
 END;
 $$;
 
-COMMENT ON FUNCTION documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT)
+COMMENT ON FUNCTION documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT, TEXT)
     IS 'Builds the WHERE fragment for the documents page filters, one condition per word, with %L-quoted values. Internal.';
 
 -- Serves the list mode of /documents: the root page, the counts and the
@@ -288,11 +297,14 @@ COMMENT ON FUNCTION documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT)
 -- (content_node_id, chunk_index) instead of hashing the whole content_chunks
 -- table. jit is off: the recursive LATERAL makes the planner estimate millions
 -- of rows, and the JIT compilation costs more than the query.
+DROP FUNCTION IF EXISTS get_documents_list_page_data(TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER);
+
 CREATE OR REPLACE FUNCTION get_documents_list_page_data(
     _author_words TEXT[],
     _author_names TEXT[],
     _title_words TEXT[],
     _kind TEXT,
+    _content TEXT,
     _embedding_model TEXT,
     _page INTEGER,
     _page_size INTEGER
@@ -317,6 +329,7 @@ BEGIN
         _author_names,
         _title_words,
         _kind,
+        _content,
         $expr$CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END$expr$
     );
 
@@ -342,6 +355,8 @@ BEGIN
                    n.original_published_date,
                    n.source_url,
                    n.source_kind,
+                   n.derivative_kind,
+                   n.derivative_variant,
                    CASE WHEN n.markdown_source_file IS NULL THEN 'book' ELSE 'document' END AS kind
               FROM hierarchical_content_nodes n
              WHERE n.parent_id IS NULL AND %1$s
@@ -357,6 +372,8 @@ BEGIN
                    pn.original_published_date,
                    pn.source_url,
                    pn.source_kind,
+                   pn.derivative_kind,
+                   pn.derivative_variant,
                    pn.kind,
                    COALESCE(chunks.chapter_count, 0) AS chapter_count,
                    COALESCE(chunks.ready_chapter_count, 0) AS ready_chapter_count,
@@ -418,6 +435,8 @@ BEGIN
                         'original_published_date', original_published_date,
                         'source_url', source_url,
                         'source_kind', source_kind,
+                        'derivative_kind', derivative_kind,
+                        'derivative_variant', derivative_variant,
                         'kind', kind,
                         'chapter_count', chapter_count,
                         'ready_chapter_count', ready_chapter_count,
@@ -443,7 +462,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION get_documents_list_page_data(TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER)
+COMMENT ON FUNCTION get_documents_list_page_data(TEXT[], TEXT[], TEXT[], TEXT, TEXT, TEXT, INTEGER, INTEGER)
     IS 'Returns the documents list page (root nodes), its pagination, the corpus and selection totals and the author options as one JSONB document.';
 
 -- Serves one BM25 search render of /documents. pdb.snippets() runs in the page
@@ -453,12 +472,15 @@ COMMENT ON FUNCTION get_documents_list_page_data(TEXT[], TEXT[], TEXT[], TEXT, T
 -- values, for the same plan reason as the list. jit is off for the same reason:
 -- the planner's estimate for this shape is above the JIT threshold and the
 -- compilation costs more than the query.
+DROP FUNCTION IF EXISTS get_documents_search_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, INTEGER, INTEGER);
+
 CREATE OR REPLACE FUNCTION get_documents_search_page_data(
     _q TEXT,
     _author_words TEXT[],
     _author_names TEXT[],
     _title_words TEXT[],
     _kind TEXT,
+    _content TEXT,
     _page INTEGER,
     _page_size INTEGER
 ) RETURNS jsonb
@@ -492,7 +514,7 @@ BEGIN
          WHERE parent_id IS NULL
     )$expr$;
 
-    _filters := documents_filter_sql(_author_words, _author_names, _title_words, _kind, _kind_expression);
+    _filters := documents_filter_sql(_author_words, _author_names, _title_words, _kind, _content, _kind_expression);
     _match := '(n.content_fr @@@ pdb.parse($1, lenient => true) OR n.content_en @@@ pdb.parse($1, lenient => true))';
 
     EXECUTE format(
@@ -519,6 +541,8 @@ BEGIN
                    n.original_published_date,
                    n.source_url,
                    n.source_kind,
+                   n.derivative_kind,
+                   n.derivative_variant,
                    %3$s AS kind,
                    pdb.snippets(
                        n.content_fr,
@@ -562,6 +586,8 @@ BEGIN
                         'original_published_date', original_published_date,
                         'source_url', source_url,
                         'source_kind', source_kind,
+                        'derivative_kind', derivative_kind,
+                        'derivative_variant', derivative_variant,
                         'kind', kind,
                         'snippets', to_jsonb(COALESCE(snippets_fr, '{}'::text[]) || COALESCE(snippets_en, '{}'::text[]))
                     )
@@ -583,8 +609,10 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION get_documents_search_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, INTEGER, INTEGER)
+COMMENT ON FUNCTION get_documents_search_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER)
     IS 'Returns one BM25 search page, its pagination, the corpus and selection totals and the author options as one JSONB document.';
+
+DROP FUNCTION IF EXISTS get_documents_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER);
 
 CREATE OR REPLACE FUNCTION get_documents_page_data(
     _q TEXT,
@@ -592,6 +620,7 @@ CREATE OR REPLACE FUNCTION get_documents_page_data(
     _author_names TEXT[],
     _title_words TEXT[],
     _kind TEXT,
+    _content TEXT,
     _embedding_model TEXT,
     _page INTEGER,
     _page_size INTEGER
@@ -607,6 +636,7 @@ BEGIN
             _author_names,
             _title_words,
             _kind,
+            _content,
             _embedding_model,
             _page,
             _page_size
@@ -619,13 +649,14 @@ BEGIN
         _author_names,
         _title_words,
         _kind,
+        _content,
         _page,
         _page_size
     );
 END;
 $$;
 
-COMMENT ON FUNCTION get_documents_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, TEXT, INTEGER, INTEGER)
+COMMENT ON FUNCTION get_documents_page_data(TEXT, TEXT[], TEXT[], TEXT[], TEXT, TEXT, TEXT, INTEGER, INTEGER)
     IS 'Serves one /documents render: list mode when _q is empty, BM25 search mode otherwise. Author options are included.';
 
 -- Serves the MCP vectorize() tool: one call resolves every query embedding cache

@@ -37,6 +37,8 @@ export function toSemanticResult(document) {
         original_published_date: document.original_published_date,
         source_url: document.source_url,
         kind: document.kind ?? null,
+        derivative_kind: document.derivative_kind ?? null,
+        derivative_variant: document.derivative_variant ?? null,
         chunk_index: chunk?.chunk_index ?? null,
         heading_path: chunk?.heading_path ?? null,
         excerpt: excerpt === null ? null : cleanExcerpt(excerpt),

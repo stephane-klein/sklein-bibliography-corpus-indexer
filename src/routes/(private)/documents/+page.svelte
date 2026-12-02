@@ -15,6 +15,7 @@
     // "all" is the combo box value that means no type filter; the form maps it
     // back to an empty kind parameter.
     let kind = $state(untrack(() => data.kind || "all"));
+    let content = $state(untrack(() => data.content));
     let semantic = $state(untrack(() => data.semantic));
     let authors = $state(untrack(() => [...data.authors]));
 
@@ -25,6 +26,7 @@
         query = data.q;
         title = data.title;
         kind = data.kind || "all";
+        content = data.content;
         semantic = data.semantic;
         authors = [...data.authors];
     });
@@ -65,6 +67,39 @@
                 m.documents_filter_type_list_active({ name: option[labelField], count }),
             aria_inputFocused: () => m.documents_filter_type_input_focused(),
         };
+    }
+
+    const DERIVATIVE_KIND_LABELS = {
+        summary: () => m.documents_derivative_kind_summary(),
+        synthesis: () => m.documents_derivative_kind_synthesis(),
+        analysis: () => m.documents_derivative_kind_analysis(),
+        comparison: () => m.documents_derivative_kind_comparison(),
+        translation: () => m.documents_derivative_kind_translation(),
+        extraction: () => m.documents_derivative_kind_extraction(),
+        compilation: () => m.documents_derivative_kind_compilation(),
+        collation: () => m.documents_derivative_kind_collation(),
+    };
+
+    function derivativeKindLabel(kind) {
+        return DERIVATIVE_KIND_LABELS[kind]?.() ?? kind;
+    }
+
+    function documentTypeLabel(document) {
+        if (document.derivative_kind) {
+            return derivativeKindLabel(document.derivative_kind);
+        }
+
+        return document.kind === "book" ? m.documents_type_book() : m.documents_type_document();
+    }
+
+    function documentTypeClass(document) {
+        if (document.derivative_kind) {
+            return "inline-block rounded-sm border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700";
+        }
+
+        return document.kind === "book"
+            ? "inline-block rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
+            : "inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600";
     }
 
     // Query embeddings cost a fraction of a cent, so the table shows millionths
@@ -166,6 +201,7 @@
             author: data.authors,
             title: data.title,
             kind: data.kind,
+            content: data.content,
             semantic: data.semantic ? "1" : "",
             page: data.page,
             ...overrides,
@@ -251,17 +287,19 @@
 
 {#snippet noContentResults()}
     <p class="text-sm text-gray-500 italic mt-5">{m.documents_no_content_results({ query: data.q })}</p>
-    {#if data.filtered}
+    {#if data.filtered || data.content !== "all"}
         <p class="text-sm mt-2">
             <a
-                href={documentsHref({ author: [], title: "", kind: "", page: "" })}
+                href={documentsHref({ author: [], title: "", kind: "", content: "all", page: "" })}
                 class="text-blue-600 hover:underline">{m.documents_search_all_corpus()}</a
             >
-            <span class="text-gray-300 mx-1">|</span>
-            <a
-                href={documentsHref({ q: "", semantic: "", page: "" })}
-                class="text-blue-600 hover:underline">{m.documents_view_selection()}</a
-            >
+            {#if data.filtered}
+                <span class="text-gray-300 mx-1">|</span>
+                <a
+                    href={documentsHref({ q: "", semantic: "", page: "" })}
+                    class="text-blue-600 hover:underline">{m.documents_view_selection()}</a
+                >
+            {/if}
         </p>
     {:else}
         <p class="text-sm text-gray-600 mt-3">{m.documents_try_title_author()}</p>
@@ -363,6 +401,21 @@
     </div>
 {/snippet}
 
+{#snippet contentSelect()}
+    <div class="filter-picker">
+        <select
+            id="content"
+            name="content"
+            bind:value={content}
+            class="w-full px-2 py-1.5 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
+        >
+            <option value="sources">{m.documents_filter_content_sources()}</option>
+            <option value="all">{m.documents_filter_content_all()}</option>
+            <option value="derivatives">{m.documents_filter_content_derivatives()}</option>
+        </select>
+    </div>
+{/snippet}
+
 {#snippet filterButton()}
     <button
         type="submit"
@@ -384,7 +437,7 @@
                 <div class="dense-row">
                     <label
                         for="q"
-                        class="dense-label">{m.documents_filter_content()}</label
+                        class="dense-label">{m.documents_filter_search()}</label
                     >
                     <div class="dense-control">{@render contentInput()}</div>
                     <div class="dense-actions">
@@ -398,6 +451,13 @@
                         class="dense-label">{m.documents_filter_type()}</label
                     >
                     <div class="dense-control">{@render typeSelect()}</div>
+                    <div></div>
+
+                    <label
+                        for="content"
+                        class="dense-label">{m.documents_filter_content()}</label
+                    >
+                    <div class="dense-control">{@render contentSelect()}</div>
                     <div></div>
 
                     <label
@@ -443,12 +503,23 @@
                     <span class="font-normal text-gray-500">{m.documents_filters_optional()}</span></span
                 >
                 <div class="filter-fields">
-                    <div class="filter-type">
-                        <label
-                            for="kind"
-                            class="block text-xs font-semibold mb-1 text-gray-700">{m.documents_filter_type()}</label
-                        >
-                        {@render typeSelect()}
+                    <div class="filter-taxonomy">
+                        <div class="filter-type">
+                            <label
+                                for="kind"
+                                class="block text-xs font-semibold mb-1 text-gray-700"
+                                >{m.documents_filter_type()}</label
+                            >
+                            {@render typeSelect()}
+                        </div>
+                        <div class="filter-content">
+                            <label
+                                for="content"
+                                class="block text-xs font-semibold mb-1 text-gray-700"
+                                >{m.documents_filter_content()}</label
+                            >
+                            {@render contentSelect()}
+                        </div>
                     </div>
                     <div class="filter-authors">
                         <label
@@ -537,6 +608,10 @@
                             >
                         </p>
                         <div class="text-xs text-gray-500">
+                            {#if document.derivative_kind}
+                                <span class={documentTypeClass(document)}>{documentTypeLabel(document)}</span>
+                                <span class="text-gray-400 px-1">·</span>
+                            {/if}
                             {#each document.authors as author, index (index)}
                                 {#if index > 0}<span>, </span>{/if}<a
                                     href={authorHref(author)}
@@ -599,6 +674,14 @@
         {@render filterEmpty()}
     {:else if data.corpusTotal === 0}
         <p class="text-sm text-gray-500 italic mt-5">{m.documents_empty()}</p>
+    {:else if data.selectionTotal === 0 && data.content !== "all"}
+        <p class="text-sm text-gray-500 italic mt-5">{m.documents_empty_content_scope()}</p>
+        <p class="text-sm mt-2">
+            <a
+                href={documentsHref({ content: "all", page: "" })}
+                class="text-blue-600 hover:underline">{m.documents_show_all_content()}</a
+            >
+        </p>
     {:else}
         <div class="overflow-x-auto mt-6">
             <table class="w-full text-sm border-collapse table-fixed">
@@ -658,13 +741,7 @@
                                 {doc.original_published_date ?? "—"}
                             </td>
                             <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
-                                <span
-                                    class={doc.kind === "book"
-                                        ? "inline-block rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
-                                        : "inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"}
-                                >
-                                    {doc.kind === "book" ? m.documents_type_book() : m.documents_type_document()}
-                                </span>
+                                <span class={documentTypeClass(doc)}>{documentTypeLabel(doc)}</span>
                             </td>
                             <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
                                 {#if doc.authors.length > 0}
@@ -794,9 +871,9 @@
         cursor: pointer;
     }
 
-    /* One field per line, in the order Type, Authors, Title. The second column
-       reserves the width of the Filter button, so the Authors picker ends where
-       the Title input ends. */
+    /* Type and Content share the first row. The second column reserves the
+       width of the Filter button, so the Authors picker ends where the Title
+       input ends. */
     .filter-fields {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
@@ -808,12 +885,20 @@
         min-width: 0;
     }
 
-    /* Wide enough for "Seulement les documents" even while the control has
-       focus, when Svelecte also lays out its input. */
-    .filter-type {
+    .filter-taxonomy {
         grid-column: 1;
         grid-row: 1;
-        max-width: 20rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    /* Wide enough for "Seulement les documents" even while the control has
+       focus, when Svelecte also lays out its input. */
+    .filter-type,
+    .filter-content {
+        flex: 0 1 20rem;
+        min-width: 0;
     }
 
     .filter-authors {

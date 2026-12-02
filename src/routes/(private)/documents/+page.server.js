@@ -3,6 +3,8 @@ import { DOCUMENT_KINDS, listDocumentAuthors, searchDocuments } from "#lib/serve
 const MAX_QUERY_LENGTH = 200;
 const MAX_FILTER_LENGTH = 200;
 const MAX_AUTHORS = 20;
+const CONTENT_FILTERS = ["all", "sources", "derivatives"];
+const DEFAULT_CONTENT = "sources";
 
 function readParam(value, maxLength) {
     return (value ?? "").replaceAll("\u0000", "").trim().slice(0, maxLength);
@@ -14,6 +16,12 @@ function readKind(searchParams) {
     const kind = readParam(searchParams.get("kind"), MAX_FILTER_LENGTH);
 
     return DOCUMENT_KINDS.includes(kind) ? kind : "";
+}
+
+function readContent(searchParams) {
+    const content = readParam(searchParams.get("content"), MAX_FILTER_LENGTH);
+
+    return CONTENT_FILTERS.includes(content) ? content : DEFAULT_CONTENT;
 }
 
 // The picker repeats the author parameter once per selected author. Keep the
@@ -47,6 +55,7 @@ export async function load(event) {
     const authors = readAuthors(event.url.searchParams);
     const title = readParam(event.url.searchParams.get("title"), MAX_FILTER_LENGTH);
     const kind = readKind(event.url.searchParams);
+    const content = readContent(event.url.searchParams);
     const semantic = event.url.searchParams.get("semantic") === "1";
     const requestedPage = Number.parseInt(event.url.searchParams.get("page") ?? "1", 10);
 
@@ -57,10 +66,11 @@ export async function load(event) {
             titleWords: filterWords(title),
             semantic,
             kind,
+            content,
             requestedPage,
         }),
         listDocumentAuthors(),
     ]);
 
-    return { ...data, authorOptions, q, authors, title, kind };
+    return { ...data, authorOptions, q, authors, title, kind, content };
 }

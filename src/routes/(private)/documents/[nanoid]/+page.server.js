@@ -7,11 +7,34 @@ import { getEmbeddingModel } from "#lib/server/embedding.js";
 
 export async function load({ params }) {
     const [contentNode] = await sql`
-        SELECT id, title, authors, original_published_date, source_url, source_kind, content,
-               markdown_source_file IS NULL AS is_container,
-               parent_id IS NULL AS is_root
-          FROM hierarchical_content_nodes
-         WHERE nanoid = ${params.nanoid}
+        SELECT n.id,
+               n.title,
+               n.authors,
+               n.original_published_date,
+               n.source_url,
+               n.source_kind,
+               n.derivative_kind,
+               n.derivative_variant,
+               n.content,
+               n.markdown_source_file IS NULL AS is_container,
+               n.parent_id IS NULL AS is_root,
+               COALESCE(sources.items, '[]'::jsonb) AS sources
+          FROM hierarchical_content_nodes n
+          LEFT JOIN LATERAL (
+              SELECT jsonb_agg(
+                         jsonb_build_object(
+                             'nanoid', source.nanoid,
+                             'title', source.title,
+                             'role', link.role,
+                             'position', link.position
+                         )
+                         ORDER BY link.position
+                     ) AS items
+                FROM content_node_sources link
+                JOIN hierarchical_content_nodes source ON source.id = link.source_content_node_id
+               WHERE link.node_id = n.id
+          ) sources ON true
+         WHERE n.nanoid = ${params.nanoid}
     `;
 
     if (!contentNode) {

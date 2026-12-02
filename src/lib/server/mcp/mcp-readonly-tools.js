@@ -125,8 +125,11 @@ export async function createMcpReadonlyServer({ context }) {
                     "only the returned passages with readOnlySqlQuery, using content_node_id and " +
                     "chunk_index. Do not select every chunk of a document.\n" +
                     "Each result contains content_node_id, nanoid, title, authors, " +
-                    "original_published_date, source_url, kind, chunk_index, heading_path, excerpt, " +
-                    "distance, bm25_rank, vector_rank and rrf. kind is 'book' or 'document'.\n" +
+                    "original_published_date, source_url, kind, derivative_kind, derivative_variant, " +
+                    "chunk_index, heading_path, excerpt, distance, bm25_rank, vector_rank and rrf. " +
+                    "kind is 'book' or 'document'. derivative_kind is null for a source node, or " +
+                    "summary, synthesis, analysis, comparison, translation, extraction, compilation " +
+                    "or collation for a derived node.\n" +
                     "Filters: authors and title match all words, accent- and case-insensitively; " +
                     "kind restricts results to books or documents.\n" +
                     (embeddingInfo

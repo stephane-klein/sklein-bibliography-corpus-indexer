@@ -16,7 +16,9 @@ CREATE DOMAIN nanoid AS TEXT
 -- Content tree imported from contents/. A row is either:
 --   - a work or a part without its own Markdown file (container node:
 --     markdown_source_file IS NULL, content = '');
---   - a section backed by a Markdown file (chapter, preface, ...).
+--   - a section backed by a Markdown file (chapter, preface, ...);
+--   - a derived node (summary, analysis, translation, ...) with
+--     derivative_kind set. It can have a body without a Markdown file.
 -- parent_id links a node to its parent, depth is the tree depth (0 = work)
 -- and position orders siblings. level is reserved for the future summary
 -- abstraction levels and is not stored yet.
@@ -39,6 +41,8 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
     source_url                                TEXT,
     source_kind                               TEXT
         CHECK (source_kind IS NULL OR source_kind IN ('epub', 'web', 'video', 'pdf')),
+    derivative_kind                           TEXT,
+    derivative_variant                        TEXT,
     language                                  TEXT NOT NULL DEFAULT 'fr'
         CHECK (language IN ('fr', 'en')),
     content_fr                                TEXT
@@ -59,7 +63,26 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
         (markdown_source_file IS NOT NULL AND markdown_source_file_hash IS NOT NULL)
     ),
     CONSTRAINT hierarchical_content_nodes_container_empty_content CHECK (
-        markdown_source_file IS NOT NULL OR content = ''
+        markdown_source_file IS NOT NULL
+        OR content = ''
+        OR derivative_kind IS NOT NULL
+    ),
+    CONSTRAINT hierarchical_content_nodes_derivative_kind_check CHECK (
+        derivative_kind IS NULL
+        OR derivative_kind IN (
+            'summary',
+            'synthesis',
+            'analysis',
+            'comparison',
+            'translation',
+            'extraction',
+            'compilation',
+            'collation'
+        )
+    ),
+    CONSTRAINT hierarchical_content_nodes_derivative_variant_check CHECK (
+        derivative_variant IS NULL
+        OR (derivative_kind IS NOT NULL AND length(derivative_variant) > 0)
     )
 );
 
@@ -96,6 +119,40 @@ CREATE INDEX idx_hierarchical_content_nodes_title_unaccent_trgm
 CREATE INDEX idx_hierarchical_content_nodes_authors_unaccent_trgm
     ON hierarchical_content_nodes
     USING GIN (immutable_unaccent(immutable_authors_text(authors)) gin_trgm_ops);
+
+-- Sources of a derived content node. One row per source. A derivative can have
+-- one source (a summary) or several (a synthesis, a comparison). role says how
+-- a source participates; position orders the sources.
+CREATE UNLOGGED TABLE content_node_sources (
+    node_id                INTEGER NOT NULL
+        REFERENCES hierarchical_content_nodes(id) ON DELETE CASCADE,
+    source_content_node_id INTEGER NOT NULL
+        REFERENCES hierarchical_content_nodes(id) ON DELETE CASCADE,
+    role                   TEXT NOT NULL DEFAULT 'primary'
+        CHECK (role IN ('primary', 'secondary', 'compared')),
+    position               INTEGER NOT NULL DEFAULT 0
+        CHECK (position >= 0),
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (node_id, source_content_node_id),
+    CONSTRAINT content_node_sources_no_self_reference
+        CHECK (node_id <> source_content_node_id),
+    CONSTRAINT content_node_sources_unique_position
+        UNIQUE (node_id, position)
+);
+
+CREATE INDEX idx_content_node_sources_source
+    ON content_node_sources (source_content_node_id);
+
+COMMENT ON TABLE content_node_sources
+    IS 'Sources of a derived content node; one row per source.';
+COMMENT ON COLUMN content_node_sources.node_id
+    IS 'The derived content node.';
+COMMENT ON COLUMN content_node_sources.source_content_node_id
+    IS 'A source content node of the derived node.';
+COMMENT ON COLUMN content_node_sources.role
+    IS 'How the source participates: primary, secondary or compared.';
+COMMENT ON COLUMN content_node_sources.position
+    IS 'Order of the source within the derivative.';
 
 -- Chunk-level retrieval table. One row per sidecar chunk; the vector dimension
 -- is fixed to 1024 for the Voyage 4 series.

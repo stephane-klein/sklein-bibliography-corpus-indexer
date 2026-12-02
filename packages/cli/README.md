@@ -4,13 +4,18 @@
 into the [Sklein Bibliography Corpus Indexer](https://github.com/stephane-klein/sklein-bibliography-corpus-indexer)
 webapp.
 
-The corpus lives in a `contents/` directory with two collections:
+The corpus lives in a `contents/` directory. `books/` is the only special
+collection; every other folder holds standalone Markdown documents.
 
 ```
 contents/
-├── single-document-texts/   # standalone Markdown documents
-└── books/                   # one directory per book, with config.yaml and markdown/
+├── single-document-texts/   # canonical folder for standalone documents
+├── books/                   # one directory per book, with config.yaml and markdown/
+└── derived/                 # convention for generated documents; any other folder works
 ```
+
+`derived/` is a convention, not a rule. The CLI accepts any folder outside
+`books/` as a set of standalone documents.
 
 Five subcommands work on that tree, and `reindex-bm25` rebuilds the search
 index:
@@ -83,7 +88,7 @@ Each command applies its own rule:
 
 | Command                   | Accepted path                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------ |
-| `generate-sidecars`       | `single-document-texts/`, `books/`, or `contents/` for both                                      |
+| `generate-sidecars`       | any folder outside `books/`, `books/`, or `contents/` for the canonical collections              |
 | `generate-embeddings`     | same                                                                                             |
 | `migrate-corpus`          | same                                                                                             |
 | `reindex-bm25`            | no path                                                                                          |
@@ -93,6 +98,77 @@ Each command applies its own rule:
 `import-single-documents` refuses a path under `books/`, because importing a
 book as flat documents would create slugs and `markdown_source_file` values that
 differ from the ones `import-books` writes for the same book.
+
+`contents/` remains the shortcut for `single-document-texts/` and `books/`.
+Pass a free folder explicitly to process it, for example
+`./contents/derived`.
+
+## Document frontmatter
+
+A standalone document reads its metadata from the YAML frontmatter. The fields
+that affect the import are:
+
+| Field                     | Meaning                                                |
+| ------------------------- | ------------------------------------------------------ |
+| `title`                   | Title of the document                                  |
+| `video_title`             | Title of the source video, used when `title` is absent |
+| `slug`                    | Stable identifier of the node                          |
+| `language`                | `fr` or `en`                                           |
+| `authors`                 | Author display names                                   |
+| `original_published_date` | ISO 8601 partial date                                  |
+| `source_url`              | URL of the original source                             |
+| `derivative`              | Derivative metadata and source links                   |
+
+The title is chosen in this order: `title`, `video_title`, the first level-one
+heading, then the file name. An explicit `title` always wins.
+
+### Slug
+
+In `single-document-texts/`, `slug` is optional. Without it, the slug is the
+file path relative to `single-document-texts/`, with the `.md` or `.fr.md`
+suffix removed. In any other folder, `slug` is mandatory.
+
+An explicit `slug` on a source document that differs from the computed slug logs
+a warning. The import still uses the explicit slug. A slug change on an existing
+file is applied through `markdown_source_file`: the node is updated, not
+duplicated.
+
+### Derived documents
+
+A document becomes a derived document when it has a `derivative` block:
+
+```yaml
+---
+title: Résumé du principe de Condorcet
+slug: derived/mr-phi/resume-condorcet
+language: fr
+derivative:
+  kind: summary
+  variant: executive
+  sources:
+    - slug: mr-phi/2017-05-24_le-principe-de-condorcet-1-2-une-norme-democratique-grain-de-philo-9
+      role: primary
+    - nanoid: a1b2c3d4e5
+      role: compared
+---
+```
+
+`kind` is required. The accepted values are `summary`, `synthesis`, `analysis`,
+`comparison`, `translation`, `extraction`, `compilation` and `collation`.
+`variant` is optional.
+
+`sources` is required and must contain at least one source. Each source has
+exactly one of `slug` or `nanoid`. `role` is optional and defaults to `primary`;
+the other values are `secondary` and `compared`. The order of the array gives the
+source position.
+
+The import sorts the documents of one run so that sources come before their
+derivatives. A cycle in the same run is an error. A source must already be
+imported or be part of the same run; a missing source fails the import.
+
+The `derivative` block is allowed in any folder. `derived/` is only a convention.
+`import-books` rejects `slug` and `derivative` in a book section for now, because
+a derived book needs a parallel tree.
 
 ## Options
 
@@ -235,6 +311,10 @@ only. `--require-embeddings` fails when a document has no sidecar. By default, a
 document without a sidecar is imported and its embeddings are reported as
 missing.
 
+The command also imports any folder outside `books/`. A document in `derived/`
+needs an explicit `slug` and a `derivative` block; see
+[Document frontmatter](#document-frontmatter).
+
 ### `import-books <path>`
 
 Reads each book's `config.yaml` (title, slug, bibliography, excluded files) and
@@ -256,6 +336,9 @@ $ sklein-bibliography-corpus-indexer import-books ./contents/books --prune --req
 
 `--prune` deletes book nodes whose slug is no longer in the imported tree. It
 is scoped to the book slug, so it never touches the other books.
+
+`import-books` currently rejects an explicit `slug` or a `derivative` block in a
+book section. A derived book needs a parallel tree and is not supported yet.
 
 ## Output and exit codes
 

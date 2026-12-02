@@ -188,3 +188,31 @@ test("rejects a path that escapes the markdown directory", () => {
         /invalid path in 01-preface\.md: "\.\.\/01-preface"/,
     );
 });
+
+test("rejects an explicit slug in a book section", () => {
+    const derivedFiles = [file("01-preface.md", { path: "01-preface", title: "Preface", slug: "derived" }, "body")];
+
+    assert.throws(
+        () => buildBookTree({ config, files: derivedFiles }),
+        /explicit slug is not supported in book sections yet: 01-preface\.md/,
+    );
+});
+
+test("rejects a derivative block in a book section", () => {
+    const derivedFiles = [
+        file(
+            "01-preface.md",
+            {
+                path: "01-preface",
+                title: "Preface",
+                derivative: { kind: "summary", sources: [{ slug: "source" }] },
+            },
+            "body",
+        ),
+    ];
+
+    assert.throws(
+        () => buildBookTree({ config, files: derivedFiles }),
+        /derivative blocks are not supported in book sections yet: 01-preface\.md/,
+    );
+});

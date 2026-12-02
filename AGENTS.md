@@ -162,11 +162,11 @@ details, the schema overview and troubleshooting.
 ### Derived data
 
 The corpus tables (`hierarchical_content_nodes`, `content_chunks`,
-`query_embedding_cache`) are unlogged: a crash truncates them and an import from
-`contents/` and the embedding sidecars rebuilds them. The application data
-(`users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts` and the
-reset/magic-link tokens) must stay logged. New corpus tables are unlogged; user
-or configuration data must not be.
+`content_node_sources`, `query_embedding_cache`) are unlogged: a crash
+truncates them and an import from `contents/` and the embedding sidecars
+rebuilds them. The application data (`users`, `api_tokens`, `sessions`,
+`mcp_access_log`, `login_attempts` and the reset/magic-link tokens) must stay
+logged. New corpus tables are unlogged; user or configuration data must not be.
 
 The application connects with `synchronous_commit = off`; `fsync` and
 `full_page_writes` stay on. See

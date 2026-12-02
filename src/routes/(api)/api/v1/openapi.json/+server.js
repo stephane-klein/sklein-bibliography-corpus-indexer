@@ -372,7 +372,7 @@ export function GET() {
                 put: {
                     summary: "Upsert or prune content nodes (admin, idempotent)",
                     description:
-                        "Upserts content nodes by slug and optionally deletes rows under a markdown path scope (prune.scope/prune.keep) or a slug scope (prune.scope_slug/prune.keep_slugs). Book imports send the whole tree, parent first, then prune its slug subtree. Structural nodes (work, part) have no markdown_source_file, an empty content and no hash.",
+                        "Upserts content nodes by slug and optionally deletes rows under a markdown path scope (prune.scope/prune.keep) or a slug scope (prune.scope_slug/prune.keep_slugs). Book imports send the whole tree, parent first, then prune its slug subtree. Structural nodes (work, part) have no markdown_source_file, an empty content and no hash. A node with derivative_kind is a derived node; sources lists its sources by slug or nanoid and replaces the previous link set. A source rename is resolved through markdown_source_file.",
                     security: [{ adminBearer: [] }],
                     requestBody: {
                         required: true,

@@ -82,6 +82,7 @@ export function buildBookTree({ config, files }) {
     const included = files.filter((file) => !isExcluded(file, excluded));
 
     assertSchemaVersion(included);
+    assertNoDerivativeFields(included);
 
     const entries = included
         .map((file) => {
@@ -195,6 +196,18 @@ function validatePath(path, file) {
 
 function isExcluded(file, excluded) {
     return excluded.has(file.relativePath) || excluded.has(`${pathOf(file)}.md`);
+}
+
+function assertNoDerivativeFields(files) {
+    for (const file of files) {
+        if (file.frontmatter?.slug !== undefined && file.frontmatter.slug !== null) {
+            throw new Error(`explicit slug is not supported in book sections yet: ${file.relativePath}`);
+        }
+
+        if (file.frontmatter?.derivative !== undefined && file.frontmatter.derivative !== null) {
+            throw new Error(`derivative blocks are not supported in book sections yet: ${file.relativePath}`);
+        }
+    }
 }
 
 function lastSegment(path) {

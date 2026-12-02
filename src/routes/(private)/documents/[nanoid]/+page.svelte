@@ -33,6 +33,56 @@
     function staleHint() {
         return m.documents_outline_stale_hint({ model: data.embeddingModel });
     }
+
+    const DERIVATIVE_KIND_LABELS = {
+        summary: () => m.documents_derivative_kind_summary(),
+        synthesis: () => m.documents_derivative_kind_synthesis(),
+        analysis: () => m.documents_derivative_kind_analysis(),
+        comparison: () => m.documents_derivative_kind_comparison(),
+        translation: () => m.documents_derivative_kind_translation(),
+        extraction: () => m.documents_derivative_kind_extraction(),
+        compilation: () => m.documents_derivative_kind_compilation(),
+        collation: () => m.documents_derivative_kind_collation(),
+    };
+
+    function derivativeKindLabel(kind) {
+        return DERIVATIVE_KIND_LABELS[kind]?.() ?? kind;
+    }
+
+    function formatVariant(variant) {
+        if (!variant) {
+            return "";
+        }
+
+        const text = variant.replaceAll("_", " ");
+
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
+    function derivativeLabel() {
+        return [
+            derivativeKindLabel(data.contentNode.derivative_kind),
+            formatVariant(data.contentNode.derivative_variant),
+        ]
+            .filter(Boolean)
+            .join(" · ");
+    }
+
+    function sourceRoleLabel(role) {
+        if (role === "primary") {
+            return m.documents_source_role_primary();
+        }
+
+        if (role === "secondary") {
+            return m.documents_source_role_secondary();
+        }
+
+        if (role === "compared") {
+            return m.documents_source_role_compared();
+        }
+
+        return role;
+    }
 </script>
 
 <svelte:head>
@@ -192,6 +242,16 @@
 
     <h1 class="reading-measure text-xl font-bold mt-4 mb-5">{data.contentNode.title}</h1>
 
+    {#if data.contentNode.derivative_kind}
+        <p class="reading-measure mb-5">
+            <span
+                class="inline-block rounded-sm border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700"
+            >
+                {m.documents_detail_derivative_label()} · {derivativeLabel()}
+            </span>
+        </p>
+    {/if}
+
     {#if !navigation}
         <dl class="reading-measure grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm mb-8">
             <dt class="text-gray-500">{m.documents_column_authors()}</dt>
@@ -217,6 +277,28 @@
                 {/if}
             </dd>
         </dl>
+    {/if}
+
+    {#if data.contentNode.sources.length > 0}
+        <section class="reading-measure mb-8">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
+                {m.documents_detail_sources_label()}
+            </h2>
+            <ul class="list-none m-0 p-0">
+                {#each data.contentNode.sources as source (source.nanoid)}
+                    <li class="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-sm">
+                        <a
+                            href="/documents/{source.nanoid}/"
+                            class="text-blue-600 no-underline hover:underline">{source.title}</a
+                        >
+                        <span
+                            class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                            >{sourceRoleLabel(source.role)}</span
+                        >
+                    </li>
+                {/each}
+            </ul>
+        </section>
     {/if}
 
     {#if data.outline}

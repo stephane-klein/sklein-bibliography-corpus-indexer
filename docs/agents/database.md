@@ -64,10 +64,10 @@ only when a write is intended.
 
 ## Unlogged corpus and rebuild
 
-`hierarchical_content_nodes`, `content_chunks` and `query_embedding_cache` are
-unlogged (ADR 004). The application data stays logged: `users`, `api_tokens`,
-`sessions`, `mcp_access_log`, `login_attempts`, `password_reset_tokens` and
-`magic_link_tokens`.
+`hierarchical_content_nodes`, `content_chunks`, `content_node_sources` and
+`query_embedding_cache` are unlogged (ADR 004). The application data stays
+logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
+`password_reset_tokens` and `magic_link_tokens`.
 
 A crash truncates the unlogged tables. After a crashed container or node, import
 the corpus again:
@@ -85,7 +85,7 @@ semantic searches. The import needs the admin URL and token
 Check the persistence mode:
 
 ```bash
-$ mise run execute-read-sql -- "SELECT relname, relpersistence FROM pg_class WHERE relname IN ('hierarchical_content_nodes', 'content_chunks', 'query_embedding_cache')"
+$ mise run execute-read-sql -- "SELECT relname, relpersistence FROM pg_class WHERE relname IN ('hierarchical_content_nodes', 'content_chunks', 'content_node_sources', 'query_embedding_cache')"
 ```
 
 `u` means unlogged, `p` means logged. The three tables should be `u`.
@@ -169,10 +169,15 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
 ## Schema overview
 
 - `hierarchical_content_nodes` — one row per content node: a work or part
-  without a Markdown file, or a Markdown-backed section. `parent_id`, `depth`
-  and `position` describe the tree. `content` is the source of truth;
-  `content_fr` and `content_en` are generated fields used by the single BM25
-  index (French and English stemmers).
+  without a Markdown file, a Markdown-backed section, or a derived node.
+  `parent_id`, `depth` and `position` describe the tree. `content` is the
+  source of truth; `content_fr` and `content_en` are generated fields used by
+  the single BM25 index (French and English stemmers). `derivative_kind` and
+  `derivative_variant` describe a derived node; both are `NULL` for a source
+  document or book.
+- `content_node_sources` — one row per source of a derived node. `role` says
+  how the source participates (`primary`, `secondary`, `compared`);
+  `position` orders the sources.
 - `content_chunks` — one row per paragraph, with `embedding vector(1024)`.
 - `content_chunks.content_node_id` references `hierarchical_content_nodes.id`.
 - `sqls/schema.sql` is the consolidated schema; `sqls/migrations/` is the

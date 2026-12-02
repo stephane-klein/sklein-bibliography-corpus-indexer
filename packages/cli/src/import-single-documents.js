@@ -3,12 +3,14 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
 import { collectionRoot, resolveTarget } from "./context.js";
+import { assertNoSelfReference, parseDerivative, sortDocumentsByDependency } from "./derivative.js";
 import { buildChunkSyncPayload, hasEmbeddingSidecar, readEmbeddingSidecar } from "./embedding-import.js";
 import { logger } from "./logger.js";
 import {
     normalizeAuthors,
     normalizeLanguage,
     normalizeOriginalPublishedDate,
+    normalizeSlug,
     normalizeSourceUrl,
     parseMarkdown,
     titleOf,
@@ -54,11 +56,9 @@ export async function runImportSingleDocuments({
 
     const api = createApiClient(resolveApiOptions({ url, token }));
     const relativeImportTarget = relative(context.contentsDir, target);
-    const firstSegment = relativeImportTarget.split(sep)[0];
+    const effectiveCollection = context.collection === "root" ? "single-document" : context.collection;
     const slugBase =
-        firstSegment && (isDirectory || relativeImportTarget.includes(sep))
-            ? join(context.contentsDir, firstSegment)
-            : context.contentsDir;
+        effectiveCollection === "single-document" ? collectionRoot(context.contentsDir, "single-document") : null;
     const directoryRoot = isDirectory ? target : dirname(target);
     const fileNames = isDirectory
         ? (await readdir(directoryRoot, { recursive: true }))
@@ -81,9 +81,40 @@ export async function runImportSingleDocuments({
             const absolutePath = join(directoryRoot, fileName);
             const raw = await readFile(absolutePath);
             const { frontmatter, body } = parseMarkdown(raw.toString("utf8"));
-            const relativeToSlugBase = relative(slugBase, absolutePath).split(sep).join("/");
             const relativeToContents = relative(context.contentsDir, absolutePath).split(sep).join("/");
-            const slug = relativeToSlugBase.replace(/\.(?:fr\.)?md$/, "");
+            const explicitSlug =
+                frontmatter.slug === undefined || frontmatter.slug === null ? null : normalizeSlug(frontmatter.slug);
+
+            if (frontmatter.slug !== undefined && frontmatter.slug !== null && explicitSlug === null) {
+                throw new Error(`Invalid slug in frontmatter: ${relativeToContents}`);
+            }
+
+            const computedSlug = slugBase
+                ? relative(slugBase, absolutePath)
+                      .split(sep)
+                      .join("/")
+                      .replace(/\.(?:fr\.)?md$/, "")
+                : null;
+
+            if (!explicitSlug && !computedSlug) {
+                throw new Error(`A slug is required in the frontmatter of ${relativeToContents}`);
+            }
+
+            const slug = explicitSlug ?? computedSlug;
+            const derivative = parseDerivative(frontmatter, relativeToContents);
+            assertNoSelfReference(derivative, slug, relativeToContents);
+
+            if (explicitSlug && computedSlug && !derivative.kind && explicitSlug !== computedSlug) {
+                logger.warn(
+                    {
+                        file: relativeToContents,
+                        computed_slug: computedSlug,
+                        explicit_slug: explicitSlug,
+                    },
+                    "Explicit slug differs from the computed slug",
+                );
+            }
+
             // generate-sidecars uses the file name as the title fallback. The
             // content hash must be built from the same title, or the sidecar is
             // reported as stale on a file without a level-one heading.
@@ -97,6 +128,7 @@ export async function runImportSingleDocuments({
                 authors: normalizeAuthors(frontmatter.authors),
                 originalPublishedDate: normalizeOriginalPublishedDate(frontmatter.original_published_date),
                 language: normalizeLanguage(frontmatter.language, fileName),
+                derivative,
                 markdownSourceFile: relativeToContents,
                 markdownSourceFileHash: `sha256:${createHash("sha256").update(raw).digest("hex")}`,
                 contentHash: contentHashOf(title, body),
@@ -109,6 +141,8 @@ export async function runImportSingleDocuments({
 
     logger.info({ path, kind: isDirectory ? "directory" : "file", files: documents.length }, "Parsed Markdown files");
 
+    const orderedDocuments = sortDocumentsByDependency(documents);
+
     const counts = {
         inserted: 0,
         updated: 0,
@@ -120,7 +154,7 @@ export async function runImportSingleDocuments({
         chunks: 0,
     };
 
-    for (const document of documents) {
+    for (const document of orderedDocuments) {
         const action = await syncDocument({ api, document, dryRun });
         counts[action] += 1;
         let embeddingResult = { status: "skipped", inserted: 0, chunks: 0 };
@@ -263,6 +297,9 @@ function toApiDocument(document) {
         authors: document.authors,
         original_published_date: document.originalPublishedDate,
         language: document.language,
+        derivative_kind: document.derivative.kind,
+        derivative_variant: document.derivative.variant,
+        sources: document.derivative.sources,
         markdown_source_file: document.markdownSourceFile,
         markdown_source_file_hash: document.markdownSourceFileHash,
         markdown_source_file_estimate_token_count: document.markdownSourceFileEstimateTokenCount,

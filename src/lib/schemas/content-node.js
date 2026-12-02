@@ -73,6 +73,32 @@ const sha256Hash = pipe(
 
 const sourceKind = picklist(["epub", "web", "video", "pdf"]);
 const language = picklist(["fr", "en"]);
+const derivativeKind = picklist([
+    "summary",
+    "synthesis",
+    "analysis",
+    "comparison",
+    "translation",
+    "extraction",
+    "compilation",
+    "collation",
+]);
+const sourceRole = picklist(["primary", "secondary", "compared"]);
+const contentNodeNanoid = pipe(
+    string(),
+    check((value) => /^[0-9a-z]{10}$/.test(value), "must be a 10-character nanoid"),
+);
+const sourceReferenceSchema = pipe(
+    object({
+        slug: optional(relativeSlug),
+        nanoid: optional(contentNodeNanoid),
+        role: optional(sourceRole),
+    }),
+    check(
+        (item) => (typeof item.slug === "string") !== (typeof item.nanoid === "string"),
+        "must have exactly one of slug or nanoid",
+    ),
+);
 
 const contentNodeUpsertObject = object({
     slug: relativeSlug,
@@ -83,6 +109,9 @@ const contentNodeUpsertObject = object({
     content: string(),
     source_url: optional(nullable(httpUrl)),
     source_kind: optional(nullable(sourceKind)),
+    derivative_kind: optional(nullable(derivativeKind)),
+    derivative_variant: optional(nullable(pipe(string(), minLength(1)))),
+    sources: optional(array(sourceReferenceSchema)),
     language: optional(language),
     authors: optional(array(pipe(string(), minLength(1)))),
     original_published_date: optional(nullable(partialIsoDate)),
@@ -93,16 +122,40 @@ const contentNodeUpsertObject = object({
 });
 
 // A structural node (work, part) has no Markdown file and no hash: its content
-// is empty. A file-backed node has both. Keeping the rule here means the sync
-// endpoint and the OpenAPI schema share the same validation.
+// is empty. A file-backed node has both. A derivative may have a body without a
+// file. Keeping the rule here means the sync endpoint and the OpenAPI schema
+// share the same validation.
 export const contentNodeUpsertSchema = pipe(
     contentNodeUpsertObject,
     check((item) => {
         const hasFile = typeof item.markdown_source_file === "string" && item.markdown_source_file.length > 0;
         const hasHash = typeof item.markdown_source_file_hash === "string" && item.markdown_source_file_hash.length > 0;
+        const isDerivative = item.derivative_kind != null;
+
+        if (isDerivative) {
+            return hasFile ? item.content.length > 0 && hasHash : !hasHash;
+        }
 
         return hasFile ? item.content.length > 0 && hasHash : item.content === "" && !hasHash;
-    }, "file-backed nodes need content and a hash; structural nodes need empty content and no hash"),
+    }, "file-backed nodes need content and a hash; a derivative node may have content without a file"),
+    check((item) => {
+        const kind = item.derivative_kind ?? null;
+        const variant = item.derivative_variant ?? null;
+        const sources = item.sources ?? [];
+
+        return (kind === null && variant === null && sources.length === 0) || (kind !== null && sources.length > 0);
+    }, "a derivative needs derivative_kind and at least one source; a source node needs neither"),
+    check((item) => {
+        const keys = (item.sources ?? []).map((source) =>
+            source.slug ? `slug:${source.slug}` : `nanoid:${source.nanoid}`,
+        );
+
+        return new Set(keys).size === keys.length;
+    }, "sources must not contain duplicate identifiers"),
+    check(
+        (item) => (item.sources ?? []).every((source) => source.slug !== item.slug),
+        "a node cannot be its own source",
+    ),
 );
 
 const contentNodePruneByPathSchema = object({

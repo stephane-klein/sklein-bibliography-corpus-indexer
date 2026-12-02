@@ -7,9 +7,9 @@ const COLLECTION_ROOTS = {
 };
 
 const POLICY = {
-    "generate-sidecars": ["single-document", "book", "root"],
-    "generate-embeddings": ["single-document", "book", "root"],
-    "migrate-corpus": ["single-document", "book", "root"],
+    "generate-sidecars": ["single-document", "other", "book", "root"],
+    "generate-embeddings": ["single-document", "other", "book", "root"],
+    "migrate-corpus": ["single-document", "other", "book", "root"],
     "import-books": ["book", "root"],
     "import-single-documents": ["single-document", "other", "root"],
 };
@@ -138,7 +138,7 @@ function describeRefusal({ command, collection, contentsRoot, relativeToContents
     }
 
     if (collection === "other") {
-        return `${display} is not a supported collection; expected a path inside ${collectionRoot(contentsRoot, "single-document")} or ${collectionRoot(contentsRoot, "book")}`;
+        return `${display} is not a book directory; import-books expects a path inside ${collectionRoot(contentsRoot, "book")}`;
     }
 
     return `${display} is not a supported target for ${command}`;

@@ -136,6 +136,13 @@ function normalizeItem(item) {
         content: item.content,
         source_url: item.source_url ?? null,
         source_kind: item.source_kind ?? null,
+        derivative_kind: item.derivative_kind ?? null,
+        derivative_variant: item.derivative_variant ?? null,
+        sources: (item.sources ?? []).map((source) => ({
+            slug: source.slug ?? null,
+            nanoid: source.nanoid ?? null,
+            role: source.role ?? "primary",
+        })),
         language: item.language ?? "fr",
         authors: item.authors ?? [],
         original_published_date: item.original_published_date ?? null,
@@ -155,17 +162,32 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
             ...normalized.map((item) => item.parent_slug).filter((slug) => typeof slug === "string" && slug.length > 0),
         ]),
     ];
-    const existingRows = lookupSlugs.length
+    const lookupPaths = [...new Set(normalized.map((item) => item.markdown_source_file).filter(Boolean))];
+    const existingSlugRows = lookupSlugs.length
         ? await tx`
               SELECT id, nanoid, slug, parent_id, depth, position, title, content, source_url,
-                     source_kind, language, authors, original_published_date,
-                     markdown_source_file, markdown_source_file_hash,
+                     source_kind, derivative_kind, derivative_variant, language, authors,
+                     original_published_date, markdown_source_file, markdown_source_file_hash,
                      markdown_source_file_estimate_token_count, metadata
               FROM hierarchical_content_nodes
               WHERE slug IN ${tx(lookupSlugs)}
           `
         : [];
+    const existingPathRows = lookupPaths.length
+        ? await tx`
+              SELECT id, nanoid, slug, parent_id, depth, position, title, content, source_url,
+                     source_kind, derivative_kind, derivative_variant, language, authors,
+                     original_published_date, markdown_source_file, markdown_source_file_hash,
+                     markdown_source_file_estimate_token_count, metadata
+              FROM hierarchical_content_nodes
+              WHERE markdown_source_file IN ${tx(lookupPaths)}
+          `
+        : [];
+    const existingRows = [...new Map([...existingSlugRows, ...existingPathRows].map((row) => [row.id, row])).values()];
     const existingBySlug = new Map(existingRows.map((row) => [row.slug, row]));
+    const existingByPath = new Map(
+        existingRows.filter((row) => row.markdown_source_file !== null).map((row) => [row.markdown_source_file, row]),
+    );
     const idBySlug = new Map(existingRows.map((row) => [row.slug, row.id]));
 
     for (const item of normalized) {
@@ -195,12 +217,32 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
     );
 
     const items = [];
+    const claimedNodeIds = new Set();
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;
 
     for (const item of ordered) {
-        const existing = existingBySlug.get(item.slug);
+        const bySlug = existingBySlug.get(item.slug);
+        const byPath = item.markdown_source_file ? existingByPath.get(item.markdown_source_file) : null;
+
+        if (bySlug && byPath && bySlug.id !== byPath.id) {
+            throw new SyncError(
+                409,
+                `slug ${item.slug} and markdown_source_file ${item.markdown_source_file} belong to different nodes`,
+            );
+        }
+
+        const existing = bySlug ?? byPath;
+
+        if (existing && claimedNodeIds.has(existing.id)) {
+            throw new SyncError(422, `two upsert items target the same node: ${existing.slug}`);
+        }
+
+        if (existing) {
+            claimedNodeIds.add(existing.id);
+        }
+
         const parentId = item.parent_slug === null ? null : idBySlug.get(item.parent_slug);
 
         if (item.parent_slug !== null && parentId === undefined) {
@@ -218,6 +260,8 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     content,
                     source_url,
                     source_kind,
+                    derivative_kind,
+                    derivative_variant,
                     language,
                     authors,
                     original_published_date,
@@ -235,6 +279,8 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     ${item.content},
                     ${item.source_url},
                     ${item.source_kind},
+                    ${item.derivative_kind},
+                    ${item.derivative_variant},
                     ${item.language},
                     ${item.authors},
                     ${item.original_published_date},
@@ -253,6 +299,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
 
         if (sameNode(existing, item, parentId)) {
             items.push({
+                id: existing.id,
                 nanoid: existing.nanoid,
                 slug: existing.slug,
                 markdown_source_file: existing.markdown_source_file,
@@ -264,13 +311,16 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
 
         const [row] = await tx`
             UPDATE hierarchical_content_nodes
-            SET parent_id = ${parentId},
+            SET slug = ${item.slug},
+                parent_id = ${parentId},
                 depth = ${item.depth},
                 position = ${item.position},
                 title = ${item.title},
                 content = ${item.content},
                 source_url = ${item.source_url},
                 source_kind = ${item.source_kind},
+                derivative_kind = ${item.derivative_kind},
+                derivative_variant = ${item.derivative_variant},
                 language = ${item.language},
                 authors = ${item.authors},
                 original_published_date = ${item.original_published_date},
@@ -279,7 +329,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                 markdown_source_file_estimate_token_count = ${item.markdown_source_file_estimate_token_count},
                 metadata = ${item.metadata}::jsonb,
                 updated_at = now()
-            WHERE slug = ${item.slug}
+            WHERE id = ${existing.id}
             RETURNING id, nanoid, slug, markdown_source_file
         `;
         idBySlug.set(row.slug, row.id);
@@ -320,6 +370,130 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         }
     }
 
+    const deletedSlugs = new Set(deletedRows.map((row) => row.slug));
+
+    if (ordered.some((item) => deletedSlugs.has(item.slug))) {
+        throw new SyncError(422, "an upsert item is also pruned");
+    }
+
+    const derivativeItems = ordered.filter((item) => item.derivative_kind !== null);
+    const sourceSlugs = [
+        ...new Set(
+            derivativeItems.flatMap((item) =>
+                item.sources.map((source) => source.slug).filter((slug) => typeof slug === "string"),
+            ),
+        ),
+    ];
+    const sourceNanoids = [
+        ...new Set(
+            derivativeItems.flatMap((item) =>
+                item.sources.map((source) => source.nanoid).filter((nanoid) => typeof nanoid === "string"),
+            ),
+        ),
+    ];
+    const sourceSlugRows = sourceSlugs.length
+        ? await tx`
+              SELECT id, slug, nanoid
+                FROM hierarchical_content_nodes
+               WHERE slug IN ${tx(sourceSlugs)}
+          `
+        : [];
+    const sourceNanoidRows = sourceNanoids.length
+        ? await tx`
+              SELECT id, slug, nanoid
+                FROM hierarchical_content_nodes
+               WHERE nanoid IN ${tx(sourceNanoids)}
+          `
+        : [];
+    const sourceRows = [...new Map([...sourceSlugRows, ...sourceNanoidRows].map((row) => [row.id, row])).values()];
+    const sourceBySlug = new Map(sourceRows.map((row) => [row.slug, row]));
+    const sourceByNanoid = new Map(sourceRows.map((row) => [row.nanoid, row]));
+    const linksByNodeId = new Map();
+    const missing = [];
+
+    for (const item of derivativeItems) {
+        const nodeId = idBySlug.get(item.slug);
+
+        if (nodeId === undefined) {
+            throw new SyncError(500, `node was not upserted: ${item.slug}`);
+        }
+
+        const resolved = [];
+        const seen = new Set();
+
+        for (const [position, source] of item.sources.entries()) {
+            const row = source.slug ? sourceBySlug.get(source.slug) : sourceByNanoid.get(source.nanoid);
+
+            if (!row) {
+                missing.push(source.slug ? `slug:${source.slug}` : `nanoid:${source.nanoid}`);
+                continue;
+            }
+
+            if (row.id === nodeId) {
+                throw new SyncError(422, `a node cannot be its own source: ${item.slug}`);
+            }
+
+            if (seen.has(row.id)) {
+                throw new SyncError(422, `duplicate source for ${item.slug}: ${row.slug}`);
+            }
+
+            seen.add(row.id);
+            resolved.push({ sourceId: row.id, role: source.role, position });
+        }
+
+        linksByNodeId.set(nodeId, resolved);
+    }
+
+    if (missing.length > 0) {
+        throw new SyncError(422, `source not found: ${[...new Set(missing)].join(", ")}`);
+    }
+
+    const payloadNodeIds = ordered.map((item) => idBySlug.get(item.slug)).filter((nodeId) => nodeId !== undefined);
+    const existingLinkRows = payloadNodeIds.length
+        ? await tx`
+              SELECT node_id, source_content_node_id, role, position
+                FROM content_node_sources
+               WHERE node_id IN ${tx(payloadNodeIds)}
+               ORDER BY node_id, position
+          `
+        : [];
+    const existingLinksByNodeId = new Map();
+
+    for (const link of existingLinkRows) {
+        const links = existingLinksByNodeId.get(link.node_id) ?? [];
+        links.push(link);
+        existingLinksByNodeId.set(link.node_id, links);
+    }
+
+    const itemResultBySlug = new Map(items.map((entry) => [entry.slug, entry]));
+
+    for (const item of ordered) {
+        const nodeId = idBySlug.get(item.slug);
+        const resolved = linksByNodeId.get(nodeId) ?? [];
+        const existingLinks = existingLinksByNodeId.get(nodeId) ?? [];
+
+        if (linksEqual(resolved, existingLinks)) {
+            continue;
+        }
+
+        await tx`DELETE FROM content_node_sources WHERE node_id = ${nodeId}`;
+
+        for (const link of resolved) {
+            await tx`
+                INSERT INTO content_node_sources (node_id, source_content_node_id, role, position)
+                VALUES (${nodeId}, ${link.sourceId}, ${link.role}, ${link.position})
+            `;
+        }
+
+        const entry = itemResultBySlug.get(item.slug);
+
+        if (entry?.action === "unchanged") {
+            entry.action = "updated";
+            unchanged -= 1;
+            updated += 1;
+        }
+    }
+
     const result = {
         dry_run: dryRun,
         inserted,
@@ -340,6 +514,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
 
 function sameNode(existing, item, parentId) {
     return (
+        existing.slug === item.slug &&
         existing.parent_id === parentId &&
         existing.depth === item.depth &&
         existing.position === item.position &&
@@ -347,6 +522,8 @@ function sameNode(existing, item, parentId) {
         existing.content === item.content &&
         existing.source_url === item.source_url &&
         existing.source_kind === item.source_kind &&
+        existing.derivative_kind === item.derivative_kind &&
+        existing.derivative_variant === item.derivative_variant &&
         existing.language === item.language &&
         arraysEqual(existing.authors, item.authors) &&
         existing.original_published_date === item.original_published_date &&
@@ -355,6 +532,22 @@ function sameNode(existing, item, parentId) {
         existing.markdown_source_file_estimate_token_count === item.markdown_source_file_estimate_token_count &&
         stableStringify(existing.metadata) === stableStringify(item.metadata)
     );
+}
+
+function linksEqual(resolved, existing) {
+    if (resolved.length !== existing.length) {
+        return false;
+    }
+
+    return resolved.every((link, index) => {
+        const current = existing[index];
+
+        return (
+            link.sourceId === current.source_content_node_id &&
+            link.role === current.role &&
+            link.position === current.position
+        );
+    });
 }
 
 function arraysEqual(left, right) {

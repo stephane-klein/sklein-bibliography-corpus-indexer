@@ -23,6 +23,7 @@ export async function searchDocuments({
     semantic,
     requestedPage,
     kind = "",
+    content = "all",
     pageSize = PAGE_SIZE,
 }) {
     const effectivePageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : PAGE_SIZE;
@@ -33,6 +34,15 @@ export async function searchDocuments({
         titleWords.length > 0 ? allWords(sql`immutable_unaccent(title)`, titleWords) : null,
         DOCUMENT_KINDS.includes(kind) ? documentKindCondition(kind) : null,
     ].filter((condition) => condition !== null);
+    // The content scope is independent from the author, title and kind filters:
+    // it selects sources or derivatives but does not make the page look filtered.
+    const contentCondition =
+        content === "sources"
+            ? sql`n.derivative_kind IS NULL`
+            : content === "derivatives"
+              ? sql`n.derivative_kind IS NOT NULL`
+              : null;
+    const selectionConditions = [...filterConditions, contentCondition].filter((condition) => condition !== null);
     const filtered = filterConditions.length > 0;
     // The stored functions quote their own filters with %L; the words still go
     // through escapeLike() as they did in the inline queries.
@@ -41,6 +51,7 @@ export async function searchDocuments({
         authorNames,
         titleWords: (titleWords ?? []).map((word) => escapeLike(word)),
         kind: DOCUMENT_KINDS.includes(kind) ? kind : "",
+        content: content === "sources" || content === "derivatives" ? content : "all",
     };
     const embeddingModel = getEmbeddingModel();
 
@@ -52,15 +63,17 @@ export async function searchDocuments({
                 _author_names => $2::text[],
                 _title_words => $3::text[],
                 _kind => $4::text,
-                _embedding_model => $5::text,
-                _page => $6::int,
-                _page_size => $7::int
+                _content => $5::text,
+                _embedding_model => $6::text,
+                _page => $7::int,
+                _page_size => $8::int
             ) AS data`,
             [
                 storedFilters.authorWords,
                 storedFilters.authorNames,
                 storedFilters.titleWords,
                 storedFilters.kind,
+                storedFilters.content,
                 embeddingModel,
                 page,
                 effectivePageSize,
@@ -96,14 +109,15 @@ export async function searchDocuments({
                    count(*) FILTER (WHERE parent_id IS NULL)::int AS roots
               FROM hierarchical_content_nodes
         `;
-        const selectionCounts = filtered
-            ? await sql`
-                  SELECT count(*)::int AS total,
-                         count(*) FILTER (WHERE n.parent_id IS NULL)::int AS roots
-                    FROM hierarchical_content_nodes n
-                    ${whereClause(filterConditions)}
-              `
-            : [{ total: corpusTotal, roots: rootTotal }];
+        const selectionCounts =
+            selectionConditions.length > 0
+                ? await sql`
+                      SELECT count(*)::int AS total,
+                             count(*) FILTER (WHERE n.parent_id IS NULL)::int AS roots
+                        FROM hierarchical_content_nodes n
+                        ${whereClause(selectionConditions)}
+                  `
+                : [{ total: corpusTotal, roots: rootTotal }];
         const selectionTotal = selectionCounts[0].total;
 
         let semanticError;
@@ -113,7 +127,7 @@ export async function searchDocuments({
         try {
             const result = await hybridSearch({
                 q,
-                filterConditions,
+                filterConditions: selectionConditions,
                 requestedPage,
                 pageSize: effectivePageSize,
                 corpusTotal,
@@ -136,7 +150,7 @@ export async function searchDocuments({
 
         return await bm25Search({
             q,
-            filterConditions,
+            filterConditions: selectionConditions,
             requestedPage,
             pageSize: effectivePageSize,
             corpusTotal,
@@ -156,9 +170,10 @@ export async function searchDocuments({
             _author_names => $3::text[],
             _title_words => $4::text[],
             _kind => $5::text,
-            _embedding_model => $6::text,
-            _page => $7::int,
-            _page_size => $8::int
+            _content => $6::text,
+            _embedding_model => $7::text,
+            _page => $8::int,
+            _page_size => $9::int
         ) AS data`,
         [
             q,
@@ -166,6 +181,7 @@ export async function searchDocuments({
             storedFilters.authorNames,
             storedFilters.titleWords,
             storedFilters.kind,
+            storedFilters.content,
             embeddingModel,
             page,
             effectivePageSize,
@@ -245,6 +261,7 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
     const [bm25Docs, vectorRows] = await Promise.all([
         sql`
             SELECT n.id, n.nanoid, n.title, n.authors, n.original_published_date, n.source_url, n.source_kind,
+                   n.derivative_kind, n.derivative_variant,
                    ${documentKindExpression()} AS kind
               FROM hierarchical_content_nodes n
               ${whereClause([bm25Condition(q), ...filterConditions])}
@@ -259,6 +276,8 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
                    n.original_published_date,
                    n.source_url,
                    n.source_kind,
+                   n.derivative_kind,
+                   n.derivative_variant,
                    ${documentKindExpression()} AS kind,
                    c.heading_path,
                    left(c.content, ${BEST_CHUNK_CHARS + 1}) AS best_chunk,
@@ -355,6 +374,8 @@ async function bm25Search({
                    original_published_date,
                    source_url,
                    source_kind,
+                   derivative_kind,
+                   derivative_variant,
                    ${documentKindExpression()} AS kind,
                    pdb.snippets(
                        content_fr,
@@ -414,6 +435,8 @@ function groupVectorRows(rows) {
             original_published_date: row.original_published_date,
             source_url: row.source_url,
             source_kind: row.source_kind,
+            derivative_kind: row.derivative_kind,
+            derivative_variant: row.derivative_variant,
             kind: row.kind,
             bestChunk: {
                 heading_path: row.heading_path,

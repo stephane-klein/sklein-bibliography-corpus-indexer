@@ -163,9 +163,9 @@ where mise is not active, run it with
 `pnpm exec sklein-bibliography-corpus-indexer …`.
 
 The path argument is required: pass `contents/single-document-texts`,
-`contents/books`, a subdirectory of either, or a single Markdown file. The CLI
-finds the `contents/` directory by walking up from that path; `--contents-dir`
-overrides the search.
+`contents/books`, any other folder of standalone Markdown documents, a
+subdirectory of these, or a single Markdown file. The CLI finds the `contents/`
+directory by walking up from that path; `--contents-dir` overrides the search.
 
 The webapp URL and the admin token come from `--url` and `--token`, then from
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_URL` and
@@ -210,6 +210,24 @@ directory. `--skip-embeddings` imports documents only. `--require-embeddings`
 fails when a document has no sidecar. By default, a document without a sidecar
 is imported and its embeddings are reported as missing.
 
+### Derived documents
+
+A Markdown file with a `derivative` frontmatter block is imported as a derived
+content node. The block declares its `kind`, an optional `variant`, and its
+`sources` by `slug` or `nanoid`. The sync endpoint stores the links in
+`content_node_sources`.
+
+The CLI accepts derived files in `contents/derived/` or any other folder outside
+`books/`. The `derived/` folder is a convention, not a rule. See the
+[CLI README](./packages/cli/README.md#document-frontmatter) for the frontmatter
+format and the slug rules.
+
+```bash
+$ sklein-bibliography-corpus-indexer generate-sidecars contents/derived
+$ sklein-bibliography-corpus-indexer generate-embeddings contents/derived
+$ sklein-bibliography-corpus-indexer import-single-documents contents/derived
+```
+
 ### Searching documents
 
 The `/documents/` page searches the document catalog with BM25. Enable
@@ -218,6 +236,10 @@ chunks with the BM25 ranking. Query vectors are cached in `query_embedding_cache
 keyed by the normalized query, the provider, the model and the dimension. The
 page falls back to BM25 when Voyage, the cache, or the `content_chunks` table is
 unavailable.
+
+The page shows source documents by default. The Content filter switches to all
+content or to derivatives only. A derived document's page shows its genre and
+the source documents it comes from.
 
 ### Generating sidecars
 
