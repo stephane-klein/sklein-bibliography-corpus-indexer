@@ -613,7 +613,7 @@
                                 <span class="text-gray-400 px-1">·</span>
                             {/if}
                             {#each document.authors as author, index (index)}
-                                {#if index > 0}<span>, </span>{/if}<a
+                                {index > 0 ? ", " : ""}<a
                                     href={authorHref(author)}
                                     class="text-blue-600 no-underline hover:underline">{author}</a
                                 >
@@ -746,7 +746,7 @@
                             <td class="py-1.5 pr-2 border-b border-gray-200 align-top break-words">
                                 {#if doc.authors.length > 0}
                                     {#each doc.authors as author, index (index)}
-                                        {#if index > 0}<span>, </span>{/if}<a
+                                        {index > 0 ? ", " : ""}<a
                                             href={authorHref(author)}
                                             class="text-blue-600 no-underline hover:underline">{author}</a
                                         >
