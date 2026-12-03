@@ -68,10 +68,27 @@ password:
 `ensureMcpReaderRole()` runs from `src/migrate.js`. It creates the role when the
 application role has `CREATEROLE` (the Helm chart makes it a superuser),
 grants `USAGE` on the application schema, `SELECT` on
-`hierarchical_content_nodes` and `content_chunks`, and `EXECUTE` on the
-`IMMUTABLE` helpers and the ParadeDB functions. It also sets
+`hierarchical_content_nodes`, `content_chunks` and `content_node_sources`, and
+`EXECUTE` on the `IMMUTABLE` helpers and the ParadeDB functions. It also sets
 `default_transaction_read_only`, `statement_timeout = 10s` and
 `idle_in_transaction_session_timeout = 10s`.
+
+A derived node sets `derivative_kind` and `derivative_variant`; both are null on
+a source node. `content_node_sources` links a derived node to its sources, with
+a role (`primary`, `secondary`, `compared`) and a position. The imported
+frontmatter stays in `metadata`, so `metadata->'derivative'`,
+`metadata->'translation'` and `metadata->'llm'` expose the derivation,
+translator and generation details. `semanticSearch` returns `derivative_kind`
+and `derivative_variant`; the source links are read with `readOnlySqlQuery` on
+`content_node_sources`. The `kind` filter stays book/document; filter sources or
+derivatives with `derivative_kind` in SQL.
+
+The server also sends server-level `instructions` at initialization. They define
+source and derived documents, explain the source graph, the roles and the
+metadata keys, and state how to use a derived result: read its sources before
+treating it as the original, use a translation to read a source in another
+language, a summary for an overview, an analysis for interpretation, and cite the
+source for its claims.
 
 The role also sets `hnsw.ef_search = 200` and
 `hnsw.iterative_scan = relaxed_order`, so the `vectorize()` SQL searches 200

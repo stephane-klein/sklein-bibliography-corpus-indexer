@@ -33,6 +33,30 @@ const MAX_SEMANTIC_RESULTS = 20;
 const DEFAULT_SEMANTIC_RESULTS = 10;
 const CLIENT_SESSION_META_KEY = "ai.opencode/sessionID";
 
+const MCP_INSTRUCTIONS = `The corpus contains source documents and derived documents. A derived document
+summarizes, synthesizes, analyses, compares, translates, extracts, compiles or
+collates one or more sources. derivative_kind is NULL for a source; otherwise it
+is summary, synthesis, analysis, comparison, translation, extraction,
+compilation or collation. derivative_variant is a free label.
+
+content_node_sources links a derived node (node_id) to each source
+(source_content_node_id). role is primary, secondary or compared; position orders
+the sources. A source can have several derivatives, and a derivative can itself be
+a source of another derivative. content_node_sources is the authoritative source
+graph; metadata->'derivative' is the raw import.
+
+metadata stores the frontmatter. For a derived document, metadata->'translation'
+gives translator, method (human, machine or machine_post_edited) and translated_at;
+metadata->'llm' gives provider, model, prompt_id and prompt_version.
+
+semanticSearch returns derivative_kind and derivative_variant. A non-null
+derivative_kind means the result is derived, not the original. Read its sources
+with readOnlySqlQuery on content_node_sources before treating it as the source.
+Use a translation to read a source in another language, a summary for an overview,
+and an analysis for interpretation; cite the source for its claims. To list the
+derivatives of a source, join content_node_sources on source_content_node_id; to
+list a kind, filter derivative_kind.`;
+
 function readClientSessionId(meta) {
     const value = meta?.[CLIENT_SESSION_META_KEY];
 
@@ -50,7 +74,7 @@ export async function createMcpReadonlyServer({ context }) {
     const embeddingInfo = readEmbeddingInfo();
     const server = new Server(
         { name: "sklein-bibliography-corpus-indexer-mcp-readonly", version: "1.0.0" },
-        { capabilities: { tools: {} } },
+        { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS },
     );
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -58,20 +82,46 @@ export async function createMcpReadonlyServer({ context }) {
             {
                 name: TOOL_NAME,
                 description:
-                    "Read-only SQL over the bibliography corpus (documents, chunks). " +
+                    "Read-only SQL over the bibliography corpus (documents, chunks, source links). " +
                     "BM25 keyword search, semantic search with vectorize('text') and pgvector <=>; " +
                     "semanticSearch fuses both.\n" +
+                    "Derived documents: derivative_kind is NULL for a source, or summary, analysis, " +
+                    "translation, etc.; content_node_sources links them to their sources; metadata " +
+                    "holds translator and model details.\n" +
                     `Available tables:\n${schema}\n` +
                     "Semantics and tips:\n" +
                     "  - hierarchical_content_nodes has one row per content node: a work or part (no\n" +
                     "    markdown_source_file, empty content) or a Markdown-backed section. Columns include\n" +
                     "    nanoid, slug, parent_id, depth, position, title, authors (text[]), source_url,\n" +
                     "    source_kind, language ('fr' or 'en'), content, content_fr, content_en, metadata,\n" +
-                    "    markdown_source_file (nullable).\n" +
+                    "    derivative_kind, derivative_variant, markdown_source_file (nullable).\n" +
+                    "    derivative_kind is NULL for a source node; otherwise it is summary, synthesis,\n" +
+                    "    analysis, comparison, translation, extraction, compilation or collation.\n" +
+                    "    derivative_variant is a free label. metadata stores the imported frontmatter;\n" +
+                    "    metadata->'derivative', metadata->'translation' and metadata->'llm' hold the\n" +
+                    "    derivation, translator and generation details.\n" +
                     "  - content_chunks has one row per paragraph: content_node_id, chunk_index, heading_path,\n" +
                     "    content, embedding, embedding_model, embedding_dimension, embedding_strategy,\n" +
                     "    embedding_input_format, embedding_input_type.\n" +
                     "  - Join them with content_chunks.content_node_id = hierarchical_content_nodes.id.\n" +
+                    "  - content_node_sources has one row per source of a derived node: node_id,\n" +
+                    "    source_content_node_id, role ('primary', 'secondary', 'compared'), position.\n" +
+                    "    role is how the source contributes; position orders the sources. Join\n" +
+                    "    s.node_id = n.id for the derived node and s.source_content_node_id = src.id\n" +
+                    "    for the source node.\n" +
+                    "  - Example sources: SELECT s.position, s.role, src.nanoid, src.title\n" +
+                    "    FROM content_node_sources s\n" +
+                    "    JOIN hierarchical_content_nodes src ON src.id = s.source_content_node_id\n" +
+                    "    WHERE s.node_id = 42 ORDER BY s.position.\n" +
+                    "  - Example derivatives of a source: SELECT n.nanoid, n.title, n.derivative_kind\n" +
+                    "    FROM content_node_sources s\n" +
+                    "    JOIN hierarchical_content_nodes n ON n.id = s.node_id\n" +
+                    "    WHERE s.source_content_node_id = 42 ORDER BY n.title.\n" +
+                    "  - Example translation metadata: SELECT metadata->'translation'->>'translator' AS translator,\n" +
+                    "    metadata->'translation'->>'method' AS method,\n" +
+                    "    metadata->'translation'->>'translated_at' AS translated_at,\n" +
+                    "    metadata->'llm'->>'model' AS model\n" +
+                    "    FROM hierarchical_content_nodes WHERE id = 42.\n" +
                     "  - For an excerpt, use left(content, 500) instead of the full content column.\n" +
                     "  - When reading passages, filter on content_node_id and chunk_index from\n" +
                     "    semanticSearch. Do not select every chunk of a document; large reads are\n" +
@@ -129,9 +179,13 @@ export async function createMcpReadonlyServer({ context }) {
                     "chunk_index, heading_path, excerpt, distance, bm25_rank, vector_rank and rrf. " +
                     "kind is 'book' or 'document'. derivative_kind is null for a source node, or " +
                     "summary, synthesis, analysis, comparison, translation, extraction, compilation " +
-                    "or collation for a derived node.\n" +
+                    "or collation for a derived node. A non-null derivative_kind means the result " +
+                    "is derived, not the original; read its sources with readOnlySqlQuery on " +
+                    "content_node_sources before treating it as the source.\n" +
                     "Filters: authors and title match all words, accent- and case-insensitively; " +
-                    "kind restricts results to books or documents.\n" +
+                    "kind restricts results to books or documents. The tool searches all content by " +
+                    "default; use readOnlySqlQuery with derivative_kind IS NULL or IS NOT NULL to " +
+                    "narrow to sources or derivatives.\n" +
                     (embeddingInfo
                         ? `The query embedding uses ${embeddingInfo.query_model}; the chunks use ${embeddingInfo.model}.\n`
                         : "Semantic search falls back to BM25 when the embedding provider is unavailable.\n"),

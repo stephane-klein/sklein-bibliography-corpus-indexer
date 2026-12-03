@@ -7,7 +7,7 @@ import { getMcpReaderPassword, getMcpReaderRole } from "./mcp-reader-role.js";
 
 const POSTGRES_URL = process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL;
 
-const READABLE_TABLES = ["hierarchical_content_nodes", "content_chunks"];
+const READABLE_TABLES = ["hierarchical_content_nodes", "content_chunks", "content_node_sources"];
 
 function buildReaderUrl() {
     if (!POSTGRES_URL) return null;

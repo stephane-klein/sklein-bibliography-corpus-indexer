@@ -87,6 +87,7 @@ async function grantReaderPrivileges(role) {
         GRANT USAGE ON SCHEMA "${POSTGRES_SCHEMA}" TO "${role}";
         GRANT SELECT ON "${POSTGRES_SCHEMA}".hierarchical_content_nodes TO "${role}";
         GRANT SELECT ON "${POSTGRES_SCHEMA}".content_chunks TO "${role}";
+        GRANT SELECT ON "${POSTGRES_SCHEMA}".content_node_sources TO "${role}";
     `);
 
     // The corpus queries call these IMMUTABLE wrappers for the trigram indexes.
