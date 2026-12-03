@@ -688,7 +688,7 @@
                 <colgroup>
                     <col class="w-28" />
                     <col class="w-24" />
-                    <col class="w-36" />
+                    <col class="w-36 lg:w-52 xl:w-72" />
                     <col />
                     <col class="w-24" />
                     <col class="w-20" />
@@ -743,7 +743,7 @@
                             <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
                                 <span class={documentTypeClass(doc)}>{documentTypeLabel(doc)}</span>
                             </td>
-                            <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
+                            <td class="py-1.5 pr-2 border-b border-gray-200 align-top break-words">
                                 {#if doc.authors.length > 0}
                                     {#each doc.authors as author, index (index)}
                                         {#if index > 0}<span>, </span>{/if}<a
