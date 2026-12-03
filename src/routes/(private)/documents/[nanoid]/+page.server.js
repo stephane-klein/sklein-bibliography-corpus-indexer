@@ -8,6 +8,7 @@ import { getEmbeddingModel } from "#lib/server/embedding.js";
 export async function load({ params }) {
     const [contentNode] = await sql`
         SELECT n.id,
+               n.nanoid,
                n.title,
                n.authors,
                n.original_published_date,

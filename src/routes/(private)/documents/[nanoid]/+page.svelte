@@ -240,7 +240,16 @@
         {@render bookPager("mt-5")}
     {/if}
 
-    <h1 class="reading-measure text-xl font-bold mt-4 mb-5">{data.contentNode.title}</h1>
+    <div class="reading-measure mt-4 mb-5 flex items-baseline justify-between gap-4">
+        <h1 class="text-xl font-bold">{data.contentNode.title}</h1>
+        {#if !data.contentNode.is_container}
+            <a
+                href="/documents/{data.contentNode.nanoid}/markdown/"
+                class="shrink-0 text-sm text-blue-600 no-underline hover:underline"
+                title={m.documents_detail_markdown_hint()}>{m.documents_detail_markdown()}</a
+            >
+        {/if}
+    </div>
 
     {#if data.contentNode.derivative_kind}
         <p class="reading-measure mb-5">
