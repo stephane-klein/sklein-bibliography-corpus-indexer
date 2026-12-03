@@ -1,8 +1,8 @@
 # MCP read-only server
 
 The application exposes an MCP endpoint at `/mcp/readonly/`. It lets an MCP
-client search the bibliography corpus by meaning and run one read-only SQL
-statement against it. The tools are declared in
+client search the bibliography corpus by meaning, read one document as Markdown,
+and run one read-only SQL statement against it. The tools are declared in
 [`src/lib/server/mcp/mcp-readonly-tools.js`](../../src/lib/server/mcp/mcp-readonly-tools.js).
 
 ## Tool descriptions and catalog truncation
@@ -151,6 +151,39 @@ SQL path and keeps using the reader role.
 If the embedding provider is unavailable, `searchDocuments()` falls back to
 BM25 and the tool returns `semantic_error` in its payload. The call still
 succeeds and is logged as successful.
+
+## The `readDocument` tool
+
+`readDocument` reads one content node as Markdown, in pages, by `nanoid`. It uses
+the reader role and one or two fixed queries; it never accepts SQL.
+
+- `nanoid` (required): the content node identifier.
+- `offset`: character offset in the Markdown body, default 0.
+- `maxCharacters`: page size, default
+  `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_DEFAULT_MAX_OUTPUT_CHARS` (50000),
+  maximum `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_MAX_OUTPUT_CHARS` (200000).
+- `purpose` (required): recorded in `mcp_access_log`.
+
+The response is raw Markdown. Its first line is an HTML comment:
+`<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false -->`.
+When `next_offset` is not null, the agent calls the tool again with that offset.
+The offset and the page length are PostgreSQL character counts, not UTF-16
+units, so accented text or an emoji cannot desynchronise the pages.
+
+A container (`markdown_source_file IS NULL`) has no content of its own. The tool
+returns a Markdown table of its descendants, ordered by `(position, id)`:
+
+| depth | nanoid | title | kind | chars | tokens |
+| ----- | ------ | ----- | ---- | ----- | ------ |
+
+`kind` is `container` or `markdown`; `chars` and `tokens` describe the node
+itself. The agent reads a section with a second `readDocument` call. The outline
+is truncated at a row boundary when it exceeds `maxCharacters`.
+
+The tool records `query = nanoid`, `tool_arguments = {offset, maxCharacters}`
+and `result_meta = {offset, next_offset, total_chars, is_container, sections}`
+in `mcp_access_log`. `truncated` is true when a next page or a truncated outline
+remains.
 
 ## The `vectorize()` rewrite
 

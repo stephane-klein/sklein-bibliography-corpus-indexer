@@ -30,6 +30,7 @@
         <ul>
             <li><a href="#outils">Outils</a></li>
             <li><a href="#semanticsearch">semanticSearch</a></li>
+            <li><a href="#readdocument">readDocument</a></li>
             <li><a href="#readonlysqlquery">readOnlySqlQuery</a></li>
             <li><a href="#utilisation">Utilisation</a></li>
             <li><a href="#configuration">Configuration dans un Harness</a></li>
@@ -39,7 +40,7 @@
     <section>
         <h2 id="outils">Outils</h2>
 
-        <p>Ce serveur MCP expose deux outils :</p>
+        <p>Ce serveur MCP expose trois outils :</p>
 
         <table class="my-4 text-sm">
             <thead>
@@ -54,6 +55,13 @@
                     <td class="py-1">
                         Recherche par sens avec fusion BM25 + vecteur ; renvoie le meilleur passage par document avec
                         les identifiants pour une requête SQL de suivi.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">readDocument</td>
+                    <td class="py-1">
+                        Lit un nœud du corpus en Markdown, par pages, à partir de son
+                        <code class={codeClass}>nanoid</code>. Un conteneur renvoie la liste de ses sections.
                     </td>
                 </tr>
                 <tr class="border-b border-gray-200">
@@ -137,8 +145,8 @@
                     <td class="pr-4 py-1 font-mono">maxCharacters</td>
                     <td class="pr-4 py-1">non</td>
                     <td class="py-1">
-                        Taille maximale de la réponse, 50000 caractères par défaut. Au-delà, le serveur tronque le texte
-                        et le signale.
+                        Taille maximale de la réponse, {data.defaultMaxOutputChars} caractères par défaut, et
+                        {data.maxOutputChars} au plus. Au-delà, le serveur tronque le texte et le signale.
                     </td>
                 </tr>
             </tbody>
@@ -162,6 +170,86 @@
 
         <pre
             class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.semanticSearchResponse}</pre>
+    </section>
+
+    <section>
+        <h2 id="readdocument">readDocument</h2>
+
+        <p class="mb-2">
+            <code class={codeClass}>readDocument</code> lit un nœud du corpus en Markdown, à partir de son
+            <code class={codeClass}>nanoid</code>. Il renvoie une page à la fois et un
+            <code class={codeClass}>next_offset</code>. Il utilise le rôle lecteur et n'accepte pas de SQL.
+        </p>
+
+        <h3>Paramètres</h3>
+
+        <table class="my-4 text-sm">
+            <thead>
+                <tr class="text-left border-b border-gray-300">
+                    <th class="pr-4 py-1">Paramètre</th>
+                    <th class="pr-4 py-1">Requis</th>
+                    <th class="py-1">Description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">nanoid</td>
+                    <td class="pr-4 py-1">oui</td>
+                    <td class="py-1">
+                        Identifiant du nœud, tel que renvoyé par <code class={codeClass}>semanticSearch</code>.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">purpose</td>
+                    <td class="pr-4 py-1">oui</td>
+                    <td class="py-1">
+                        Raison de l'appel, 400 caractères au plus. Le serveur l'écrit dans le journal d'accès.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">offset</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Décalage en caractères dans le Markdown, 0 par défaut. Utilisez le
+                        <code class={codeClass}>next_offset</code> de la page précédente.
+                    </td>
+                </tr>
+                <tr>
+                    <td class="pr-4 py-1 font-mono">maxCharacters</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Taille de la page, {data.defaultMaxOutputChars} caractères par défaut, {data.maxOutputChars}
+                        au plus.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3>Réponse</h3>
+
+        <p class="mb-2">
+            Le texte est du Markdown brut. Sa première ligne est un commentaire HTML avec les métadonnées de pagination.
+            Quand <code class={codeClass}>next_offset</code> n'est pas <code class={codeClass}>null</code>, rappelez
+            l'outil avec cette valeur.
+        </p>
+
+        <p class="mb-2">
+            Un conteneur, c'est-à-dire un livre ou une partie, n'a pas de texte propre. L'outil renvoie alors un tableau
+            de ses sections, avec leur <code class={codeClass}>nanoid</code>, leur titre, leur taille et leur nombre de
+            tokens. Lisez une section avec un second appel à
+            <code class={codeClass}>readDocument</code>.
+        </p>
+
+        <h3>Exemple</h3>
+
+        <p class="mb-2">Appel :</p>
+
+        <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.readDocumentCall}</pre>
+
+        <p class="mb-2">Réponse :</p>
+
+        <pre
+            class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.readDocumentResponse}</pre>
     </section>
 
     <section>

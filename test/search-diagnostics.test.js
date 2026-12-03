@@ -105,6 +105,7 @@ test("tells the agent to read only the returned passages", () => {
 
     assert.match(step, /content_node_id/);
     assert.match(step, /chunk_index/);
+    assert.match(step, /readDocument/);
     assert.match(step, /Do not select every chunk/);
     assert.doesNotMatch(step, /BM25-only/);
 });

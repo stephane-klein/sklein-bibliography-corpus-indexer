@@ -22,8 +22,9 @@ export function buildSemanticNextStep({ total, semanticError, diagnostics, filte
         const prefix = semanticError ? "These are BM25-only results. " : "";
 
         return (
-            `${prefix}Read only the returned passages with readOnlySqlQuery, using their ` +
-            "content_node_id and chunk_index. Do not select every chunk of a document."
+            `${prefix}Use readDocument with a returned nanoid to read more of a document, or ` +
+            "readOnlySqlQuery for a returned passage, using its content_node_id and chunk_index. " +
+            "Do not select every chunk of a document."
         );
     }
 

@@ -56,8 +56,9 @@
                     corpus_total: 246,
                 },
                 next_step:
-                    "Read only the returned passages with readOnlySqlQuery, using their content_node_id " +
-                    "and chunk_index. Do not select every chunk of a document.",
+                    "Use readDocument with a returned nanoid to read more of a document, or " +
+                    "readOnlySqlQuery for a returned passage, using its content_node_id and chunk_index. " +
+                    "Do not select every chunk of a document.",
                 documents: [
                     {
                         content_node_id: 189,
@@ -84,6 +85,19 @@
             null,
             2,
         ),
+        readDocumentCall: [
+            `curl -s -X POST ${endpoint} \\`,
+            '    -H "Authorization: Bearer YOUR_MCP_TOKEN" \\',
+            '    -H "Content-Type: application/json" \\',
+            '    -H "Accept: application/json, text/event-stream" \\',
+            `    -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"readDocument","arguments":{"nanoid":"my1nmzqi10","maxCharacters":2000,"purpose":"Read the document"}}}'`,
+        ].join("\n"),
+        readDocumentResponse: [
+            "<!-- readDocument nanoid=my1nmzqi10 offset=0 next_offset=2000 total_chars=12480 container=false -->",
+            "# LE PRINCIPE DE CONDORCET (1/2) Une norme démocratique - Grain de philo #9",
+            "",
+            "Aujourd'hui, nous allons parler d'une idée qui semble cruciale en démocratie : le principe de Condorcet…",
+        ].join("\n"),
         sqlExample: [
             "SELECT c.content_node_id,",
             "       n.title,",

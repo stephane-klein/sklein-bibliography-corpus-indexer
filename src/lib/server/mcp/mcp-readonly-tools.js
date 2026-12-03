@@ -18,6 +18,15 @@ import {
 } from "./config.js";
 import { getQueryEmbeddings } from "./query-embeddings.js";
 import { getReadOnlyTablesSchema, sqlReadonly } from "./mcp-readonly-db.js";
+import {
+    buildDocumentHeader,
+    clampDocumentOffset,
+    formatDocumentPage,
+    formatOutline,
+    isTruncatedOutline,
+    isValidNanoid,
+} from "./read-document.js";
+import { readContentNode } from "./read-document-db.js";
 import { clampInteger, normalizeWords, toSemanticResult } from "./semantic-search.js";
 import {
     applyVectorizeVectors,
@@ -28,6 +37,7 @@ import {
 
 const TOOL_NAME = "readOnlySqlQuery";
 const SEMANTIC_TOOL_NAME = "semanticSearch";
+const READ_DOCUMENT_TOOL_NAME = "readDocument";
 const MAX_SEMANTIC_QUERY_CHARS = 2000;
 const MAX_SEMANTIC_RESULTS = 20;
 const DEFAULT_SEMANTIC_RESULTS = 10;
@@ -55,7 +65,11 @@ with readOnlySqlQuery on content_node_sources before treating it as the source.
 Use a translation to read a source in another language, a summary for an overview,
 and an analysis for interpretation; cite the source for its claims. To list the
 derivatives of a source, join content_node_sources on source_content_node_id; to
-list a kind, filter derivative_kind.`;
+list a kind, filter derivative_kind.
+
+Use readDocument to read one Markdown-backed node by nanoid. It returns one page of
+Markdown and a next_offset. A container has no text: it returns its section outline;
+read each section with readDocument. Do not read a large node with readOnlySqlQuery.`;
 
 function readClientSessionId(meta) {
     const value = meta?.[CLIENT_SESSION_META_KEY];
@@ -126,6 +140,8 @@ export async function createMcpReadonlyServer({ context }) {
                     "  - When reading passages, filter on content_node_id and chunk_index from\n" +
                     "    semanticSearch. Do not select every chunk of a document; large reads are\n" +
                     "    truncated and trigger a warning.\n" +
+                    "  - For a whole Markdown document, use readDocument with its nanoid instead of\n" +
+                    "    selecting content.\n" +
                     "  - BM25 on nodes: WHERE (content_fr @@@ pdb.parse('terms', lenient => true)\n" +
                     "    OR content_en @@@ pdb.parse('terms', lenient => true)). content_fr holds French\n" +
                     "    content, content_en English content; rank with ORDER BY pdb.score(id) DESC.\n" +
@@ -172,8 +188,8 @@ export async function createMcpReadonlyServer({ context }) {
                     "Hybrid BM25 + vector search over the corpus, fused with Reciprocal Rank Fusion; " +
                     "returns the best matching passage per document.\n" +
                     "Use it first for questions like 'what does this author say about X?'. Then read " +
-                    "only the returned passages with readOnlySqlQuery, using content_node_id and " +
-                    "chunk_index. Do not select every chunk of a document.\n" +
+                    "a returned passage with readOnlySqlQuery, using content_node_id and chunk_index, " +
+                    "or read the whole document with readDocument. Do not select every chunk of a document.\n" +
                     "Each result contains content_node_id, nanoid, title, authors, " +
                     "original_published_date, source_url, kind, derivative_kind, derivative_variant, " +
                     "chunk_index, heading_path, excerpt, distance, bm25_rank, vector_rank and rrf. " +
@@ -239,6 +255,47 @@ export async function createMcpReadonlyServer({ context }) {
                     required: ["query", "purpose"],
                 },
             },
+            {
+                name: READ_DOCUMENT_TOOL_NAME,
+                description:
+                    "Read one content node as Markdown, in pages, by nanoid; a container returns its section outline.\n" +
+                    "Returns one page of raw Markdown. The first line is an HTML comment with nanoid, " +
+                    "offset, next_offset, total_chars and container. When next_offset is not null, call " +
+                    "readDocument again with that offset. A container (a book or a part) has no text of " +
+                    "its own: the result is a table of its sections; read a section with readDocument. " +
+                    "The tool reads one node, not its subtree. The frontmatter is not part of content; it " +
+                    "stays in metadata. Use semanticSearch first to find a nanoid.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        nanoid: {
+                            type: "string",
+                            pattern: "^[0-9a-z]{10}$",
+                            description: "The content node nanoid, as returned by semanticSearch.",
+                        },
+                        offset: {
+                            type: "integer",
+                            minimum: 0,
+                            description:
+                                "Character offset in the Markdown body. Defaults to 0; use next_offset " +
+                                "from the previous page.",
+                        },
+                        maxCharacters: {
+                            type: "integer",
+                            minimum: 1,
+                            description:
+                                `Maximum number of Markdown characters to return. Defaults to ` +
+                                `${DEFAULT_MAX_OUTPUT_CHARS}; max ${MAX_OUTPUT_CHARS}.`,
+                        },
+                        purpose: {
+                            type: "string",
+                            description: "Describe the purpose of this read in under 400 characters.",
+                            maxLength: 400,
+                        },
+                    },
+                    required: ["nanoid", "purpose"],
+                },
+            },
         ],
     }));
 
@@ -248,6 +305,10 @@ export async function createMcpReadonlyServer({ context }) {
 
         if (name === SEMANTIC_TOOL_NAME) {
             return handleSemanticSearch(args, context, server, clientSessionId);
+        }
+
+        if (name === READ_DOCUMENT_TOOL_NAME) {
+            return handleReadDocument(args, context, server, clientSessionId);
         }
 
         if (name !== TOOL_NAME) {
@@ -608,6 +669,128 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
             embeddingTokens: embedding.tokens,
             embeddingCostUsd: embedding.costUsd,
             inputChars: query.length,
+            outputChars,
+            resultCount,
+            resultTotal,
+            resultMeta,
+            truncated,
+        });
+    }
+
+    return response;
+}
+
+async function handleReadDocument(args, context, server, clientSessionId) {
+    if (!isValidNanoid(args.nanoid)) {
+        return errorResponse("The 'nanoid' field must be a 10-character nanoid.");
+    }
+
+    if (typeof args.purpose !== "string" || args.purpose.length === 0 || args.purpose.length > 400) {
+        return errorResponse("The 'purpose' field is required and must be 1 to 400 characters.");
+    }
+
+    const clientInfo = server.getClientVersion?.() ?? {};
+    const startedAt = Date.now();
+    const nanoid = args.nanoid;
+    const offset = clampDocumentOffset(args.offset);
+    const cap = Math.min(
+        Number.isInteger(args.maxCharacters) && args.maxCharacters > 0 ? args.maxCharacters : DEFAULT_MAX_OUTPUT_CHARS,
+        MAX_OUTPUT_CHARS,
+    );
+    const toolArguments = {
+        offset,
+        maxCharacters: Number.isInteger(args.maxCharacters) ? args.maxCharacters : null,
+    };
+
+    let success = false;
+    let errorStage = null;
+    let truncated = false;
+    let outputChars = 0;
+    let resultCount = null;
+    let resultTotal = null;
+    let resultMeta = {};
+    let response;
+
+    try {
+        const node = await readContentNode({ nanoid, offset, maxCharacters: cap });
+
+        if (!node.found) {
+            errorStage = "validation";
+            response = errorResponse(`Document not found: ${nanoid}.`);
+        } else if (node.isContainer) {
+            const sections = node.rows.length;
+            const body = formatOutline({ title: node.title, rows: node.rows, maxCharacters: cap });
+            const header = buildDocumentHeader({
+                nanoid,
+                offset: 0,
+                nextOffset: null,
+                totalChars: 0,
+                isContainer: true,
+                sections,
+            });
+            const text = formatDocumentPage({ header, content: body });
+
+            outputChars = text.length;
+            resultCount = sections;
+            resultTotal = sections;
+            truncated = isTruncatedOutline(body);
+            resultMeta = {
+                offset: 0,
+                next_offset: null,
+                total_chars: 0,
+                is_container: true,
+                sections,
+            };
+            response = { content: [{ type: "text", text }] };
+            success = true;
+        } else {
+            const header = buildDocumentHeader({
+                nanoid,
+                offset,
+                nextOffset: node.nextOffset,
+                totalChars: node.totalChars,
+                isContainer: false,
+            });
+            const text = formatDocumentPage({ header, content: node.page });
+
+            outputChars = text.length;
+            resultCount = 1;
+            resultTotal = 1;
+            truncated = node.nextOffset !== null;
+            resultMeta = {
+                offset,
+                next_offset: node.nextOffset,
+                total_chars: node.totalChars,
+                is_container: false,
+            };
+            response = { content: [{ type: "text", text }] };
+            success = true;
+        }
+    } catch (err) {
+        errorStage = err.stage ?? "database";
+        response = errorResponse(
+            errorStage === "database"
+                ? `Document read failed: ${boundedMessage(err)}. Check the nanoid or retry.`
+                : boundedMessage(err),
+        );
+        logger.warn({ err, toolName: READ_DOCUMENT_TOOL_NAME }, "MCP document read failed");
+    } finally {
+        await recordMcpAccess({
+            toolName: READ_DOCUMENT_TOOL_NAME,
+            transportSessionId: context.sessionId,
+            clientSessionId,
+            tokenId: context.tokenId,
+            userId: context.userId,
+            clientName: clientInfo.name,
+            clientVersion: clientInfo.version,
+            ip: context.ip,
+            query: nanoid,
+            purpose: args.purpose,
+            toolArguments,
+            success,
+            errorStage,
+            durationMs: Date.now() - startedAt,
+            inputChars: nanoid.length,
             outputChars,
             resultCount,
             resultTotal,

@@ -36,6 +36,18 @@ test("keeps only the allowed arguments for readOnlySqlQuery", () => {
     assert.deepEqual(args, { maxCharacters: 20000 });
 });
 
+test("keeps only the allowed arguments for readDocument", () => {
+    const args = toolArgumentsFor("readDocument", {
+        nanoid: "lhmuuiaegd",
+        offset: 50000,
+        maxCharacters: 20000,
+        purpose: "Read a chapter",
+        unexpected: "dropped",
+    });
+
+    assert.deepEqual(args, { offset: 50000, maxCharacters: 20000 });
+});
+
 test("keeps the jit choice for readOnlySqlQuery", () => {
     const args = toolArgumentsFor("readOnlySqlQuery", {
         query: "SELECT 1",

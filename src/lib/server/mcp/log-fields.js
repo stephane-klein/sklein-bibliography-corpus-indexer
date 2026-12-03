@@ -5,6 +5,7 @@ const MAX_JSON_CHARS = 4096;
 const TOOL_ARGUMENT_KEYS = {
     readOnlySqlQuery: ["maxCharacters", "jit"],
     semanticSearch: ["authors", "title", "kind", "limit", "page", "maxCharacters"],
+    readDocument: ["offset", "maxCharacters"],
 };
 
 function sanitizeValue(value, depth = 0) {

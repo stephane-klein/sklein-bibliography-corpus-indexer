@@ -390,8 +390,8 @@ The endpoint authenticates with an API token. Create one in
 The trailing slash matters: the application uses `trailingSlash = "always"`.
 Some MCP clients do not follow a 308 redirect on POST.
 
-The server exposes two tools. Both require a `purpose` string for the access
-log.
+The server exposes three tools. All three require a `purpose` string for the
+access log.
 
 - `semanticSearch` searches the corpus by meaning. It runs BM25 over documents
   and vector search over paragraph chunks, fuses the rankings with Reciprocal
@@ -400,6 +400,9 @@ log.
   `source_url` and an excerpt, so a follow-up SQL query can read the full text.
   It accepts `query`, optional `authors`, `title` and `kind` filters (`book` or
   `document`), `page` and `limit` (default 10, max 20).
+- `readDocument` reads one content node as Markdown, in pages, by `nanoid`. It
+  returns one page and a `next_offset`; a container (a book or a part) returns
+  its section outline. Use the `nanoid` from `semanticSearch`.
 - `readOnlySqlQuery` accepts one `SELECT`, `WITH ... SELECT` or
   `EXPLAIN SELECT` statement. Use it for drill-down and custom queries. The
   optional `jit` boolean forces (`true`) or disables (`false`) JIT compilation
@@ -418,6 +421,24 @@ A typical `semanticSearch` call:
   }
 }
 ```
+
+A typical `readDocument` call:
+
+```json
+{
+  "name": "readDocument",
+  "arguments": {
+    "nanoid": "my1nmzqi10",
+    "maxCharacters": 20000,
+    "purpose": "Read the document to answer the question"
+  }
+}
+```
+
+`readDocument` returns raw Markdown. The first line is an HTML comment with the
+pagination metadata, for example
+`<!-- readDocument nanoid=my1nmzqi10 offset=0 next_offset=20000 total_chars=12480 container=false -->`.
+Call it again with `offset` set to `next_offset` to read the next page.
 
 `semanticSearch` runs fixed SQL through the application database role, because
 it does not accept SQL from the client. `readOnlySqlQuery` remains the only path
