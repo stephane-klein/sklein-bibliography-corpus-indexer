@@ -25,13 +25,27 @@ export function cleanExcerpt(text) {
         .replaceAll("&amp;", "&");
 }
 
-export function toSemanticResult(document) {
+// Absolute link to the cited passage on the site. The page resolves a chunk
+// index to the block that holds it, so a chunk split from a long paragraph
+// still opens the paragraph.
+export function citationUrl({ origin, nanoid, chunkIndex = null }) {
+    if (typeof origin !== "string" || origin.length === 0 || typeof nanoid !== "string" || nanoid.length === 0) {
+        return null;
+    }
+
+    const base = `${origin.replace(/\/+$/u, "")}/documents/${nanoid}/`;
+
+    return Number.isInteger(chunkIndex) ? `${base}#chunk-${chunkIndex}` : base;
+}
+
+export function toSemanticResult(document, origin = null) {
     const chunk = document.bestChunk ?? null;
     const excerpt = chunk?.content ?? document.snippets?.[0] ?? null;
 
     return {
         content_node_id: document.id ?? null,
         nanoid: document.nanoid,
+        url: citationUrl({ origin, nanoid: document.nanoid, chunkIndex: chunk?.chunk_index ?? null }),
         title: document.title,
         authors: document.authors ?? [],
         original_published_date: document.original_published_date,

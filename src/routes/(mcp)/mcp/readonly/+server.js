@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { logger } from "#lib/server/logger.js";
 import { createMcpReadonlyServer } from "#lib/server/mcp/mcp-readonly-tools.js";
 import { sqlReadonly } from "#lib/server/mcp/mcp-readonly-db.js";
+import { getPublicOrigin } from "#lib/server/public-origin.js";
 
 const sessions = new Map();
 const SESSION_IDLE_TTL_MS = 30 * 60 * 1000;
@@ -124,6 +125,7 @@ async function handleMcp(event) {
             userId: user.id,
             ip: clientAddress(event),
             sessionId: null,
+            origin: getPublicOrigin(event.url.origin),
         };
         ({ transport } = await createSession(context));
     } catch (err) {

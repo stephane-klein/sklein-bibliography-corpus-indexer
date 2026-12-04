@@ -27,7 +27,7 @@ import {
     isValidNanoid,
 } from "./read-document.js";
 import { readContentNode } from "./read-document-db.js";
-import { clampInteger, normalizeWords, toSemanticResult } from "./semantic-search.js";
+import { citationUrl, clampInteger, normalizeWords, toSemanticResult } from "./semantic-search.js";
 import {
     applyVectorizeVectors,
     assertReadOnlySingleStatement,
@@ -69,7 +69,11 @@ list a kind, filter derivative_kind.
 
 Use readDocument to read one Markdown-backed node by nanoid. It returns one page of
 Markdown and a next_offset. A container has no text: it returns its section outline;
-read each section with readDocument. Do not read a large node with readOnlySqlQuery.`;
+read each section with readDocument. Do not read a large node with readOnlySqlQuery.
+
+Citation: a semanticSearch result carries an absolute url that opens the cited
+passage on the site, anchored at its chunk. A readDocument header carries the url
+of the document. Use these urls when you cite a passage.`;
 
 function readClientSessionId(meta) {
     const value = meta?.[CLIENT_SESSION_META_KEY];
@@ -83,12 +87,24 @@ function readClientSessionId(meta) {
     return trimmed.length === 0 ? null : trimmed.slice(0, MAX_CLIENT_SESSION_ID_CHARS);
 }
 
+function buildInstructions(origin) {
+    if (!origin) {
+        return MCP_INSTRUCTIONS;
+    }
+
+    return (
+        `${MCP_INSTRUCTIONS}\n\n` +
+        `The public site origin is ${origin}. A chunk citation URL is ` +
+        `${origin}/documents/<nanoid>/#chunk-<chunk_index>.`
+    );
+}
+
 export async function createMcpReadonlyServer({ context }) {
     const schema = await getReadOnlyTablesSchema();
     const embeddingInfo = readEmbeddingInfo();
     const server = new Server(
         { name: "sklein-bibliography-corpus-indexer-mcp-readonly", version: "1.0.0" },
-        { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS },
+        { capabilities: { tools: {} }, instructions: buildInstructions(context.origin) },
     );
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -140,6 +156,8 @@ export async function createMcpReadonlyServer({ context }) {
                     "  - When reading passages, filter on content_node_id and chunk_index from\n" +
                     "    semanticSearch. Do not select every chunk of a document; large reads are\n" +
                     "    truncated and trigger a warning.\n" +
+                    "  - A chunk citation link is /documents/<nanoid>/#chunk-<chunk_index>; join\n" +
+                    "    content_chunks to hierarchical_content_nodes to get the nanoid.\n" +
                     "  - For a whole Markdown document, use readDocument with its nanoid instead of\n" +
                     "    selecting content.\n" +
                     "  - BM25 on nodes: WHERE (content_fr @@@ pdb.parse('terms', lenient => true)\n" +
@@ -192,7 +210,9 @@ export async function createMcpReadonlyServer({ context }) {
                     "or read the whole document with readDocument. Do not select every chunk of a document.\n" +
                     "Each result contains content_node_id, nanoid, title, authors, " +
                     "original_published_date, source_url, kind, derivative_kind, derivative_variant, " +
-                    "chunk_index, heading_path, excerpt, distance, bm25_rank, vector_rank and rrf. " +
+                    "chunk_index, heading_path, excerpt, distance, bm25_rank, vector_rank, rrf and url. " +
+                    "url is an absolute link to the cited passage on the site, anchored at its chunk; " +
+                    "use it when you cite a passage. " +
                     "kind is 'book' or 'document'. derivative_kind is null for a source node, or " +
                     "summary, synthesis, analysis, comparison, translation, extraction, compilation " +
                     "or collation for a derived node. A non-null derivative_kind means the result " +
@@ -260,7 +280,7 @@ export async function createMcpReadonlyServer({ context }) {
                 description:
                     "Read one content node as Markdown, in pages, by nanoid; a container returns its section outline.\n" +
                     "Returns one page of raw Markdown. The first line is an HTML comment with nanoid, " +
-                    "offset, next_offset, total_chars and container. When next_offset is not null, call " +
+                    "offset, next_offset, total_chars, container and url. When next_offset is not null, call " +
                     "readDocument again with that offset. A container (a book or a part) has no text of " +
                     "its own: the result is a table of its sections; read a section with readDocument. " +
                     "The tool reads one node, not its subtree. The frontmatter is not part of content; it " +
@@ -609,7 +629,7 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
                 diagnostics: result.diagnostics,
                 filters,
             }),
-            documents: result.documents.slice(0, limit).map((document) => toSemanticResult(document)),
+            documents: result.documents.slice(0, limit).map((document) => toSemanticResult(document, context.origin)),
         };
 
         resultCount = payload.documents.length;
@@ -727,6 +747,7 @@ async function handleReadDocument(args, context, server, clientSessionId) {
                 totalChars: 0,
                 isContainer: true,
                 sections,
+                url: citationUrl({ origin: context.origin, nanoid }),
             });
             const text = formatDocumentPage({ header, content: body });
 
@@ -750,6 +771,7 @@ async function handleReadDocument(args, context, server, clientSessionId) {
                 nextOffset: node.nextOffset,
                 totalChars: node.totalChars,
                 isContainer: false,
+                url: citationUrl({ origin: context.origin, nanoid }),
             });
             const text = formatDocumentPage({ header, content: node.page });
 

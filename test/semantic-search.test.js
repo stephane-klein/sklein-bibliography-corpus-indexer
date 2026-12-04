@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { clampInteger, normalizeWords, toSemanticResult } from "../src/lib/server/mcp/semantic-search.js";
+import { citationUrl, clampInteger, normalizeWords, toSemanticResult } from "../src/lib/server/mcp/semantic-search.js";
 
 test("normalizes author and title words", () => {
     assert.deepEqual(normalizeWords("Thibaut Giraud"), ["Thibaut", "Giraud"]);
@@ -16,22 +16,25 @@ test("clamps paging values", () => {
 });
 
 test("maps a hybrid result", () => {
-    const result = toSemanticResult({
-        id: 83,
-        nanoid: "abc",
-        title: "Title",
-        authors: ["Thibaut Giraud"],
-        original_published_date: "2017-05-24",
-        source_url: "https://example.test",
-        kind: "book",
-        derivative_kind: "translation",
-        derivative_variant: "literary",
-        bestChunk: { heading_path: "A > B", chunk_index: 41, content: "Un extrait." },
-        distance: 0.2,
-        bm25Rank: 3,
-        vectorRank: 1,
-        rrf: 0.03,
-    });
+    const result = toSemanticResult(
+        {
+            id: 83,
+            nanoid: "abc",
+            title: "Title",
+            authors: ["Thibaut Giraud"],
+            original_published_date: "2017-05-24",
+            source_url: "https://example.test",
+            kind: "book",
+            derivative_kind: "translation",
+            derivative_variant: "literary",
+            bestChunk: { heading_path: "A > B", chunk_index: 41, content: "Un extrait." },
+            distance: 0.2,
+            bm25Rank: 3,
+            vectorRank: 1,
+            rrf: 0.03,
+        },
+        "https://bibliography.test/",
+    );
 
     assert.equal(result.content_node_id, 83);
     assert.equal(result.kind, "book");
@@ -41,6 +44,7 @@ test("maps a hybrid result", () => {
     assert.equal(result.excerpt, "Un extrait.");
     assert.equal(result.bm25_rank, 3);
     assert.equal(result.vector_rank, 1);
+    assert.equal(result.url, "https://bibliography.test/documents/abc/#chunk-41");
 });
 
 test("maps a BM25-only result and strips mark tags", () => {
@@ -55,4 +59,18 @@ test("maps a BM25-only result and strips mark tags", () => {
     assert.equal(result.excerpt, "limite de l'utilitarisme & de la morale");
     assert.equal(result.chunk_index, null);
     assert.equal(result.heading_path, null);
+    assert.equal(result.url, null);
+});
+
+test("builds an absolute citation url with an optional chunk anchor", () => {
+    assert.equal(
+        citationUrl({ origin: "https://bibliography.test/", nanoid: "abc", chunkIndex: 7 }),
+        "https://bibliography.test/documents/abc/#chunk-7",
+    );
+    assert.equal(
+        citationUrl({ origin: "https://bibliography.test", nanoid: "abc" }),
+        "https://bibliography.test/documents/abc/",
+    );
+    assert.equal(citationUrl({ origin: null, nanoid: "abc", chunkIndex: 7 }), null);
+    assert.equal(citationUrl({ origin: "https://bibliography.test", nanoid: null }), null);
 });

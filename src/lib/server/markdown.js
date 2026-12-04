@@ -6,6 +6,9 @@ import footnote from "markdown-it-footnote";
 // target here, so the page number stays visible and the link is defused.
 const epubPageHref = /^[^:/?#]+\.x?html?(?:[#?]|$)/i;
 
+const DEFAULT_PARAGRAPH_ANCHOR_LABEL = "Copy the link to this paragraph";
+const DEFAULT_HEADING_ANCHOR_LABEL = "Copy the link to this section";
+
 const md = new MarkdownIt({
     // Content is imported from local files, but raw HTML is never part of it.
     html: false,
@@ -15,7 +18,12 @@ const md = new MarkdownIt({
     typographer: false,
 }).use(footnote);
 
-md.renderer.rules.table_open = () => '<div class="table-wrap"><table>\n';
+// The table is wrapped in a scrollable div. The wrapper carries the anchor
+// attributes, because the table token is the block that holds a chunk.
+md.renderer.rules.table_open = (tokens, idx, _options, _env, self) => {
+    return `<div class="table-wrap"${self.renderAttrs(tokens[idx])}><table>\n`;
+};
+
 md.renderer.rules.table_close = () => "</table></div>\n";
 
 // The ref is already wrapped in <sup>, so the caption is a bare number.
@@ -35,6 +43,266 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     return renderLinkOpen(tokens, idx, options, env, self);
 };
 
-export function renderMarkdown(source) {
-    return source ? md.render(source) : "";
+export function renderMarkdown(source, options = {}) {
+    if (!source) {
+        return "";
+    }
+
+    const { chunks = [], labels = {} } = options;
+    const env = {};
+    const normalized = source.replaceAll("\r\n", "\n");
+    const tokens = md.parse(normalized, env);
+
+    if (chunks.length > 0) {
+        annotateChunkBlocks(tokens, normalized, chunks);
+    }
+
+    annotateHeadingBlocks(tokens);
+    appendAnchorLinks(tokens, labels);
+
+    return md.renderer.render(tokens, md.options, env);
+}
+
+// One entry per rendered block: the first chunk index of the block and the
+// range of chunks whose text starts inside it. A long paragraph split into
+// several chunks keeps one id and one range, so a link to any of its chunks
+// still lands on the paragraph.
+function annotateChunkBlocks(tokens, source, chunks) {
+    const lineStarts = buildLineStarts(source);
+    const blocks = tokens.filter(isBlockToken);
+    const entries = new Map();
+    let cursor = 0;
+
+    for (const chunk of chunks) {
+        if (!Number.isInteger(chunk?.chunk_index) || typeof chunk.content !== "string" || chunk.content.length === 0) {
+            continue;
+        }
+
+        // Chunks arrive in document order. Searching from the previous match
+        // keeps duplicate paragraphs in the right order. The fallback covers a
+        // chunk that overlaps the previous one by its last sentence.
+        let position = source.indexOf(chunk.content, cursor);
+
+        if (position === -1) {
+            position = source.indexOf(chunk.content);
+        }
+
+        if (position === -1) {
+            continue;
+        }
+
+        cursor = position + 1;
+
+        const startLine = lineAt(lineStarts, position);
+        const endLine = lineAt(lineStarts, position + chunk.content.length - 1);
+        const token = findBlockToken(blocks, startLine, endLine);
+
+        if (!token) {
+            continue;
+        }
+
+        const entry = entries.get(token);
+
+        if (entry) {
+            entry.first = Math.min(entry.first, chunk.chunk_index);
+            entry.last = Math.max(entry.last, chunk.chunk_index);
+        } else {
+            entries.set(token, { first: chunk.chunk_index, last: chunk.chunk_index });
+        }
+    }
+
+    for (const [token, entry] of entries) {
+        token.attrSet("id", `chunk-${entry.first}`);
+        token.attrSet("data-chunk-start", String(entry.first));
+        token.attrSet("data-chunk-end", String(entry.last));
+    }
+}
+
+// The chunker skips headings, so a heading has no chunk of its own. It gets a
+// readable section anchor instead, like the section links of a documentation
+// site. A heading that already holds a chunk (a setext heading is a text block
+// for the chunker) keeps its chunk anchor.
+function annotateHeadingBlocks(tokens) {
+    const usedSlugs = new Set();
+
+    tokens.forEach((token, index) => {
+        if (token.type !== "heading_open" || token.attrGet("id")) {
+            return;
+        }
+
+        const inline = tokens[index + 1];
+        const text = inline?.type === "inline" ? inlineText(inline) : "";
+        const slug = uniqueSlug(slugify(text) || `heading-${index}`, usedSlugs);
+
+        token.attrSet("id", `section-${slug}`);
+    });
+}
+
+function appendAnchorLinks(tokens, labels) {
+    tokens.forEach((token, index) => {
+        if (token.type !== "paragraph_open" && token.type !== "heading_open") {
+            return;
+        }
+
+        const id = token.attrGet("id");
+
+        if (!id) {
+            return;
+        }
+
+        const inline = tokens[index + 1];
+
+        if (inline?.type !== "inline" || !Array.isArray(inline.children)) {
+            return;
+        }
+
+        const label =
+            token.type === "heading_open"
+                ? (labels.heading ?? DEFAULT_HEADING_ANCHOR_LABEL)
+                : (labels.paragraph ?? DEFAULT_PARAGRAPH_ANCHOR_LABEL);
+
+        inline.children.push(anchorLinkToken(id, label));
+    });
+}
+
+function anchorLinkToken(id, label) {
+    const escaped = escapeAttribute(label);
+
+    return {
+        type: "html_inline",
+        content:
+            `<a class="anchor-link" href="#${id}" title="${escaped}" aria-label="${escaped}">` +
+            `<span aria-hidden="true">#</span></a>`,
+        tag: "",
+        attrs: null,
+        map: null,
+        nesting: 0,
+        level: 0,
+        children: null,
+        markup: "",
+        info: "",
+        meta: null,
+        block: false,
+        hidden: false,
+    };
+}
+
+// Only visible block tokens can carry an id. The inline token has no tag of
+// its own, and a footnote block sits away from its source lines.
+function isBlockToken(token) {
+    return (
+        Array.isArray(token.map) &&
+        !token.hidden &&
+        token.nesting !== -1 &&
+        token.type !== "inline" &&
+        !token.type.startsWith("footnote_")
+    );
+}
+
+// Prefer the deepest block that covers the whole chunk. A chunk that spans two
+// top-level blocks (a paragraph immediately followed by a list, for example)
+// has no common block: the start block is the best visible target.
+function findBlockToken(blocks, startLine, endLine) {
+    let startToken = null;
+    let spanToken = null;
+
+    for (const token of blocks) {
+        const [start, end] = token.map;
+
+        if (start > startLine || startLine >= end) {
+            continue;
+        }
+
+        if (!startToken || token.level > startToken.level) {
+            startToken = token;
+        }
+
+        if (endLine < end && (!spanToken || token.level > spanToken.level)) {
+            spanToken = token;
+        }
+    }
+
+    return spanToken ?? startToken;
+}
+
+function buildLineStarts(source) {
+    const starts = [0];
+
+    for (let index = 0; index < source.length; index += 1) {
+        if (source[index] === "\n") {
+            starts.push(index + 1);
+        }
+    }
+
+    return starts;
+}
+
+function lineAt(lineStarts, position) {
+    let low = 0;
+    let high = lineStarts.length - 1;
+
+    while (low < high) {
+        const middle = (low + high + 1) >> 1;
+
+        if (lineStarts[middle] <= position) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+
+    return low;
+}
+
+function inlineText(token) {
+    const text = (token.children ?? [])
+        .map((child) => {
+            if (child.type === "text" || child.type === "code_inline") {
+                return child.content;
+            }
+
+            if (child.type === "softbreak" || child.type === "hardbreak") {
+                return " ";
+            }
+
+            if (child.type === "image") {
+                return child.content;
+            }
+
+            return "";
+        })
+        .join("");
+
+    return text || token.content || "";
+}
+
+function slugify(text) {
+    return text
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+}
+
+function uniqueSlug(slug, usedSlugs) {
+    let candidate = slug;
+    let count = 1;
+
+    while (usedSlugs.has(candidate)) {
+        count += 1;
+        candidate = `${slug}-${count}`;
+    }
+
+    usedSlugs.add(candidate);
+
+    return candidate;
+}
+
+function escapeAttribute(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
 }

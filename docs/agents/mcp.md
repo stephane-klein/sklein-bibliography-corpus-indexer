@@ -135,9 +135,17 @@ The tool accepts:
 
 Each result carries `content_node_id`, `nanoid`, `title`, `authors`,
 `original_published_date`, `source_url`, `kind`, `chunk_index`, `heading_path`,
-`excerpt`, `distance`, `bm25_rank`, `vector_rank` and `rrf`. The agent can use
-`content_node_id` and `chunk_index` with `readOnlySqlQuery` to read the full
+`excerpt`, `distance`, `bm25_rank`, `vector_rank`, `rrf` and `url`. The agent can
+use `content_node_id` and `chunk_index` with `readOnlySqlQuery` to read the full
 chunk.
+
+`url` is an absolute citation link. It points to
+`/documents/<nanoid>/#chunk-<chunk_index>` when the result has a chunk, and to
+`/documents/<nanoid>/` otherwise. The origin comes from
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN`; in development the request origin is
+the fallback. The site resolves the chunk anchor to the block that holds the
+chunk, then scrolls to it and highlights it. See
+[ADR 005](../decisions/2026-12_005-document-citation-anchors.md).
 
 `searchDocuments()` gained an optional `pageSize` parameter. The default remains
 15, so the web UI keeps its pagination. `groupVectorRows()` now keeps
@@ -165,8 +173,9 @@ the reader role and one or two fixed queries; it never accepts SQL.
 - `purpose` (required): recorded in `mcp_access_log`.
 
 The response is raw Markdown. Its first line is an HTML comment:
-`<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false -->`.
-When `next_offset` is not null, the agent calls the tool again with that offset.
+`<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false url=https://.../documents/.../ -->`.
+The `url` field is present when the public origin is known. When `next_offset` is
+not null, the agent calls the tool again with that offset.
 The offset and the page length are PostgreSQL character counts, not UTF-16
 units, so accented text or an emoji cannot desynchronise the pages.
 

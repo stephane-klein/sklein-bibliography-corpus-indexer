@@ -1,4 +1,5 @@
 import { error } from "@sveltejs/kit";
+import { m } from "#lib/paraglide/messages.js";
 import { renderMarkdown } from "#lib/server/markdown.js";
 import { sql } from "#lib/server/pg.js";
 import { loadOutline } from "#lib/server/book-outline.js";
@@ -19,7 +20,8 @@ export async function load({ params }) {
                n.content,
                n.markdown_source_file IS NULL AS is_container,
                n.parent_id IS NULL AS is_root,
-               COALESCE(sources.items, '[]'::jsonb) AS sources
+               COALESCE(sources.items, '[]'::jsonb) AS sources,
+               COALESCE(chunks.items, '[]'::jsonb) AS chunks
           FROM hierarchical_content_nodes n
           LEFT JOIN LATERAL (
               SELECT jsonb_agg(
@@ -35,6 +37,17 @@ export async function load({ params }) {
                 JOIN hierarchical_content_nodes source ON source.id = link.source_content_node_id
                WHERE link.node_id = n.id
           ) sources ON true
+          LEFT JOIN LATERAL (
+              SELECT jsonb_agg(
+                         jsonb_build_object(
+                             'chunk_index', chunk.chunk_index,
+                             'content', chunk.content
+                         )
+                         ORDER BY chunk.chunk_index
+                     ) AS items
+                FROM content_chunks chunk
+               WHERE chunk.content_node_id = n.id
+          ) chunks ON true
          WHERE n.nanoid = ${params.nanoid}
     `;
 
@@ -51,8 +64,9 @@ export async function load({ params }) {
         contentNode.is_root ? null : loadBookNavigation(contentNode.id),
     ]);
 
-    // The raw Markdown does not reach the browser: only its rendering does.
-    const { content, ...node } = contentNode;
+    // The raw Markdown and the chunk texts do not reach the browser: only the
+    // rendering does.
+    const { content, chunks, ...node } = contentNode;
 
     // The page already shows the title as its heading, and every leaf starts
     // with the same heading again.
@@ -63,6 +77,14 @@ export async function load({ params }) {
         outline,
         navigation,
         embeddingModel: getEmbeddingModel(),
-        contentHtml: node.is_container ? "" : renderMarkdown(body),
+        contentHtml: node.is_container
+            ? ""
+            : renderMarkdown(body, {
+                  chunks,
+                  labels: {
+                      paragraph: m.documents_anchor_copy_paragraph(),
+                      heading: m.documents_anchor_copy_heading(),
+                  },
+              }),
     };
 }

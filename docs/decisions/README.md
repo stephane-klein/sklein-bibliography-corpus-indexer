@@ -11,3 +11,4 @@ decision month and `NNN` is a zero-padded sequence number.
 - [`2026-11_002-cli-package.md`](./2026-11_002-cli-package.md) — Publish the corpus CLI as a workspace package
 - [`2026-11_003-single-sql-function-per-page-render.md`](./2026-11_003-single-sql-function-per-page-render.md) — One stored SQL function (CTE + JSON) per page render
 - [`2026-12_004-unlogged-corpus.md`](./2026-12_004-unlogged-corpus.md) — Treat the derived corpus as unlogged data
+- [`2026-12_005-document-citation-anchors.md`](./2026-12_005-document-citation-anchors.md) — Chunk anchors for document citations

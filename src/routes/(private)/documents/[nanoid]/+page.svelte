@@ -1,10 +1,198 @@
 <script>
+    import { onMount } from "svelte";
+    import { afterNavigate } from "$app/navigation";
     import { m } from "#lib/paraglide/messages.js";
     import { getLocale } from "#lib/paraglide/runtime.js";
+    import { chunkIndexFromHash, chunkRangeContains } from "#lib/shared/document-anchor.js";
 
     let { data } = $props();
 
     const navigation = $derived(data.navigation);
+    let articleElement = $state(null);
+    let activeAnchor = null;
+    let highlightTimer = null;
+    const copiedTimers = new WeakMap();
+
+    function prefersReducedMotion() {
+        return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    }
+
+    function findChunkBlock(index) {
+        if (!articleElement) {
+            return null;
+        }
+
+        const direct = document.getElementById(`chunk-${index}`);
+
+        if (direct && articleElement.contains(direct)) {
+            return direct;
+        }
+
+        for (const element of articleElement.querySelectorAll("[data-chunk-start][data-chunk-end]")) {
+            const start = Number(element.dataset.chunkStart);
+            const end = Number(element.dataset.chunkEnd);
+
+            if (chunkRangeContains(start, end, index)) {
+                return element;
+            }
+        }
+
+        return null;
+    }
+
+    function targetFromHash() {
+        const raw = window.location.hash.replace(/^#/u, "");
+
+        if (!raw) {
+            return null;
+        }
+
+        let id;
+
+        try {
+            id = decodeURIComponent(raw);
+        } catch {
+            return null;
+        }
+
+        const direct = document.getElementById(id);
+
+        if (direct && articleElement?.contains(direct)) {
+            return direct;
+        }
+
+        const chunkIndex = chunkIndexFromHash(id);
+
+        return chunkIndex === null ? null : findChunkBlock(chunkIndex);
+    }
+
+    function flashAnchor(element) {
+        element.classList.remove("anchor-flash");
+        // Restart the animation when the same anchor is opened twice.
+        void element.offsetWidth;
+        element.classList.add("anchor-flash");
+        element.scrollIntoView({
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+            block: "start",
+        });
+
+        clearTimeout(highlightTimer);
+        highlightTimer = setTimeout(() => element.classList.remove("anchor-flash"), 2600);
+    }
+
+    function applyHash() {
+        const target = targetFromHash();
+
+        if (activeAnchor && activeAnchor !== target) {
+            activeAnchor.classList.remove("anchor-active");
+            activeAnchor = null;
+        }
+
+        if (!target) {
+            return;
+        }
+
+        activeAnchor = target;
+        target.classList.add("anchor-active");
+        flashAnchor(target);
+    }
+
+    async function copyAnchorLink(link) {
+        const href = link.getAttribute("href");
+        const url = new URL(href, window.location.href).href;
+        const glyph = link.querySelector("span");
+        const previousTitle = link.getAttribute("title");
+        const previousAriaLabel = link.getAttribute("aria-label");
+
+        try {
+            await navigator.clipboard.writeText(url);
+        } catch {
+            // The address bar already holds the anchor when the clipboard is
+            // unavailable; leave the label alone.
+            return;
+        }
+
+        if (!glyph) {
+            return;
+        }
+
+        clearTimeout(copiedTimers.get(link));
+        glyph.textContent = "✓";
+        link.setAttribute("title", m.documents_anchor_copied());
+        link.setAttribute("aria-label", m.documents_anchor_copied());
+
+        copiedTimers.set(
+            link,
+            setTimeout(() => {
+                glyph.textContent = "#";
+
+                if (previousTitle === null) {
+                    link.removeAttribute("title");
+                } else {
+                    link.setAttribute("title", previousTitle);
+                }
+
+                if (previousAriaLabel === null) {
+                    link.removeAttribute("aria-label");
+                } else {
+                    link.setAttribute("aria-label", previousAriaLabel);
+                }
+            }, 1800),
+        );
+    }
+
+    function handleAnchorClick(event) {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+
+        const link = event.target.closest("a.anchor-link");
+
+        if (!link || !articleElement?.contains(link)) {
+            return;
+        }
+
+        // The browser updates the hash and fires hashchange; the listener
+        // scrolls to the block and highlights it. The link is copied too.
+        void copyAnchorLink(link);
+    }
+
+    // The click listener lives on the rendered article, not as a Svelte event
+    // attribute: the article is not an interactive element, and its links are
+    // already keyboard accessible.
+    $effect(() => {
+        if (!articleElement) {
+            return;
+        }
+
+        articleElement.addEventListener("click", handleAnchorClick);
+
+        return () => articleElement.removeEventListener("click", handleAnchorClick);
+    });
+
+    // afterNavigate can run before bind:this has set articleElement. Applying
+    // the hash here as well covers the first render when it arrives later.
+    $effect(() => {
+        if (articleElement) {
+            applyHash();
+        }
+    });
+
+    afterNavigate(() => {
+        applyHash();
+    });
+
+    onMount(() => {
+        // afterNavigate normally covers the first render. Running here as well
+        // makes the anchor work when the article is bound after that callback.
+        applyHash();
+        window.addEventListener("hashchange", applyHash);
+
+        return () => {
+            window.removeEventListener("hashchange", applyHash);
+            clearTimeout(highlightTimer);
+        };
+    });
 
     function formatNumber(value) {
         return new Intl.NumberFormat(getLocale()).format(value);
@@ -386,7 +574,10 @@
         <h2 class="reading-measure text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
             {m.documents_detail_content()}
         </h2>
-        <article class="markdown-body reading-measure">
+        <article
+            class="markdown-body reading-measure"
+            bind:this={articleElement}
+        >
             <!-- The HTML comes from renderMarkdown, where raw HTML is escaped. -->
             <!-- eslint-disable-next-line svelte/no-at-html-tags -->
             {@html data.contentHtml}
@@ -444,6 +635,81 @@
 
     .markdown-body :global(a:hover) {
         text-decoration: underline;
+    }
+
+    /* The copy link stays discreet until the block is hovered or focused. */
+    .markdown-body :global(.anchor-link) {
+        margin-left: 0.3em;
+        color: #9ca3af;
+        font-size: 0.85em;
+        text-decoration: none;
+        opacity: 0;
+        user-select: none;
+        transition:
+            opacity 120ms ease,
+            color 120ms ease;
+    }
+
+    .markdown-body :global(p:hover > .anchor-link),
+    .markdown-body :global(h1:hover > .anchor-link),
+    .markdown-body :global(h2:hover > .anchor-link),
+    .markdown-body :global(h3:hover > .anchor-link),
+    .markdown-body :global(h4:hover > .anchor-link),
+    .markdown-body :global(h5:hover > .anchor-link),
+    .markdown-body :global(h6:hover > .anchor-link),
+    .markdown-body :global(.anchor-link:focus-visible) {
+        opacity: 1;
+    }
+
+    .markdown-body :global(.anchor-link:hover) {
+        color: #2563eb;
+    }
+
+    /* Touch screens have no hover: keep the link faintly visible. */
+    @media (hover: none) {
+        .markdown-body :global(.anchor-link) {
+            opacity: 0.45;
+        }
+    }
+
+    .markdown-body :global([id]) {
+        scroll-margin-top: 1rem;
+    }
+
+    /* The block stays highlighted while its anchor is the active one. */
+    .markdown-body :global(.anchor-active) {
+        background-color: #fef9c3;
+        border-radius: 0.2rem;
+        box-shadow: 0 0 0 0.35rem #fef9c3;
+    }
+
+    .markdown-body :global(.anchor-active > .anchor-link) {
+        color: #2563eb;
+        opacity: 1;
+    }
+
+    .markdown-body :global(.anchor-flash) {
+        border-radius: 0.2rem;
+        animation: -global-anchor-flash 2.4s ease-out;
+    }
+
+    @keyframes -global-anchor-flash {
+        0% {
+            background-color: #fde68a;
+            box-shadow: 0 0 0 0.35rem #fde68a;
+        }
+
+        100% {
+            background-color: #fef9c3;
+            box-shadow: 0 0 0 0.35rem #fef9c3;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .markdown-body :global(.anchor-flash) {
+            animation: none;
+            background-color: #fde68a;
+        }
     }
 
     /* Page number of the original edition: kept visible, no longer a link. */

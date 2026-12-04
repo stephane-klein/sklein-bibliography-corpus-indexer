@@ -90,8 +90,9 @@ variable is unset or empty.
   - `AUTHELIA_ISSUER`, `AUTHELIA_CLIENT_ID`, `AUTHELIA_CLIENT_SECRET` — OIDC
     settings for Authelia. No default; sign-in stays disabled when one of them is
     missing.
-  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN` — origin used to build the
-    OIDC callback URL. Default `http://localhost:5173`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN` — public origin of the site. It
+    builds the OIDC callback URL and the citation URLs returned by the MCP
+    server. Default `http://localhost:5173`.
   - `LOGIN_MAX_ATTEMPTS` — failed sign-in attempts allowed per IP address and
     per email address. Default `5`.
   - `LOGIN_WINDOW_MS` — window of the sign-in throttle, in milliseconds. Default
@@ -397,9 +398,10 @@ access log.
   and vector search over paragraph chunks, fuses the rankings with Reciprocal
   Rank Fusion, and returns the best matching passage for each document. Each result
   carries `content_node_id`, `nanoid`, `chunk_index`, `heading_path`, `kind`,
-  `source_url` and an excerpt, so a follow-up SQL query can read the full text.
-  It accepts `query`, optional `authors`, `title` and `kind` filters (`book` or
-  `document`), `page` and `limit` (default 10, max 20).
+  `source_url`, an excerpt and a `url` that opens the passage on the site, so a
+  follow-up SQL query can read the full text. It accepts `query`, optional
+  `authors`, `title` and `kind` filters (`book` or `document`), `page` and `limit`
+  (default 10, max 20).
 - `readDocument` reads one content node as Markdown, in pages, by `nanoid`. It
   returns one page and a `next_offset`; a container (a book or a part) returns
   its section outline. Use the `nanoid` from `semanticSearch`.
@@ -437,8 +439,9 @@ A typical `readDocument` call:
 
 `readDocument` returns raw Markdown. The first line is an HTML comment with the
 pagination metadata, for example
-`<!-- readDocument nanoid=my1nmzqi10 offset=0 next_offset=20000 total_chars=12480 container=false -->`.
-Call it again with `offset` set to `next_offset` to read the next page.
+`<!-- readDocument nanoid=my1nmzqi10 offset=0 next_offset=20000 total_chars=12480 container=false url=https://.../documents/my1nmzqi10/ -->`.
+The `url` field is present when the public origin is known. Call it again with
+`offset` set to `next_offset` to read the next page.
 
 `semanticSearch` runs fixed SQL through the application database role, because
 it does not accept SQL from the client. `readOnlySqlQuery` remains the only path

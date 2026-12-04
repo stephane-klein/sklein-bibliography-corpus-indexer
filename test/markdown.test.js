@@ -50,3 +50,85 @@ test("renders an empty source as an empty string", () => {
     assert.equal(renderMarkdown(""), "");
     assert.equal(renderMarkdown(null), "");
 });
+
+test("anchors a paragraph at its chunk", () => {
+    const html = renderMarkdown("Intro.\n", {
+        chunks: [{ chunk_index: 3, content: "Intro." }],
+    });
+
+    assert.match(html, /<p id="chunk-3" data-chunk-start="3" data-chunk-end="3">/);
+    assert.match(html, /<a class="anchor-link" href="#chunk-3"/);
+});
+
+test("maps several chunks of one paragraph to the same block", () => {
+    const html = renderMarkdown("First part. Second part.\n", {
+        chunks: [
+            { chunk_index: 0, content: "First part." },
+            { chunk_index: 1, content: "Second part." },
+        ],
+    });
+
+    assert.match(html, /id="chunk-0"/);
+    assert.match(html, /data-chunk-start="0"/);
+    assert.match(html, /data-chunk-end="1"/);
+    assert.doesNotMatch(html, /id="chunk-1"/);
+});
+
+test("anchors a list at the chunk that starts inside it", () => {
+    const html = renderMarkdown("- one\n- two\n", {
+        chunks: [{ chunk_index: 4, content: "- one\n- two" }],
+    });
+
+    assert.match(html, /<ul id="chunk-4" data-chunk-start="4" data-chunk-end="4">/);
+});
+
+test("puts table anchor attributes on the scrollable wrapper", () => {
+    const html = renderMarkdown("| A |\n| --- |\n| 1 |\n", {
+        chunks: [{ chunk_index: 2, content: "| A |\n| --- |\n| 1 |" }],
+    });
+
+    assert.match(html, /<div class="table-wrap" id="chunk-2"/);
+});
+
+test("gives a heading a section anchor and its copy label", () => {
+    const html = renderMarkdown("## Organisation du site\n\nTexte.\n", {
+        labels: { heading: "Copier le lien vers cette section" },
+    });
+
+    assert.match(html, /<h2 id="section-organisation-du-site">/);
+    assert.match(html, /href="#section-organisation-du-site"/);
+    assert.match(html, /title="Copier le lien vers cette section"/);
+});
+
+test("removes accents from a heading anchor", () => {
+    const html = renderMarkdown("## Décision générale\n");
+
+    assert.match(html, /id="section-decision-generale"/);
+});
+
+test("deduplicates repeated heading anchors", () => {
+    const html = renderMarkdown("## Notes\n\nA\n\n## Notes\n\nB\n");
+
+    assert.match(html, /id="section-notes"/);
+    assert.match(html, /id="section-notes-2"/);
+});
+
+test("avoids a heading slug that already exists", () => {
+    const html = renderMarkdown("## Notes 2\n\n## Notes\n\n## Notes\n");
+
+    assert.match(html, /id="section-notes-2"/);
+    assert.match(html, /id="section-notes"/);
+    assert.match(html, /id="section-notes-3"/);
+});
+
+test("anchors a footnote definition on its rendered paragraph", () => {
+    const html = renderMarkdown("Texte[^1].\n\n[^1]: La note.\n", {
+        chunks: [
+            { chunk_index: 0, content: "Texte[^1]." },
+            { chunk_index: 1, content: "[^1]: La note." },
+        ],
+    });
+
+    assert.match(html, /id="chunk-0"/);
+    assert.match(html, /id="chunk-1"/);
+});
