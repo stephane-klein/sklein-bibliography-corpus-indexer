@@ -4,8 +4,9 @@ import { logger } from "#lib/server/logger.js";
 import { buildQueryEmbeddingKey, readQueryEmbedding, writeQueryEmbedding } from "#lib/server/query-embedding-cache.js";
 import { classifySemanticError } from "#lib/server/search-diagnostics.js";
 import { sectionVectorizationState } from "#lib/server/vectorization.js";
+import { DOCUMENTS_PAGE_SIZE_DEFAULT } from "#lib/shared/documents-page-size.js";
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE = DOCUMENTS_PAGE_SIZE_DEFAULT;
 const CANDIDATE_LIMIT = 200;
 const RRF_K = 60;
 const QUERY_TIMEOUT_MS = 3_000;
@@ -85,6 +86,7 @@ export async function searchDocuments({
             documents: attachVectorization(data.documents),
             embeddingModel,
             page: data.page,
+            pageSize: effectivePageSize,
             total: data.total,
             totalPages: data.total_pages,
             corpusTotal: data.corpus_total,
@@ -196,6 +198,7 @@ export async function searchDocuments({
         })),
         embeddingModel,
         page: data.page,
+        pageSize: effectivePageSize,
         total: data.total,
         totalPages: data.total_pages,
         corpusTotal: data.corpus_total,
@@ -327,6 +330,7 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
     return {
         documents,
         page,
+        pageSize,
         total: fused.length,
         totalPages,
         corpusTotal,
@@ -405,6 +409,7 @@ async function bm25Search({
     return {
         documents,
         page,
+        pageSize,
         total,
         totalPages,
         corpusTotal,

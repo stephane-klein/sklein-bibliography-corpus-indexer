@@ -1,8 +1,18 @@
 <script>
     import { getContext, untrack } from "svelte";
+    import { goto } from "$app/navigation";
+    import { navigating } from "$app/state";
+    import { innerHeight, innerWidth } from "svelte/reactivity/window";
     import { m } from "#lib/paraglide/messages.js";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { DOCUMENTS_DENSITY_CONTEXT } from "#lib/shared/documents-density.js";
+    import {
+        DOCUMENTS_PAGE_SIZE_COOKIE,
+        DOCUMENTS_PAGE_SIZE_MAX,
+        DOCUMENTS_PAGE_SIZE_MAX_AGE,
+        DOCUMENTS_PAGE_SIZE_MIN,
+        DOCUMENTS_PAGE_SIZE_PARAM,
+    } from "#lib/shared/documents-page-size.js";
     import Svelecte from "svelecte";
 
     let { data } = $props();
@@ -18,6 +28,40 @@
     let content = $state(untrack(() => data.content));
     let semantic = $state(untrack(() => data.semantic));
     let authors = $state(untrack(() => [...data.authors]));
+
+    // Elements and their heights feed the page-size fit. Svelte updates the
+    // dimension bindings through ResizeObserver, so no observer is written here.
+    let mainElement = $state();
+    let listElement = $state();
+    let formHeight = $state(0);
+    let mainHeight = $state(0);
+    let listHeight = $state(0);
+
+    const FIT_MARGIN = 8;
+    const FIT_DEBOUNCE_MS = 200;
+    const MAX_FIT_ATTEMPTS = 2;
+
+    // These are plain values: the fit runs after the DOM settles and compares
+    // the current render with the previous one. They must not retrigger it.
+    let lastLayoutKey = "";
+    let lastSearchKey = "";
+    let lastPage = 0;
+    let lastPageSize = 0;
+    let fitAttempts = 0;
+    let fitCanIncrease = false;
+
+    // A draft in the filter form must not be replaced by a page-size reload.
+    // After a search submission the fields match the applied search again.
+    function hasDraftChanges() {
+        return (
+            query !== data.q ||
+            title !== data.title ||
+            kind !== (data.kind || "all") ||
+            content !== data.content ||
+            semantic !== data.semantic ||
+            JSON.stringify(authors) !== JSON.stringify(data.authors)
+        );
+    }
 
     // The fields hold editable drafts: they must survive a density switch,
     // which rebuilds the controller markup. Resync them when navigation
@@ -204,6 +248,7 @@
             content: data.content,
             semantic: data.semantic ? "1" : "",
             page: data.page,
+            [DOCUMENTS_PAGE_SIZE_PARAM]: data.pageSize,
             ...overrides,
         };
 
@@ -224,6 +269,146 @@
     function pageHref(page) {
         return `?${searchQuery({ page })}`;
     }
+
+    function fitHref(page, pageSize) {
+        return `?${searchQuery({ page, [DOCUMENTS_PAGE_SIZE_PARAM]: pageSize })}`;
+    }
+
+    // Choose a page size that fills the viewport without a page scrollbar.
+    // The rows keep their full excerpts, so a page whose rows are taller can
+    // reduce the size once. A normal page navigation never increases it, which
+    // would make the size oscillate between short and tall pages.
+    $effect(() => {
+        const viewportHeight = innerHeight.current;
+        const viewportWidth = innerWidth.current;
+        const mainSize = mainHeight;
+        const listSize = listHeight;
+        const chrome = mainSize - listSize;
+        const main = mainElement;
+        const list = listElement;
+        const page = data.page;
+        const pageSize = data.pageSize;
+        const total = data.total;
+        const documents = data.documents ?? [];
+        const navigation = navigating;
+        const formSize = formHeight;
+
+        if (
+            !viewportHeight ||
+            !Number.isInteger(pageSize) ||
+            pageSize < DOCUMENTS_PAGE_SIZE_MIN ||
+            !main ||
+            !list ||
+            formSize <= 0 ||
+            mainSize <= 0 ||
+            listSize <= 0 ||
+            chrome <= 0 ||
+            documents.length === 0 ||
+            navigation.to ||
+            hasDraftChanges()
+        ) {
+            return;
+        }
+
+        const layoutKey = `${viewportWidth ?? 0}x${viewportHeight}:${Math.round(formSize)}`;
+        const searchKey = JSON.stringify([data.q, data.authors, data.title, data.kind, data.content, data.semantic]);
+        const pageChanged = page !== lastPage;
+        const pageSizeChanged = pageSize !== lastPageSize;
+        const layoutChanged = layoutKey !== lastLayoutKey;
+        const searchChanged = searchKey !== lastSearchKey;
+
+        if (searchChanged) {
+            fitAttempts = 0;
+            fitCanIncrease = true;
+        } else if (pageChanged && !pageSizeChanged) {
+            fitAttempts = 0;
+            fitCanIncrease = false;
+        } else if (layoutChanged && !pageSizeChanged) {
+            fitAttempts = 0;
+            fitCanIncrease = true;
+        }
+
+        lastLayoutKey = layoutKey;
+        lastSearchKey = searchKey;
+        lastPage = page;
+        lastPageSize = pageSize;
+
+        if (fitAttempts >= MAX_FIT_ATTEMPTS) {
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            const rows = Array.from(list.children);
+
+            if (rows.length === 0) {
+                return;
+            }
+
+            const heights = rows.map((row) => row.getBoundingClientRect().height);
+            const usedHeight = heights.reduce((sum, height) => sum + height, 0);
+            const mainTop = main.getBoundingClientRect().top + window.scrollY;
+            const footerHeight = document.querySelector(".page-wrap > footer")?.getBoundingClientRect().height ?? 0;
+            const available = viewportHeight - mainTop - chrome - footerHeight - FIT_MARGIN;
+
+            // Keep the largest prefix of rows whose cumulative height fits.
+            let fitDown = 0;
+            let consumed = 0;
+
+            for (const height of heights) {
+                if (consumed + height > available) {
+                    break;
+                }
+
+                consumed += height;
+                fitDown += 1;
+            }
+
+            fitDown = Math.max(DOCUMENTS_PAGE_SIZE_MIN, fitDown);
+
+            // A resize, a new search or a new form layout may free space. A
+            // page navigation only reduces, so the size stays stable.
+            const allowIncrease = fitCanIncrease;
+            let fitUp = pageSize;
+            const hasMore = documents.length === pageSize && page * pageSize < total;
+
+            if (allowIncrease && hasMore && usedHeight <= available) {
+                const averageHeight = usedHeight / heights.length;
+
+                if (averageHeight > 0) {
+                    const extraRows = Math.floor((available - usedHeight) / averageHeight);
+                    fitUp = Math.min(DOCUMENTS_PAGE_SIZE_MAX, documents.length + extraRows);
+                }
+            }
+
+            let target = usedHeight > available ? fitDown : Math.max(pageSize, fitUp);
+
+            // Rounding, a border or a scrollbar can leave a few pixels. Removing
+            // one row fixes that without chasing the exact pixel.
+            if (
+                target === pageSize &&
+                pageSize > DOCUMENTS_PAGE_SIZE_MIN &&
+                document.documentElement.scrollHeight > window.innerHeight
+            ) {
+                target = pageSize - 1;
+            }
+
+            if (target === pageSize) {
+                return;
+            }
+
+            const targetPageSize = Math.min(DOCUMENTS_PAGE_SIZE_MAX, Math.max(DOCUMENTS_PAGE_SIZE_MIN, target));
+            const targetPages = Math.max(1, Math.ceil(total / targetPageSize));
+            const firstIndex = (page - 1) * pageSize;
+            const targetPage = Math.min(Math.max(1, Math.floor(firstIndex / targetPageSize) + 1), targetPages);
+
+            fitAttempts += 1;
+            fitCanIncrease = false;
+            document.cookie = `${DOCUMENTS_PAGE_SIZE_COOKIE}=${targetPageSize}; path=/; max-age=${DOCUMENTS_PAGE_SIZE_MAX_AGE}; SameSite=Lax`;
+            void goto(fitHref(targetPage, targetPageSize), { replace: true, reset: false }).catch(() => {});
+        }, FIT_DEBOUNCE_MS);
+
+        return () => clearTimeout(timer);
+    });
 
     function authorHref(author) {
         return documentsHref({ author: [author], page: "" });
@@ -425,13 +610,23 @@
     </button>
 {/snippet}
 
-<main class="page px-5 pt-5 pb-10">
+<main
+    class="page px-5 pt-5 pb-10"
+    bind:this={mainElement}
+    bind:clientHeight={mainHeight}
+>
     <h1 class="sr-only">{m.documents_title()}</h1>
 
     <form
         method="GET"
         action="/documents/"
+        bind:clientHeight={formHeight}
     >
+        <input
+            type="hidden"
+            name={DOCUMENTS_PAGE_SIZE_PARAM}
+            value={data.pageSize}
+        />
         {#if density.dense}
             <div class="dense-form">
                 <div class="dense-row">
@@ -598,7 +793,11 @@
                 </span>
             </div>
 
-            <ol class="list-none m-0 p-0">
+            <ol
+                class="list-none m-0 p-0"
+                bind:this={listElement}
+                bind:clientHeight={listHeight}
+            >
                 {#each data.documents as document (document.nanoid)}
                     <li class="py-3.5 border-b border-gray-200 hover:bg-gray-100">
                         <p class="text-sm font-semibold leading-snug mb-0.5">
@@ -734,7 +933,10 @@
                         >
                     </tr>
                 </thead>
-                <tbody>
+                <tbody
+                    bind:this={listElement}
+                    bind:clientHeight={listHeight}
+                >
                     {#each data.documents as doc (doc.nanoid)}
                         <tr class="hover:bg-gray-100">
                             <td class="py-1.5 pr-2 border-b border-gray-200 align-top text-gray-500 whitespace-nowrap">

@@ -1,4 +1,9 @@
 import { DOCUMENT_KINDS, listDocumentAuthors, searchDocuments } from "#lib/server/document-search.js";
+import {
+    DOCUMENTS_PAGE_SIZE_COOKIE,
+    DOCUMENTS_PAGE_SIZE_PARAM,
+    clampDocumentsPageSize,
+} from "#lib/shared/documents-page-size.js";
 
 const MAX_QUERY_LENGTH = 200;
 const MAX_FILTER_LENGTH = 200;
@@ -22,6 +27,13 @@ function readContent(searchParams) {
     const content = readParam(searchParams.get("content"), MAX_FILTER_LENGTH);
 
     return CONTENT_FILTERS.includes(content) ? content : DEFAULT_CONTENT;
+}
+
+// The URL wins over the cookie: a shared or bookmarked link keeps its page size.
+function readPageSize(event) {
+    return clampDocumentsPageSize(
+        event.url.searchParams.get(DOCUMENTS_PAGE_SIZE_PARAM) ?? event.cookies.get(DOCUMENTS_PAGE_SIZE_COOKIE),
+    );
 }
 
 // The picker repeats the author parameter once per selected author. Keep the
@@ -58,6 +70,7 @@ export async function load(event) {
     const content = readContent(event.url.searchParams);
     const semantic = event.url.searchParams.get("semantic") === "1";
     const requestedPage = Number.parseInt(event.url.searchParams.get("page") ?? "1", 10);
+    const pageSize = readPageSize(event);
 
     const [data, authorOptions] = await Promise.all([
         searchDocuments({
@@ -68,6 +81,7 @@ export async function load(event) {
             kind,
             content,
             requestedPage,
+            pageSize,
         }),
         listDocumentAuthors(),
     ]);
