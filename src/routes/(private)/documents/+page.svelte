@@ -698,6 +698,61 @@
     </button>
 {/snippet}
 
+<!-- The pagination sits above the results so it stays visible while the page
+     size fits the viewport. It shares the results header with the count. -->
+{#snippet resultsControls()}
+    {#if data.totalPages > 1}
+        <nav class="pagination flex items-center gap-2">
+            {#if data.page > 1}
+                <a
+                    href={pageHref(1)}
+                    class="text-blue-600 no-underline hover:underline">{m.documents_page_first()}</a
+                >
+                <a
+                    href={pageHref(data.page - 1)}
+                    class="text-blue-600 no-underline hover:underline">{m.documents_page_prev()}</a
+                >
+            {:else}
+                <span class="text-gray-400">{m.documents_page_first()}</span>
+                <span class="text-gray-400">{m.documents_page_prev()}</span>
+            {/if}
+            <span class="text-gray-300 mx-1">|</span>
+            <span class="text-gray-500">{m.documents_page_info({ page: data.page, total: data.totalPages })}</span>
+            <span class="text-gray-300 mx-1">|</span>
+            {#if data.page < data.totalPages}
+                <a
+                    href={pageHref(data.page + 1)}
+                    class="text-blue-600 no-underline hover:underline">{m.documents_page_next()}</a
+                >
+                <a
+                    href={pageHref(data.totalPages)}
+                    class="text-blue-600 no-underline hover:underline">{m.documents_page_last()}</a
+                >
+            {:else}
+                <span class="text-gray-400">{m.documents_page_next()}</span>
+                <span class="text-gray-400">{m.documents_page_last()}</span>
+            {/if}
+        </nav>
+    {/if}
+    <label
+        for="page-size"
+        class="flex items-center gap-2 text-gray-600"
+    >
+        {m.documents_page_size_label()}
+        <select
+            id="page-size"
+            value={pageSizePreference}
+            onchange={(event) => changePageSizePreference(event.currentTarget.value)}
+            class="px-2 py-1 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
+        >
+            <option value={DOCUMENTS_PAGE_SIZE_AUTO}>{m.documents_page_size_auto()}</option>
+            {#each DOCUMENTS_PAGE_SIZE_OPTIONS as option (option)}
+                <option value={String(option)}>{option}</option>
+            {/each}
+        </select>
+    </label>
+{/snippet}
+
 <main
     class="page px-5 pt-5 pb-10"
     bind:this={mainElement}
@@ -836,122 +891,133 @@
         {/if}
 
         {#if data.total > 0}
-            <div class="flex flex-wrap items-baseline justify-between gap-3 mt-6 pb-1.5 border-b-2 border-gray-300">
-                <h2 class="text-[13px] font-normal text-gray-500">
-                    {m.documents_count({ count: data.total })}
-                    {#if data.filtered}
-                        {m.documents_results_selection_suffix({ selection: data.selectionTotal })}
-                    {/if}
-                    {m.documents_sorted_relevance({ count: data.total })}
-                    {#if data.hybrid}
-                        <span
-                            class="ml-2 rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
-                            >{m.documents_hybrid_badge()}</span
-                        >
-                    {/if}
-                    {#if data.semanticMeta}
-                        <span class="ml-2">
-                            {#if data.semanticMeta.source === "cache"}
-                                {m.documents_semantic_cache_hit()}
-                            {:else if !data.semanticMeta.tokens}
-                                {m.documents_semantic_generated_no_usage()}
-                            {:else if data.semanticMeta.costUsd === null}
-                                {m.documents_semantic_generated_unpriced({ tokens: data.semanticMeta.tokens })}
-                            {:else}
-                                {m.documents_semantic_generated({
-                                    tokens: data.semanticMeta.tokens,
-                                    cost: formatMicroUsd(data.semanticMeta.costUsd),
-                                })}
+            <div class="mt-6 overflow-hidden rounded-sm border border-gray-200 bg-white">
+                <div
+                    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gray-200 bg-gray-50 px-3 py-2"
+                >
+                    <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <h2 class="text-[13px] font-normal text-gray-500">
+                            {m.documents_count({ count: data.total })}
+                            {#if data.filtered}
+                                {m.documents_results_selection_suffix({ selection: data.selectionTotal })}
                             {/if}
-                        </span>
-                    {/if}
-                </h2>
-                <span class="ml-auto text-[13px] text-gray-500">
-                    {#if data.filtered}
-                        <a
-                            href={documentsHref({ author: [], title: "", kind: "", page: "" })}
-                            class="text-blue-600 hover:underline">{m.documents_clear_filters()}</a
-                        >
-                        ·
-                    {/if}
-                    <a
-                        href={documentsHref({ q: "", semantic: "", page: "" })}
-                        class="text-blue-600 hover:underline">{m.documents_search_clear()}</a
-                    >
-                </span>
-            </div>
-
-            <ol
-                class="list-none m-0 p-0"
-                bind:this={listElement}
-                bind:clientHeight={listHeight}
-            >
-                {#each data.documents as document (document.nanoid)}
-                    <li class="py-3.5 border-b border-gray-200 hover:bg-gray-100">
-                        <p class="text-sm font-semibold leading-snug mb-0.5">
-                            <a
-                                href="/documents/{document.nanoid}/"
-                                class="text-blue-600 no-underline hover:underline">{document.title}</a
-                            >
-                        </p>
-                        <div class="text-xs text-gray-500">
-                            {#if document.derivative_kind}
-                                <span class={documentTypeClass(document)}>{documentTypeLabel(document)}</span>
-                                <span class="text-gray-400 px-1">·</span>
-                            {/if}
-                            {#each document.authors as author, index (index)}
-                                {index > 0 ? ", " : ""}<a
-                                    href={authorHref(author)}
-                                    class="text-blue-600 no-underline hover:underline">{author}</a
-                                >
-                            {/each}
-                            {#if document.authors.length > 0}<span class="text-gray-400 px-1">·</span>{/if}
-                            {document.original_published_date ?? "—"}
-                            <span class="text-gray-400 px-1">·</span>
-                            {#if document.source_url}
-                                <a
-                                    href={document.source_url}
-                                    class="text-blue-600 no-underline hover:underline">{m.documents_source_link()}</a
-                                >
-                            {:else if document.source_kind === "epub"}
+                            {m.documents_sorted_relevance({ count: data.total })}
+                            {#if data.hybrid}
                                 <span
-                                    class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                    >{m.documents_source_epub()}</span
+                                    class="ml-2 rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
+                                    >{m.documents_hybrid_badge()}</span
                                 >
-                            {:else}
-                                <span class="text-gray-400">—</span>
                             {/if}
-                            {#if document.vectorRank || document.bm25Rank}
-                                <span class="text-gray-400 px-1">·</span>
-                                <span class="text-gray-600"
-                                    >{#if document.vectorRank}
-                                        {document.bm25Rank
-                                            ? m.documents_rank_both({
-                                                  bm25: document.bm25Rank,
-                                                  vector: document.vectorRank,
-                                              })
-                                            : m.documents_rank_vector({ vector: document.vectorRank })}
+                            {#if data.semanticMeta}
+                                <span class="ml-2">
+                                    {#if data.semanticMeta.source === "cache"}
+                                        {m.documents_semantic_cache_hit()}
+                                    {:else if !data.semanticMeta.tokens}
+                                        {m.documents_semantic_generated_no_usage()}
+                                    {:else if data.semanticMeta.costUsd === null}
+                                        {m.documents_semantic_generated_unpriced({ tokens: data.semanticMeta.tokens })}
                                     {:else}
-                                        {m.documents_rank_bm25({ bm25: document.bm25Rank })}
-                                    {/if}</span
-                                >
+                                        {m.documents_semantic_generated({
+                                            tokens: data.semanticMeta.tokens,
+                                            cost: formatMicroUsd(data.semanticMeta.costUsd),
+                                        })}
+                                    {/if}
+                                </span>
                             {/if}
-                        </div>
-                        {#if document.bestChunk}
-                            <p class="text-xs text-gray-500 mt-1 truncate">{document.bestChunk.heading_path}</p>
-                            <p class="text-sm leading-relaxed text-gray-700">{document.bestChunk.content}</p>
-                        {:else}
-                            {#each document.snippets ?? [] as snippet, snippetIndex (snippetIndex)}
-                                <p class="text-sm leading-relaxed text-gray-700 mt-1">
-                                    {#each snippetSegments(snippet) as segment, segmentIndex (segmentIndex)}
-                                        {#if segment.highlighted}<mark>{segment.text}</mark>{:else}{segment.text}{/if}
-                                    {/each}
-                                </p>
-                            {/each}
-                        {/if}
-                    </li>
-                {/each}
-            </ol>
+                        </h2>
+                        <span class="text-[13px] text-gray-500">
+                            {#if data.filtered}
+                                <a
+                                    href={documentsHref({ author: [], title: "", kind: "", page: "" })}
+                                    class="text-blue-600 hover:underline">{m.documents_clear_filters()}</a
+                                >
+                                ·
+                            {/if}
+                            <a
+                                href={documentsHref({ q: "", semantic: "", page: "" })}
+                                class="text-blue-600 hover:underline">{m.documents_search_clear()}</a
+                            >
+                        </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                        {@render resultsControls()}
+                    </div>
+                </div>
+
+                <ol
+                    class="list-none m-0 p-0"
+                    bind:this={listElement}
+                    bind:clientHeight={listHeight}
+                >
+                    {#each data.documents as document (document.nanoid)}
+                        <li class="px-3 py-3.5 border-b border-gray-200 hover:bg-gray-50 last:border-0">
+                            <p class="text-sm font-semibold leading-snug mb-0.5">
+                                <a
+                                    href="/documents/{document.nanoid}/"
+                                    class="text-blue-600 no-underline hover:underline">{document.title}</a
+                                >
+                            </p>
+                            <div class="text-xs text-gray-500">
+                                {#if document.derivative_kind}
+                                    <span class={documentTypeClass(document)}>{documentTypeLabel(document)}</span>
+                                    <span class="text-gray-400 px-1">·</span>
+                                {/if}
+                                {#each document.authors as author, index (index)}
+                                    {index > 0 ? ", " : ""}<a
+                                        href={authorHref(author)}
+                                        class="text-blue-600 no-underline hover:underline">{author}</a
+                                    >
+                                {/each}
+                                {#if document.authors.length > 0}<span class="text-gray-400 px-1">·</span>{/if}
+                                {document.original_published_date ?? "—"}
+                                <span class="text-gray-400 px-1">·</span>
+                                {#if document.source_url}
+                                    <a
+                                        href={document.source_url}
+                                        class="text-blue-600 no-underline hover:underline"
+                                        >{m.documents_source_link()}</a
+                                    >
+                                {:else if document.source_kind === "epub"}
+                                    <span
+                                        class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                                        >{m.documents_source_epub()}</span
+                                    >
+                                {:else}
+                                    <span class="text-gray-400">—</span>
+                                {/if}
+                                {#if document.vectorRank || document.bm25Rank}
+                                    <span class="text-gray-400 px-1">·</span>
+                                    <span class="text-gray-600"
+                                        >{#if document.vectorRank}
+                                            {document.bm25Rank
+                                                ? m.documents_rank_both({
+                                                      bm25: document.bm25Rank,
+                                                      vector: document.vectorRank,
+                                                  })
+                                                : m.documents_rank_vector({ vector: document.vectorRank })}
+                                        {:else}
+                                            {m.documents_rank_bm25({ bm25: document.bm25Rank })}
+                                        {/if}</span
+                                    >
+                                {/if}
+                            </div>
+                            {#if document.bestChunk}
+                                <p class="text-xs text-gray-500 mt-1 truncate">{document.bestChunk.heading_path}</p>
+                                <p class="text-sm leading-relaxed text-gray-700">{document.bestChunk.content}</p>
+                            {:else}
+                                {#each document.snippets ?? [] as snippet, snippetIndex (snippetIndex)}
+                                    <p class="text-sm leading-relaxed text-gray-700 mt-1">
+                                        {#each snippetSegments(snippet) as segment, segmentIndex (segmentIndex)}
+                                            {#if segment.highlighted}<mark>{segment.text}</mark
+                                                >{:else}{segment.text}{/if}
+                                        {/each}
+                                    </p>
+                                {/each}
+                            {/if}
+                        </li>
+                    {/each}
+                </ol>
+            </div>
         {:else if data.filtered && data.selectionTotal === 0}
             {@render filterEmpty()}
         {:else}
@@ -970,179 +1036,135 @@
             >
         </p>
     {:else}
-        <div class="overflow-x-auto mt-6">
-            <table class="w-full text-sm border-collapse table-fixed">
-                <colgroup>
-                    <col class="w-28" />
-                    <col class="w-24" />
-                    <col class="w-36 lg:w-52 xl:w-72" />
-                    <col />
-                    <col class="w-24" />
-                    <col class="w-20" />
-                </colgroup>
-                <thead>
-                    <tr>
-                        <th
-                            class="cursor-help text-left text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                            scope="col"
-                            title={m.documents_column_original_date()}>{m.documents_column_published_on()}</th
-                        >
-                        <th
-                            scope="col"
-                            class="whitespace-nowrap text-left text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                            >{m.documents_column_type()}</th
-                        >
-                        <th
-                            class="whitespace-nowrap text-left text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                            scope="col">{m.documents_column_authors()}</th
-                        >
-                        <th
-                            scope="col"
-                            class="text-left text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                        >
-                            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                                <span>{m.documents_column_title()}</span>
-                                {#if data.filtered}
-                                    <span class="ml-auto text-xs font-normal normal-case tracking-normal text-gray-600">
-                                        {@render selectionStatus()}
-                                    </span>
-                                {/if}
-                            </div>
-                        </th>
-                        <th
-                            scope="col"
-                            class="cursor-help whitespace-nowrap text-left text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                            title={m.documents_column_vectorized_title()}>{m.documents_column_vectorized()}</th
-                        >
-                        <th
-                            scope="col"
-                            class="whitespace-nowrap text-right text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 border-b-2 border-gray-300"
-                            >{m.documents_column_source()}</th
-                        >
-                    </tr>
-                </thead>
-                <tbody
-                    bind:this={listElement}
-                    bind:clientHeight={listHeight}
-                >
-                    {#each data.documents as doc (doc.nanoid)}
-                        <tr class="hover:bg-gray-100">
-                            <td class="py-1.5 pr-2 border-b border-gray-200 align-top text-gray-500 whitespace-nowrap">
-                                {doc.original_published_date ?? "—"}
-                            </td>
-                            <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
-                                <span class={documentTypeClass(doc)}>{documentTypeLabel(doc)}</span>
-                            </td>
-                            <td class="py-1.5 pr-2 border-b border-gray-200 align-top break-words">
-                                {#if doc.authors.length > 0}
-                                    {#each doc.authors as author, index (index)}
-                                        {index > 0 ? ", " : ""}<a
-                                            href={authorHref(author)}
-                                            class="text-blue-600 no-underline hover:underline">{author}</a
-                                        >
-                                    {/each}
-                                {:else}
-                                    —
-                                {/if}
-                            </td>
-                            <td class="py-1.5 pr-2 border-b border-gray-200 align-top">
-                                <a
-                                    href="/documents/{doc.nanoid}/"
-                                    class="text-blue-600 no-underline hover:underline">{doc.title}</a
-                                >
-                            </td>
-                            <td
-                                class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap text-[11px] text-gray-600"
-                                title={vectorizationHint(doc)}
-                            >
-                                {#if doc.kind === "book" && doc.vectorizationStats?.chapterCount > 0}
-                                    {formatNumber(doc.vectorizationStats.readyChapterCount)} / {formatNumber(
-                                        doc.vectorizationStats.chapterCount,
-                                    )}
-                                {:else}
-                                    {vectorizationLabel(doc.vectorization)}
-                                {/if}
-                                {#if doc.vectorization === "none" || doc.kind === "book"}
-                                    <span class="sr-only">{vectorizationHint(doc)}</span>
-                                {/if}
-                            </td>
-                            <td class="py-1.5 border-b border-gray-200 align-top text-right whitespace-nowrap">
-                                {#if doc.source_url}
-                                    <a
-                                        href={doc.source_url}
-                                        class="text-xs text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                                        >{m.documents_source_link()}</a
-                                    >
-                                {:else if doc.source_kind === "epub"}
-                                    <span
-                                        class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                        >{m.documents_source_epub()}</span
-                                    >
-                                {:else}
-                                    <span class="text-gray-400">—</span>
-                                {/if}
-                            </td>
-                        </tr>
-                    {/each}
-                </tbody>
-            </table>
-        </div>
-    {/if}
+        <div class="mt-6 overflow-hidden rounded-sm border border-gray-200 bg-white">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-sm">
+                <span class="text-[13px] text-gray-500">{m.documents_count({ count: data.total })}</span>
+                <div class="ml-auto flex flex-wrap items-center gap-x-6 gap-y-2">
+                    {@render resultsControls()}
+                </div>
+            </div>
 
-    {#if data.total > 0}
-        <div class="mt-5 flex flex-wrap items-center gap-3 text-sm">
-            {#if data.totalPages > 1}
-                <nav class="pagination flex items-center gap-2">
-                    {#if data.page > 1}
-                        <a
-                            href={pageHref(1)}
-                            class="text-blue-600 no-underline hover:underline">{m.documents_page_first()}</a
-                        >
-                        <a
-                            href={pageHref(data.page - 1)}
-                            class="text-blue-600 no-underline hover:underline">{m.documents_page_prev()}</a
-                        >
-                    {:else}
-                        <span class="text-gray-400">{m.documents_page_first()}</span>
-                        <span class="text-gray-400">{m.documents_page_prev()}</span>
-                    {/if}
-                    <span class="text-gray-300 mx-1">|</span>
-                    <span class="text-gray-500"
-                        >{m.documents_page_info({ page: data.page, total: data.totalPages })}</span
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm border-collapse table-fixed">
+                    <colgroup>
+                        <col class="w-28" />
+                        <col class="w-24" />
+                        <col class="w-36 lg:w-52 xl:w-72" />
+                        <col />
+                        <col class="w-24" />
+                        <col class="w-20" />
+                    </colgroup>
+                    <thead class="border-t border-gray-200 bg-gray-50">
+                        <tr>
+                            <th
+                                class="cursor-help pl-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
+                                scope="col"
+                                title={m.documents_column_original_date()}>{m.documents_column_published_on()}</th
+                            >
+                            <th
+                                scope="col"
+                                class="whitespace-nowrap text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
+                                >{m.documents_column_type()}</th
+                            >
+                            <th
+                                class="whitespace-nowrap text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
+                                scope="col">{m.documents_column_authors()}</th
+                            >
+                            <th
+                                scope="col"
+                                class="text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
+                            >
+                                <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                                    <span>{m.documents_column_title()}</span>
+                                    {#if data.filtered}
+                                        <span
+                                            class="ml-auto text-xs font-normal normal-case tracking-normal text-gray-600"
+                                        >
+                                            {@render selectionStatus()}
+                                        </span>
+                                    {/if}
+                                </div>
+                            </th>
+                            <th
+                                scope="col"
+                                class="cursor-help whitespace-nowrap text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
+                                title={m.documents_column_vectorized_title()}>{m.documents_column_vectorized()}</th
+                            >
+                            <th
+                                scope="col"
+                                class="whitespace-nowrap text-right text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-3 border-b border-gray-200"
+                                >{m.documents_column_source()}</th
+                            >
+                        </tr>
+                    </thead>
+                    <tbody
+                        bind:this={listElement}
+                        bind:clientHeight={listHeight}
                     >
-                    <span class="text-gray-300 mx-1">|</span>
-                    {#if data.page < data.totalPages}
-                        <a
-                            href={pageHref(data.page + 1)}
-                            class="text-blue-600 no-underline hover:underline">{m.documents_page_next()}</a
-                        >
-                        <a
-                            href={pageHref(data.totalPages)}
-                            class="text-blue-600 no-underline hover:underline">{m.documents_page_last()}</a
-                        >
-                    {:else}
-                        <span class="text-gray-400">{m.documents_page_next()}</span>
-                        <span class="text-gray-400">{m.documents_page_last()}</span>
-                    {/if}
-                </nav>
-            {/if}
-            <label
-                for="page-size"
-                class="ml-auto flex items-center gap-2 text-gray-600"
-            >
-                {m.documents_page_size_label()}
-                <select
-                    id="page-size"
-                    value={pageSizePreference}
-                    onchange={(event) => changePageSizePreference(event.currentTarget.value)}
-                    class="px-2 py-1 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
-                >
-                    <option value={DOCUMENTS_PAGE_SIZE_AUTO}>{m.documents_page_size_auto()}</option>
-                    {#each DOCUMENTS_PAGE_SIZE_OPTIONS as option (option)}
-                        <option value={String(option)}>{option}</option>
-                    {/each}
-                </select>
-            </label>
+                        {#each data.documents as doc (doc.nanoid)}
+                            <tr class="hover:bg-gray-50">
+                                <td
+                                    class="py-1.5 pl-3 pr-2 border-b border-gray-200 align-top text-gray-500 whitespace-nowrap"
+                                >
+                                    {doc.original_published_date ?? "—"}
+                                </td>
+                                <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
+                                    <span class={documentTypeClass(doc)}>{documentTypeLabel(doc)}</span>
+                                </td>
+                                <td class="py-1.5 pr-2 border-b border-gray-200 align-top break-words">
+                                    {#if doc.authors.length > 0}
+                                        {#each doc.authors as author, index (index)}
+                                            {index > 0 ? ", " : ""}<a
+                                                href={authorHref(author)}
+                                                class="text-blue-600 no-underline hover:underline">{author}</a
+                                            >
+                                        {/each}
+                                    {:else}
+                                        —
+                                    {/if}
+                                </td>
+                                <td class="py-1.5 pr-2 border-b border-gray-200 align-top">
+                                    <a
+                                        href="/documents/{doc.nanoid}/"
+                                        class="text-blue-600 no-underline hover:underline">{doc.title}</a
+                                    >
+                                </td>
+                                <td
+                                    class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap text-[11px] text-gray-600"
+                                    title={vectorizationHint(doc)}
+                                >
+                                    {#if doc.kind === "book" && doc.vectorizationStats?.chapterCount > 0}
+                                        {formatNumber(doc.vectorizationStats.readyChapterCount)} / {formatNumber(
+                                            doc.vectorizationStats.chapterCount,
+                                        )}
+                                    {:else}
+                                        {vectorizationLabel(doc.vectorization)}
+                                    {/if}
+                                    {#if doc.vectorization === "none" || doc.kind === "book"}
+                                        <span class="sr-only">{vectorizationHint(doc)}</span>
+                                    {/if}
+                                </td>
+                                <td class="py-1.5 pr-3 border-b border-gray-200 align-top text-right whitespace-nowrap">
+                                    {#if doc.source_url}
+                                        <a
+                                            href={doc.source_url}
+                                            class="text-xs text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                                            >{m.documents_source_link()}</a
+                                        >
+                                    {:else if doc.source_kind === "epub"}
+                                        <span
+                                            class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                                            >{m.documents_source_epub()}</span
+                                        >
+                                    {:else}
+                                        <span class="text-gray-400">—</span>
+                                    {/if}
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
         </div>
     {/if}
 </main>
@@ -1152,6 +1174,10 @@
         background: #fef08a;
         color: inherit;
         padding: 0 1px;
+    }
+
+    tbody tr:last-child td {
+        border-bottom: 0;
     }
 
     .filter-picker {
