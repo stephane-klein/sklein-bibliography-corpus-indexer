@@ -1,5 +1,5 @@
 <script>
-    import { getContext, untrack } from "svelte";
+    import { getContext, onMount, untrack } from "svelte";
     import { goto } from "$app/navigation";
     import { navigating } from "$app/state";
     import { innerHeight, innerWidth } from "svelte/reactivity/window";
@@ -7,11 +7,15 @@
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { DOCUMENTS_DENSITY_CONTEXT } from "#lib/shared/documents-density.js";
     import {
+        DOCUMENTS_AUTO_PAGE_SIZE_MAX,
+        DOCUMENTS_PAGE_SIZE_AUTO,
         DOCUMENTS_PAGE_SIZE_COOKIE,
-        DOCUMENTS_PAGE_SIZE_MAX,
         DOCUMENTS_PAGE_SIZE_MAX_AGE,
         DOCUMENTS_PAGE_SIZE_MIN,
+        DOCUMENTS_PAGE_SIZE_OPTIONS,
         DOCUMENTS_PAGE_SIZE_PARAM,
+        DOCUMENTS_PAGE_SIZE_PREFERENCE_KEY,
+        normalizeDocumentsPageSizePreference,
     } from "#lib/shared/documents-page-size.js";
     import Svelecte from "svelecte";
 
@@ -28,6 +32,11 @@
     let content = $state(untrack(() => data.content));
     let semantic = $state(untrack(() => data.semantic));
     let authors = $state(untrack(() => [...data.authors]));
+
+    // The stored choice decides whether the fit runs. It is read from
+    // localStorage after mount because the server cannot see it.
+    let pageSizePreference = $state(DOCUMENTS_PAGE_SIZE_AUTO);
+    let preferenceReady = $state(false);
 
     // Elements and their heights feed the page-size fit. Svelte updates the
     // dimension bindings through ResizeObserver, so no observer is written here.
@@ -49,6 +58,7 @@
     let lastPageSize = 0;
     let fitAttempts = 0;
     let fitCanIncrease = false;
+    let fitResetPage = false;
 
     // A draft in the filter form must not be replaced by a page-size reload.
     // After a search submission the fields match the applied search again.
@@ -62,6 +72,76 @@
             JSON.stringify(authors) !== JSON.stringify(data.authors)
         );
     }
+
+    function writePageSizeCookie(pageSize) {
+        document.cookie = `${DOCUMENTS_PAGE_SIZE_COOKIE}=${pageSize}; path=/; max-age=${DOCUMENTS_PAGE_SIZE_MAX_AGE}; SameSite=Lax`;
+    }
+
+    function readStoredPageSizePreference() {
+        try {
+            return normalizeDocumentsPageSizePreference(
+                window.localStorage.getItem(DOCUMENTS_PAGE_SIZE_PREFERENCE_KEY),
+            );
+        } catch {
+            return DOCUMENTS_PAGE_SIZE_AUTO;
+        }
+    }
+
+    function storePageSizePreference(value) {
+        try {
+            window.localStorage.setItem(DOCUMENTS_PAGE_SIZE_PREFERENCE_KEY, value);
+        } catch {
+            // A blocked localStorage keeps the choice for this visit only.
+        }
+    }
+
+    // A manual change starts at page 1. A stored choice on mount keeps the
+    // first visible result by mapping the current page to the new size.
+    function applyPageSize(size, { resetPage }) {
+        if (!Number.isInteger(size) || size < DOCUMENTS_PAGE_SIZE_MIN) {
+            return;
+        }
+
+        writePageSizeCookie(size);
+
+        if (size === data.pageSize || data.total === 0) {
+            return;
+        }
+
+        const firstIndex = (data.page - 1) * data.pageSize;
+        const targetPages = Math.max(1, Math.ceil(data.total / size));
+        const targetPage = resetPage ? 1 : Math.min(Math.max(1, Math.floor(firstIndex / size) + 1), targetPages);
+
+        fitAttempts = 0;
+        fitCanIncrease = false;
+        void goto(fitHref(targetPage, size), { replace: true, reset: false }).catch(() => {});
+    }
+
+    function changePageSizePreference(value) {
+        const preference = normalizeDocumentsPageSizePreference(value);
+        pageSizePreference = preference;
+        storePageSizePreference(preference);
+
+        if (preference === DOCUMENTS_PAGE_SIZE_AUTO) {
+            fitAttempts = 0;
+            fitCanIncrease = true;
+            fitResetPage = true;
+            return;
+        }
+
+        applyPageSize(Number(preference), { resetPage: true });
+    }
+
+    onMount(() => {
+        const stored = readStoredPageSizePreference();
+
+        pageSizePreference = stored;
+        preferenceReady = true;
+
+        if (stored !== DOCUMENTS_PAGE_SIZE_AUTO) {
+            applyPageSize(Number(stored), { resetPage: false });
+        }
+    });
 
     // The fields hold editable drafts: they must survive a density switch,
     // which rebuilds the controller markup. Resync them when navigation
@@ -292,8 +372,12 @@
         const documents = data.documents ?? [];
         const navigation = navigating;
         const formSize = formHeight;
+        const preference = pageSizePreference;
+        const ready = preferenceReady;
 
         if (
+            !ready ||
+            preference !== DOCUMENTS_PAGE_SIZE_AUTO ||
             !viewportHeight ||
             !Number.isInteger(pageSize) ||
             pageSize < DOCUMENTS_PAGE_SIZE_MIN ||
@@ -346,6 +430,8 @@
 
             const heights = rows.map((row) => row.getBoundingClientRect().height);
             const usedHeight = heights.reduce((sum, height) => sum + height, 0);
+            const resetPage = fitResetPage;
+            fitResetPage = false;
             const mainTop = main.getBoundingClientRect().top + window.scrollY;
             const footerHeight = document.querySelector(".page-wrap > footer")?.getBoundingClientRect().height ?? 0;
             const available = viewportHeight - mainTop - chrome - footerHeight - FIT_MARGIN;
@@ -376,7 +462,7 @@
 
                 if (averageHeight > 0) {
                     const extraRows = Math.floor((available - usedHeight) / averageHeight);
-                    fitUp = Math.min(DOCUMENTS_PAGE_SIZE_MAX, documents.length + extraRows);
+                    fitUp = Math.min(DOCUMENTS_AUTO_PAGE_SIZE_MAX, documents.length + extraRows);
                 }
             }
 
@@ -396,14 +482,16 @@
                 return;
             }
 
-            const targetPageSize = Math.min(DOCUMENTS_PAGE_SIZE_MAX, Math.max(DOCUMENTS_PAGE_SIZE_MIN, target));
+            const targetPageSize = Math.min(DOCUMENTS_AUTO_PAGE_SIZE_MAX, Math.max(DOCUMENTS_PAGE_SIZE_MIN, target));
             const targetPages = Math.max(1, Math.ceil(total / targetPageSize));
             const firstIndex = (page - 1) * pageSize;
-            const targetPage = Math.min(Math.max(1, Math.floor(firstIndex / targetPageSize) + 1), targetPages);
+            const targetPage = resetPage
+                ? 1
+                : Math.min(Math.max(1, Math.floor(firstIndex / targetPageSize) + 1), targetPages);
 
             fitAttempts += 1;
             fitCanIncrease = false;
-            document.cookie = `${DOCUMENTS_PAGE_SIZE_COOKIE}=${targetPageSize}; path=/; max-age=${DOCUMENTS_PAGE_SIZE_MAX_AGE}; SameSite=Lax`;
+            writePageSizeCookie(targetPageSize);
             void goto(fitHref(targetPage, targetPageSize), { replace: true, reset: false }).catch(() => {});
         }, FIT_DEBOUNCE_MS);
 
@@ -1001,38 +1089,61 @@
         </div>
     {/if}
 
-    {#if data.totalPages > 1}
-        <nav class="pagination flex items-center gap-2 mt-5 text-sm">
-            {#if data.page > 1}
-                <a
-                    href={pageHref(1)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_first()}</a
-                >
-                <a
-                    href={pageHref(data.page - 1)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_prev()}</a
-                >
-            {:else}
-                <span class="text-gray-400">{m.documents_page_first()}</span>
-                <span class="text-gray-400">{m.documents_page_prev()}</span>
+    {#if data.total > 0}
+        <div class="mt-5 flex flex-wrap items-center gap-3 text-sm">
+            {#if data.totalPages > 1}
+                <nav class="pagination flex items-center gap-2">
+                    {#if data.page > 1}
+                        <a
+                            href={pageHref(1)}
+                            class="text-blue-600 no-underline hover:underline">{m.documents_page_first()}</a
+                        >
+                        <a
+                            href={pageHref(data.page - 1)}
+                            class="text-blue-600 no-underline hover:underline">{m.documents_page_prev()}</a
+                        >
+                    {:else}
+                        <span class="text-gray-400">{m.documents_page_first()}</span>
+                        <span class="text-gray-400">{m.documents_page_prev()}</span>
+                    {/if}
+                    <span class="text-gray-300 mx-1">|</span>
+                    <span class="text-gray-500"
+                        >{m.documents_page_info({ page: data.page, total: data.totalPages })}</span
+                    >
+                    <span class="text-gray-300 mx-1">|</span>
+                    {#if data.page < data.totalPages}
+                        <a
+                            href={pageHref(data.page + 1)}
+                            class="text-blue-600 no-underline hover:underline">{m.documents_page_next()}</a
+                        >
+                        <a
+                            href={pageHref(data.totalPages)}
+                            class="text-blue-600 no-underline hover:underline">{m.documents_page_last()}</a
+                        >
+                    {:else}
+                        <span class="text-gray-400">{m.documents_page_next()}</span>
+                        <span class="text-gray-400">{m.documents_page_last()}</span>
+                    {/if}
+                </nav>
             {/if}
-            <span class="text-gray-300 mx-1">|</span>
-            <span class="text-gray-500">{m.documents_page_info({ page: data.page, total: data.totalPages })}</span>
-            <span class="text-gray-300 mx-1">|</span>
-            {#if data.page < data.totalPages}
-                <a
-                    href={pageHref(data.page + 1)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_next()}</a
+            <label
+                for="page-size"
+                class="ml-auto flex items-center gap-2 text-gray-600"
+            >
+                {m.documents_page_size_label()}
+                <select
+                    id="page-size"
+                    value={pageSizePreference}
+                    onchange={(event) => changePageSizePreference(event.currentTarget.value)}
+                    class="px-2 py-1 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
                 >
-                <a
-                    href={pageHref(data.totalPages)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_last()}</a
-                >
-            {:else}
-                <span class="text-gray-400">{m.documents_page_next()}</span>
-                <span class="text-gray-400">{m.documents_page_last()}</span>
-            {/if}
-        </nav>
+                    <option value={DOCUMENTS_PAGE_SIZE_AUTO}>{m.documents_page_size_auto()}</option>
+                    {#each DOCUMENTS_PAGE_SIZE_OPTIONS as option (option)}
+                        <option value={String(option)}>{option}</option>
+                    {/each}
+                </select>
+            </label>
+        </div>
     {/if}
 </main>
 

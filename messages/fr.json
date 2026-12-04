@@ -155,6 +155,8 @@
   "documents_page_info": "Page {page} sur {total}",
   "documents_page_next": "Suivant ›",
   "documents_page_last": "Dernier »",
+  "documents_page_size_label": "Éléments par page :",
+  "documents_page_size_auto": "Ajusté à la fenêtre",
   "documents_search_label": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

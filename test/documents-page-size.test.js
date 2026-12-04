@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+    DOCUMENTS_PAGE_SIZE_AUTO,
     DOCUMENTS_PAGE_SIZE_DEFAULT,
     DOCUMENTS_PAGE_SIZE_MAX,
     DOCUMENTS_PAGE_SIZE_MIN,
+    DOCUMENTS_PAGE_SIZE_OPTIONS,
     clampDocumentsPageSize,
+    normalizeDocumentsPageSizePreference,
 } from "../src/lib/shared/documents-page-size.js";
 
 test("uses the default when the page size is missing or invalid", () => {
@@ -27,4 +30,17 @@ test("clamps the page size to the allowed range", () => {
     assert.equal(clampDocumentsPageSize("0"), DOCUMENTS_PAGE_SIZE_MIN);
     assert.equal(clampDocumentsPageSize("-3"), DOCUMENTS_PAGE_SIZE_MIN);
     assert.equal(clampDocumentsPageSize("999"), DOCUMENTS_PAGE_SIZE_MAX);
+});
+
+test("normalizes the stored page size preference", () => {
+    assert.equal(normalizeDocumentsPageSizePreference(undefined), DOCUMENTS_PAGE_SIZE_AUTO);
+    assert.equal(normalizeDocumentsPageSizePreference(null), DOCUMENTS_PAGE_SIZE_AUTO);
+    assert.equal(normalizeDocumentsPageSizePreference(""), DOCUMENTS_PAGE_SIZE_AUTO);
+    assert.equal(normalizeDocumentsPageSizePreference("auto"), DOCUMENTS_PAGE_SIZE_AUTO);
+    assert.equal(normalizeDocumentsPageSizePreference("30"), DOCUMENTS_PAGE_SIZE_AUTO);
+
+    for (const option of DOCUMENTS_PAGE_SIZE_OPTIONS) {
+        assert.equal(normalizeDocumentsPageSizePreference(String(option)), String(option));
+        assert.equal(normalizeDocumentsPageSizePreference(option), String(option));
+    }
 });
