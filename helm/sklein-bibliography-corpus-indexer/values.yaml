@@ -17,6 +17,11 @@ app:
 
   replicaCount: 1
 
+  # Base URL of the source repository. The tech info popup appends
+  # /commit/<git hash> to this value, so set it without a trailing slash.
+  # Keep it aligned with package.json "repository" and Chart.yaml "sources".
+  repoUrl: https://github.com/stephane-klein/sklein-bibliography-corpus-indexer
+
 # PostgreSQL connection — built from the CNPG app secret.
 postgresql:
   schema: public

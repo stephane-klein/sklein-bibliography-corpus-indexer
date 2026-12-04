@@ -67,6 +67,10 @@ spec:
           env:
             - name: PORT
               value: {{ .Values.port | quote }}
+            {{- if .Values.app.repoUrl }}
+            - name: PUBLIC_REPO_URL
+              value: {{ .Values.app.repoUrl }}
+            {{- end }}
             {{- $origin := .Values.origin }}
             {{- if not $origin }}
               {{- if and .Values.ingress.enabled .Values.ingress.host }}

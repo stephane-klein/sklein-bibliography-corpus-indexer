@@ -202,6 +202,19 @@ $ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stepha
     --set signup.enabled=true
 ```
 
+### Tech info popup
+
+The popup at the bottom of the page shows the build date and the Git commit
+behind the running image. `app.repoUrl` sets the base URL of the source
+repository, and the popup appends `/commit/<git hash>` to it. The default is
+`https://github.com/stephane-klein/sklein-bibliography-corpus-indexer`. Set the
+value without a trailing slash.
+
+SvelteKit reads this public variable at runtime and sends it to the browser, so
+changing `app.repoUrl` needs only a new pod, not a new image. The other build
+values (`PUBLIC_GIT_HASH`, `PUBLIC_GIT_BRANCH`, `PUBLIC_GIT_DATE` and
+`PUBLIC_BUILD_STAMP`) come from the container image.
+
 ### Data retention
 
 `helm uninstall` deletes the CNPG `Cluster` and its PVCs. The chart does not
