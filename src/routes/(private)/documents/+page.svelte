@@ -354,6 +354,43 @@
         return `?${searchQuery({ page, [DOCUMENTS_PAGE_SIZE_PARAM]: pageSize })}`;
     }
 
+    // Arrow keys page through the results from anywhere except a field or a
+    // menu. A modifier belongs to the browser or to text selection.
+    function handleResultsKeydown(event) {
+        if (
+            event.defaultPrevented ||
+            event.repeat ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            navigating.to ||
+            data.totalPages <= 1
+        ) {
+            return;
+        }
+
+        const target = event.target;
+
+        if (
+            target instanceof HTMLElement &&
+            (target.tagName === "INPUT" ||
+                target.tagName === "TEXTAREA" ||
+                target.tagName === "SELECT" ||
+                target.isContentEditable)
+        ) {
+            return;
+        }
+
+        if (event.key === "ArrowLeft" && data.page > 1) {
+            event.preventDefault();
+            void goto(pageHref(data.page - 1)).catch(() => {});
+        } else if (event.key === "ArrowRight" && data.page < data.totalPages) {
+            event.preventDefault();
+            void goto(pageHref(data.page + 1)).catch(() => {});
+        }
+    }
+
     // Choose a page size that fills the viewport without a page scrollbar.
     // The rows keep their full excerpts, so a page whose rows are taller can
     // reduce the size once. A normal page navigation never increases it, which
@@ -541,6 +578,8 @@
     <title>{m.documents_title()} — {m.app_name()}</title>
 </svelte:head>
 
+<svelte:window onkeydown={handleResultsKeydown} />
+
 {#snippet filterEmpty()}
     <p class="text-sm text-gray-500 italic mt-5">{m.documents_no_filter_results()}</p>
     <p class="text-sm mt-2">
@@ -702,7 +741,10 @@
      size fits the viewport. It shares the results header with the count. -->
 {#snippet resultsControls()}
     {#if data.totalPages > 1}
-        <nav class="pagination flex items-center gap-2">
+        <nav
+            class="pagination flex flex-wrap items-center gap-2"
+            aria-keyshortcuts="ArrowLeft ArrowRight"
+        >
             {#if data.page > 1}
                 <a
                     href={pageHref(1)}
@@ -733,6 +775,18 @@
                 <span class="text-gray-400">{m.documents_page_last()}</span>
             {/if}
         </nav>
+
+        <span class="text-gray-300">|</span>
+
+        <span class="hidden items-center gap-4 xl:flex">
+            <span class="flex items-center gap-1.5 text-[13px] text-gray-500">
+                {m.documents_keyboard_shortcuts()}
+                <kbd>←</kbd>
+                <kbd>→</kbd>
+                {m.documents_keyboard_change_page()}
+            </span>
+            <span class="text-gray-300">|</span>
+        </span>
     {/if}
     <label
         for="page-size"
@@ -743,7 +797,7 @@
             id="page-size"
             value={pageSizePreference}
             onchange={(event) => changePageSizePreference(event.currentTarget.value)}
-            class="px-2 py-1 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
+            class="px-2 py-1 border border-gray-300 rounded-sm text-[13px] text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
         >
             <option value={DOCUMENTS_PAGE_SIZE_AUTO}>{m.documents_page_size_auto()}</option>
             {#each DOCUMENTS_PAGE_SIZE_OPTIONS as option (option)}
@@ -893,7 +947,7 @@
         {#if data.total > 0}
             <div class="mt-6 overflow-hidden rounded-sm border border-gray-200 bg-white">
                 <div
-                    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gray-200 bg-gray-50 px-3 py-2"
+                    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-[13px]"
                 >
                     <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                         <h2 class="text-[13px] font-normal text-gray-500">
@@ -915,7 +969,9 @@
                                     {:else if !data.semanticMeta.tokens}
                                         {m.documents_semantic_generated_no_usage()}
                                     {:else if data.semanticMeta.costUsd === null}
-                                        {m.documents_semantic_generated_unpriced({ tokens: data.semanticMeta.tokens })}
+                                        {m.documents_semantic_generated_unpriced({
+                                            tokens: data.semanticMeta.tokens,
+                                        })}
                                     {:else}
                                         {m.documents_semantic_generated({
                                             tokens: data.semanticMeta.tokens,
@@ -939,7 +995,7 @@
                             >
                         </span>
                     </div>
-                    <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
                         {@render resultsControls()}
                     </div>
                 </div>
@@ -1037,9 +1093,9 @@
         </p>
     {:else}
         <div class="mt-6 overflow-hidden rounded-sm border border-gray-200 bg-white">
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-sm">
-                <span class="text-[13px] text-gray-500">{m.documents_count({ count: data.total })}</span>
-                <div class="ml-auto flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-[13px]">
+                <span class="text-gray-500">{m.documents_count({ count: data.total })}</span>
+                <div class="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
                     {@render resultsControls()}
                 </div>
             </div>
@@ -1174,6 +1230,17 @@
         background: #fef08a;
         color: inherit;
         padding: 0 1px;
+    }
+
+    kbd {
+        padding: 1px 5px;
+        border: 1px solid #d1d5db;
+        border-bottom-width: 2px;
+        border-radius: 3px;
+        background: #f3f4f6;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: #4b5563;
     }
 
     tbody tr:last-child td {

@@ -157,6 +157,8 @@
   "documents_page_last": "Last »",
   "documents_page_size_label": "Results per page:",
   "documents_page_size_auto": "Fit to window",
+  "documents_keyboard_shortcuts": "Shortcuts:",
+  "documents_keyboard_change_page": "change page",
   "documents_search_label": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
