@@ -13,6 +13,7 @@ export async function load({ params }) {
                n.title,
                n.authors,
                n.original_published_date,
+               n.video_duration_seconds,
                n.source_url,
                n.source_kind,
                n.derivative_kind,

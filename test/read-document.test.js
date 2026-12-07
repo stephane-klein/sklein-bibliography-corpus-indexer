@@ -65,6 +65,21 @@ test("builds the header for a container", () => {
     );
 });
 
+test("adds the video duration to the header when set", () => {
+    assert.equal(
+        buildDocumentHeader({
+            nanoid: "lhmuuiaegd",
+            offset: 0,
+            nextOffset: null,
+            totalChars: 1200,
+            isContainer: false,
+            videoDurationSeconds: 964,
+        }),
+        "<!-- readDocument nanoid=lhmuuiaegd offset=0 next_offset=null total_chars=1200 " +
+            "container=false video_duration_seconds=964 -->",
+    );
+});
+
 test("adds the public url to the header", () => {
     assert.equal(
         buildDocumentHeader({

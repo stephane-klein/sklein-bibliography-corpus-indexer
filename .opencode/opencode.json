@@ -8,7 +8,7 @@
         "headers": {
           "Authorization": "Bearer REPLACE_ME_ALICE_MCP_TOKEN_32_CHARS_MIN"
         },
-        "disabled": true
+        "disabled": false
       }
     }
   }

@@ -116,6 +116,7 @@ that affect the import are:
 | `language`                | `fr` or `en`                                           |
 | `authors`                 | Author display names                                   |
 | `original_published_date` | ISO 8601 partial date                                  |
+| `video_duration_seconds`  | Length of the source video, in seconds                 |
 | `source_url`              | URL of the original source                             |
 | `derivative`              | Derivative metadata and source links                   |
 

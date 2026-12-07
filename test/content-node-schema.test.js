@@ -99,3 +99,14 @@ test("rejects a file-backed derivative without a hash", () => {
         false,
     );
 });
+
+test("accepts a positive video duration", () => {
+    assert.equal(parse({ video_duration_seconds: 964 }).success, true);
+    assert.equal(parse({ video_duration_seconds: null }).success, true);
+});
+
+test("rejects a non-positive video duration", () => {
+    assert.equal(parse({ video_duration_seconds: 0 }).success, false);
+    assert.equal(parse({ video_duration_seconds: -5 }).success, false);
+    assert.equal(parse({ video_duration_seconds: 1.5 }).success, false);
+});

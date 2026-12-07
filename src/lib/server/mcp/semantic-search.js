@@ -49,6 +49,7 @@ export function toSemanticResult(document, origin = null) {
         title: document.title,
         authors: document.authors ?? [],
         original_published_date: document.original_published_date,
+        video_duration_seconds: document.video_duration_seconds ?? null,
         source_url: document.source_url,
         kind: document.kind ?? null,
         derivative_kind: document.derivative_kind ?? null,

@@ -115,6 +115,7 @@ const contentNodeUpsertObject = object({
     language: optional(language),
     authors: optional(array(pipe(string(), minLength(1)))),
     original_published_date: optional(nullable(partialIsoDate)),
+    video_duration_seconds: optional(nullable(pipe(number(), integer(), minValue(1)))),
     markdown_source_file: optional(nullable(relativeMarkdownPath())),
     markdown_source_file_hash: optional(nullable(sha256Hash)),
     markdown_source_file_estimate_token_count: optional(pipe(number(), integer(), minValue(0))),

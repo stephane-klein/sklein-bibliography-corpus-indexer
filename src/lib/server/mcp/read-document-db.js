@@ -6,6 +6,7 @@ export async function readContentNode({ nanoid, offset, maxCharacters }) {
     const [node] = await sqlReadonly`
         SELECT id,
                title,
+               video_duration_seconds,
                markdown_source_file IS NULL AS is_container,
                length(content) AS total_chars,
                substr(content, ${offset + 1}, ${maxCharacters}) AS page,
@@ -42,13 +43,20 @@ export async function readContentNode({ nanoid, offset, maxCharacters }) {
              ORDER BY path
         `;
 
-        return { found: true, isContainer: true, title: node.title, rows };
+        return {
+            found: true,
+            isContainer: true,
+            title: node.title,
+            videoDurationSeconds: node.video_duration_seconds,
+            rows,
+        };
     }
 
     return {
         found: true,
         isContainer: false,
         title: node.title,
+        videoDurationSeconds: node.video_duration_seconds,
         page: node.page,
         totalChars: node.total_chars,
         nextOffset: nextOffsetFor({ offset, pageChars: node.page_chars, totalChars: node.total_chars }),

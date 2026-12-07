@@ -12,6 +12,7 @@ import {
     normalizeOriginalPublishedDate,
     normalizeSlug,
     normalizeSourceUrl,
+    normalizeVideoDurationSeconds,
     parseMarkdown,
     titleOf,
 } from "./markdown.js";
@@ -119,6 +120,14 @@ export async function runImportSingleDocuments({
             // content hash must be built from the same title, or the sidecar is
             // reported as stale on a file without a level-one heading.
             const title = titleOf(frontmatter, body, basename(fileName, ".md"));
+            const videoDurationSeconds = normalizeVideoDurationSeconds(frontmatter.video_duration_seconds);
+
+            if (frontmatter.video_duration_seconds !== undefined && videoDurationSeconds === null) {
+                logger.warn(
+                    { file: relativeToContents, value: frontmatter.video_duration_seconds },
+                    "Ignored video_duration_seconds: expected a positive integer",
+                );
+            }
 
             return {
                 slug,
@@ -127,6 +136,7 @@ export async function runImportSingleDocuments({
                 sourceUrl: normalizeSourceUrl(frontmatter.source_url),
                 authors: normalizeAuthors(frontmatter.authors),
                 originalPublishedDate: normalizeOriginalPublishedDate(frontmatter.original_published_date),
+                videoDurationSeconds,
                 language: normalizeLanguage(frontmatter.language, fileName),
                 derivative,
                 markdownSourceFile: relativeToContents,
@@ -296,6 +306,7 @@ function toApiDocument(document) {
         source_url: document.sourceUrl,
         authors: document.authors,
         original_published_date: document.originalPublishedDate,
+        video_duration_seconds: document.videoDurationSeconds,
         language: document.language,
         derivative_kind: document.derivative.kind,
         derivative_variant: document.derivative.variant,

@@ -96,6 +96,7 @@
   "documents_derivative_kind_collation": "Collation",
   "documents_column_authors": "Auteurs",
   "documents_column_original_date": "Date de publication originale",
+  "documents_column_video_duration": "Durée de la vidéo",
   "documents_column_published_on": "Publié le",
   "documents_column_source": "Source",
   "documents_column_vectorized": "Vectorisé",

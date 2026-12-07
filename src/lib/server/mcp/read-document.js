@@ -18,7 +18,16 @@ export function nextOffsetFor({ offset, pageChars, totalChars }) {
     return next < totalChars ? next : null;
 }
 
-export function buildDocumentHeader({ nanoid, offset, nextOffset, totalChars, isContainer, sections, url = null }) {
+export function buildDocumentHeader({
+    nanoid,
+    offset,
+    nextOffset,
+    totalChars,
+    isContainer,
+    sections,
+    videoDurationSeconds = null,
+    url = null,
+}) {
     const parts = [
         `nanoid=${nanoid}`,
         `offset=${offset}`,
@@ -28,6 +37,9 @@ export function buildDocumentHeader({ nanoid, offset, nextOffset, totalChars, is
     ];
 
     if (isContainer) parts.push(`sections=${sections}`);
+    if (Number.isInteger(videoDurationSeconds) && videoDurationSeconds > 0) {
+        parts.push(`video_duration_seconds=${videoDurationSeconds}`);
+    }
     if (url) parts.push(`url=${url}`);
 
     return `<!-- readDocument ${parts.join(" ")} -->`;

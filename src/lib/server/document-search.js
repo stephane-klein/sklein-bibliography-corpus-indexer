@@ -263,7 +263,8 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
 
     const [bm25Docs, vectorRows] = await Promise.all([
         sql`
-            SELECT n.id, n.nanoid, n.title, n.authors, n.original_published_date, n.source_url, n.source_kind,
+            SELECT n.id, n.nanoid, n.title, n.authors, n.original_published_date, n.video_duration_seconds,
+                   n.source_url, n.source_kind,
                    n.derivative_kind, n.derivative_variant,
                    ${documentKindExpression()} AS kind
               FROM hierarchical_content_nodes n
@@ -277,6 +278,7 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
                    n.title,
                    n.authors,
                    n.original_published_date,
+                   n.video_duration_seconds,
                    n.source_url,
                    n.source_kind,
                    n.derivative_kind,
@@ -376,6 +378,7 @@ async function bm25Search({
                    title,
                    authors,
                    original_published_date,
+                   video_duration_seconds,
                    source_url,
                    source_kind,
                    derivative_kind,
@@ -438,6 +441,7 @@ function groupVectorRows(rows) {
             title: row.title,
             authors: row.authors,
             original_published_date: row.original_published_date,
+            video_duration_seconds: row.video_duration_seconds,
             source_url: row.source_url,
             source_kind: row.source_kind,
             derivative_kind: row.derivative_kind,

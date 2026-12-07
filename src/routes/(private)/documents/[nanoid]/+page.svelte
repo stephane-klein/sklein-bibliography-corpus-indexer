@@ -198,6 +198,24 @@
         return new Intl.NumberFormat(getLocale()).format(value);
     }
 
+    function formatVideoDuration(value) {
+        if (!Number.isInteger(value) || value <= 0) {
+            return null;
+        }
+
+        const hours = Math.floor(value / 3600);
+        const minutes = Math.floor((value % 3600) / 60);
+        const seconds = value % 60;
+
+        return [
+            hours > 0 ? `${hours} h` : null,
+            minutes > 0 ? `${minutes} min` : null,
+            seconds > 0 ? `${seconds} s` : null,
+        ]
+            .filter((part) => part !== null)
+            .join(" ");
+    }
+
     function documentTitle() {
         const book = navigation ? ` — ${navigation.book.title}` : "";
 
@@ -210,6 +228,7 @@
         return [
             data.contentNode.authors.join(", "),
             data.contentNode.original_published_date,
+            formatVideoDuration(data.contentNode.video_duration_seconds),
             data.contentNode.source_url === null ? (data.contentNode.source_kind?.toUpperCase() ?? null) : null,
         ].filter((part) => part);
     }
@@ -456,6 +475,11 @@
 
             <dt class="text-gray-500">{m.documents_column_original_date()}</dt>
             <dd>{data.contentNode.original_published_date ?? "—"}</dd>
+
+            {#if data.contentNode.video_duration_seconds}
+                <dt class="text-gray-500">{m.documents_column_video_duration()}</dt>
+                <dd>{formatVideoDuration(data.contentNode.video_duration_seconds)}</dd>
+            {/if}
 
             <dt class="text-gray-500">{m.documents_detail_source_label()}</dt>
             <dd>

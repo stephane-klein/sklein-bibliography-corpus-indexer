@@ -66,6 +66,7 @@
                         title: "LE PRINCIPE DE CONDORCET (1/2) Une norme démocratique - Grain de philo #9",
                         authors: ["Thibaut Giraud"],
                         original_published_date: "2017-05-24",
+                        video_duration_seconds: 819,
                         source_url: "https://www.youtube.com/watch?v=hI89r4LqaCc",
                         kind: "document",
                         chunk_index: 0,
@@ -93,7 +94,7 @@
             `    -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"readDocument","arguments":{"nanoid":"my1nmzqi10","maxCharacters":2000,"purpose":"Read the document"}}}'`,
         ].join("\n"),
         readDocumentResponse: [
-            "<!-- readDocument nanoid=my1nmzqi10 offset=0 next_offset=2000 total_chars=12480 container=false -->",
+            "<!-- readDocument nanoid=my1nmzqi10 offset=0 next_offset=2000 total_chars=12480 container=false video_duration_seconds=819 -->",
             "# LE PRINCIPE DE CONDORCET (1/2) Une norme démocratique - Grain de philo #9",
             "",
             "Aujourd'hui, nous allons parler d'une idée qui semble cruciale en démocratie : le principe de Condorcet…",

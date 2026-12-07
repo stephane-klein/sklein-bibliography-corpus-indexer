@@ -52,6 +52,8 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
     authors                                   TEXT[] NOT NULL DEFAULT '{}',
     original_published_date                   TEXT
         CHECK (original_published_date ~ '^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$'),
+    video_duration_seconds                    INTEGER
+        CHECK (video_duration_seconds > 0),
     markdown_source_file                      TEXT UNIQUE,
     markdown_source_file_hash                 TEXT,
     markdown_source_file_estimate_token_count INTEGER NOT NULL

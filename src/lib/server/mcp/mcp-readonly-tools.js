@@ -123,8 +123,10 @@ export async function createMcpReadonlyServer({ context }) {
                     "  - hierarchical_content_nodes has one row per content node: a work or part (no\n" +
                     "    markdown_source_file, empty content) or a Markdown-backed section. Columns include\n" +
                     "    nanoid, slug, parent_id, depth, position, title, authors (text[]), source_url,\n" +
-                    "    source_kind, language ('fr' or 'en'), content, content_fr, content_en, metadata,\n" +
-                    "    derivative_kind, derivative_variant, markdown_source_file (nullable).\n" +
+                    "    source_kind, language ('fr' or 'en'), original_published_date,\n" +
+                    "    video_duration_seconds (source video length in seconds, nullable), content,\n" +
+                    "    content_fr, content_en, metadata, derivative_kind, derivative_variant,\n" +
+                    "    markdown_source_file (nullable).\n" +
                     "    derivative_kind is NULL for a source node; otherwise it is summary, synthesis,\n" +
                     "    analysis, comparison, translation, extraction, compilation or collation.\n" +
                     "    derivative_variant is a free label. metadata stores the imported frontmatter;\n" +
@@ -209,8 +211,11 @@ export async function createMcpReadonlyServer({ context }) {
                     "a returned passage with readOnlySqlQuery, using content_node_id and chunk_index, " +
                     "or read the whole document with readDocument. Do not select every chunk of a document.\n" +
                     "Each result contains content_node_id, nanoid, title, authors, " +
-                    "original_published_date, source_url, kind, derivative_kind, derivative_variant, " +
-                    "chunk_index, heading_path, excerpt, distance, bm25_rank, vector_rank, rrf and url. " +
+                    "original_published_date, video_duration_seconds, source_url, kind, derivative_kind, " +
+                    "derivative_variant, chunk_index, heading_path, excerpt, distance, bm25_rank, " +
+                    "vector_rank, rrf and url. " +
+                    "video_duration_seconds is the source video length in seconds; null when the " +
+                    "document has no video. " +
                     "url is an absolute link to the cited passage on the site, anchored at its chunk; " +
                     "use it when you cite a passage. " +
                     "kind is 'book' or 'document'. derivative_kind is null for a source node, or " +
@@ -280,7 +285,8 @@ export async function createMcpReadonlyServer({ context }) {
                 description:
                     "Read one content node as Markdown, in pages, by nanoid; a container returns its section outline.\n" +
                     "Returns one page of raw Markdown. The first line is an HTML comment with nanoid, " +
-                    "offset, next_offset, total_chars, container and url. When next_offset is not null, call " +
+                    "offset, next_offset, total_chars, container, video_duration_seconds (when the " +
+                    "document has a video source) and url. When next_offset is not null, call " +
                     "readDocument again with that offset. A container (a book or a part) has no text of " +
                     "its own: the result is a table of its sections; read a section with readDocument. " +
                     "The tool reads one node, not its subtree. The frontmatter is not part of content; it " +
@@ -747,6 +753,7 @@ async function handleReadDocument(args, context, server, clientSessionId) {
                 totalChars: 0,
                 isContainer: true,
                 sections,
+                videoDurationSeconds: node.videoDurationSeconds,
                 url: citationUrl({ origin: context.origin, nanoid }),
             });
             const text = formatDocumentPage({ header, content: body });
@@ -771,6 +778,7 @@ async function handleReadDocument(args, context, server, clientSessionId) {
                 nextOffset: node.nextOffset,
                 totalChars: node.totalChars,
                 isContainer: false,
+                videoDurationSeconds: node.videoDurationSeconds,
                 url: citationUrl({ origin: context.origin, nanoid }),
             });
             const text = formatDocumentPage({ header, content: node.page });

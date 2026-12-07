@@ -81,6 +81,20 @@ export function normalizeOriginalPublishedDate(value) {
     return null;
 }
 
+export function normalizeVideoDurationSeconds(value) {
+    if (Number.isInteger(value) && value > 0) {
+        return value;
+    }
+
+    if (typeof value === "string" && /^[0-9]+$/.test(value.trim())) {
+        const seconds = Number.parseInt(value.trim(), 10);
+
+        return seconds > 0 ? seconds : null;
+    }
+
+    return null;
+}
+
 export function normalizeLanguage(value, fileName) {
     if (value === "fr" || value === "en") {
         return value;

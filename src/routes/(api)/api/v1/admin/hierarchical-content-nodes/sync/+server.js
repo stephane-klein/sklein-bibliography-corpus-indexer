@@ -146,6 +146,7 @@ function normalizeItem(item) {
         language: item.language ?? "fr",
         authors: item.authors ?? [],
         original_published_date: item.original_published_date ?? null,
+        video_duration_seconds: item.video_duration_seconds ?? null,
         markdown_source_file: item.markdown_source_file ?? null,
         markdown_source_file_hash: item.markdown_source_file_hash ?? null,
         markdown_source_file_estimate_token_count: item.markdown_source_file_estimate_token_count ?? 0,
@@ -167,7 +168,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         ? await tx`
               SELECT id, nanoid, slug, parent_id, depth, position, title, content, source_url,
                      source_kind, derivative_kind, derivative_variant, language, authors,
-                     original_published_date, markdown_source_file, markdown_source_file_hash,
+                     original_published_date, video_duration_seconds, markdown_source_file, markdown_source_file_hash,
                      markdown_source_file_estimate_token_count, metadata
               FROM hierarchical_content_nodes
               WHERE slug IN ${tx(lookupSlugs)}
@@ -177,7 +178,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         ? await tx`
               SELECT id, nanoid, slug, parent_id, depth, position, title, content, source_url,
                      source_kind, derivative_kind, derivative_variant, language, authors,
-                     original_published_date, markdown_source_file, markdown_source_file_hash,
+                     original_published_date, video_duration_seconds, markdown_source_file, markdown_source_file_hash,
                      markdown_source_file_estimate_token_count, metadata
               FROM hierarchical_content_nodes
               WHERE markdown_source_file IN ${tx(lookupPaths)}
@@ -265,6 +266,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     language,
                     authors,
                     original_published_date,
+                    video_duration_seconds,
                     markdown_source_file,
                     markdown_source_file_hash,
                     markdown_source_file_estimate_token_count,
@@ -284,6 +286,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     ${item.language},
                     ${item.authors},
                     ${item.original_published_date},
+                    ${item.video_duration_seconds},
                     ${item.markdown_source_file},
                     ${item.markdown_source_file_hash},
                     ${item.markdown_source_file_estimate_token_count},
@@ -324,6 +327,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                 language = ${item.language},
                 authors = ${item.authors},
                 original_published_date = ${item.original_published_date},
+                video_duration_seconds = ${item.video_duration_seconds},
                 markdown_source_file = ${item.markdown_source_file},
                 markdown_source_file_hash = ${item.markdown_source_file_hash},
                 markdown_source_file_estimate_token_count = ${item.markdown_source_file_estimate_token_count},
@@ -527,6 +531,7 @@ function sameNode(existing, item, parentId) {
         existing.language === item.language &&
         arraysEqual(existing.authors, item.authors) &&
         existing.original_published_date === item.original_published_date &&
+        existing.video_duration_seconds === item.video_duration_seconds &&
         existing.markdown_source_file === item.markdown_source_file &&
         existing.markdown_source_file_hash === item.markdown_source_file_hash &&
         existing.markdown_source_file_estimate_token_count === item.markdown_source_file_estimate_token_count &&

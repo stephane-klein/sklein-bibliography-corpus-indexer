@@ -134,8 +134,10 @@ The tool accepts:
 - `purpose` (required): recorded in `mcp_access_log`.
 
 Each result carries `content_node_id`, `nanoid`, `title`, `authors`,
-`original_published_date`, `source_url`, `kind`, `chunk_index`, `heading_path`,
-`excerpt`, `distance`, `bm25_rank`, `vector_rank`, `rrf` and `url`. The agent can
+`original_published_date`, `video_duration_seconds`, `source_url`, `kind`,
+`chunk_index`, `heading_path`, `excerpt`, `distance`, `bm25_rank`, `vector_rank`,
+`rrf` and `url`. `video_duration_seconds` is the source video length in seconds;
+it is null when the document has no video. The agent can
 use `content_node_id` and `chunk_index` with `readOnlySqlQuery` to read the full
 chunk.
 
@@ -174,8 +176,9 @@ the reader role and one or two fixed queries; it never accepts SQL.
 
 The response is raw Markdown. Its first line is an HTML comment:
 `<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false url=https://.../documents/.../ -->`.
-The `url` field is present when the public origin is known. When `next_offset` is
-not null, the agent calls the tool again with that offset.
+The header also carries `video_duration_seconds=819` when the document has a
+video source. The `url` field is present when the public origin is known. When
+`next_offset` is not null, the agent calls the tool again with that offset.
 The offset and the page length are PostgreSQL character counts, not UTF-16
 units, so accented text or an emoji cannot desynchronise the pages.
 
