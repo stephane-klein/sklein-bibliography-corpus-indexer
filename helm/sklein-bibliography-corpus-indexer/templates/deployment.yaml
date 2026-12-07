@@ -67,6 +67,10 @@ spec:
           env:
             - name: PORT
               value: {{ .Values.port | quote }}
+            {{- if .Values.app.bodySizeLimit }}
+            - name: BODY_SIZE_LIMIT
+              value: {{ .Values.app.bodySizeLimit | quote }}
+            {{- end }}
             {{- if .Values.app.repoUrl }}
             - name: PUBLIC_REPO_URL
               value: {{ .Values.app.repoUrl }}
@@ -173,6 +177,24 @@ spec:
             {{- if not .Values.secrets.existingSecret }}
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_READONLY_POSTGRES_PASSWORD
               value: {{ .Values.mcp.readerPassword | quote }}
+            {{- end }}
+            {{- if .Values.rustfs.enabled }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT
+              value: "http://{{ .Release.Name }}-rustfs:9000"
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION
+              value: us-east-1
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET
+              value: {{ .Values.rustfs.bucket | quote }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.rustfs.existingSecret | default (printf "%s-rustfs" .Release.Name) }}
+                  key: RUSTFS_ACCESS_KEY
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.rustfs.existingSecret | default (printf "%s-rustfs" .Release.Name) }}
+                  key: RUSTFS_SECRET_KEY
             {{- end }}
           ports:
             - name: http

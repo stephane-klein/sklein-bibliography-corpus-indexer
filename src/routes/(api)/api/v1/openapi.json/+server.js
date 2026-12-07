@@ -405,6 +405,71 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/hierarchical-content-nodes/{slug}/source-files/{fileName}": {
+                put: {
+                    summary: "Upload an EPUB or PDF source file (admin, idempotent)",
+                    description:
+                        "Streams the request body to object storage and records the file metadata. The root book node is identified by its slug. Content-Length and X-Content-SHA256 are required. Sending the same checksum again is a no-op when the object is still present.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [
+                        {
+                            name: "slug",
+                            in: "path",
+                            required: true,
+                            schema: { type: "string" },
+                            description: "Slug of the root book node",
+                        },
+                        {
+                            name: "fileName",
+                            in: "path",
+                            required: true,
+                            schema: { type: "string" },
+                            description: "File name ending with .epub or .pdf",
+                        },
+                        {
+                            name: "X-Content-SHA256",
+                            in: "header",
+                            required: true,
+                            schema: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+                            description: "SHA-256 of the body, in sha256:<hex> format",
+                        },
+                    ],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/epub+zip": { schema: { type: "string", format: "binary" } },
+                            "application/pdf": { schema: { type: "string", format: "binary" } },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Source file stored, or already up to date",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    file: { $ref: "#/components/schemas/SourceFile" },
+                                                },
+                                                required: ["file"],
+                                            },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                        503: { $ref: "#/components/responses/ServiceUnavailable" },
+                    },
+                },
+            },
             "/api/v1/admin/hierarchical-content-nodes/reindex": {
                 post: {
                     summary: "Rebuild the BM25 index (admin)",
@@ -726,6 +791,28 @@ export function GET() {
                     },
                     required: ["index", "mutable", "num_docs", "duration_ms"],
                 },
+                SourceFile: {
+                    type: "object",
+                    properties: {
+                        id: { type: "integer", example: 1 },
+                        object_key: { type: "string", example: "books/principles-of-political-economy/mill.epub" },
+                        file_name: { type: "string", example: "mill.epub" },
+                        content_type: { type: "string", enum: ["application/epub+zip", "application/pdf"] },
+                        byte_size: { type: "integer", example: 2683121 },
+                        sha256: {
+                            type: "string",
+                            pattern: "^sha256:[0-9a-f]{64}$",
+                            example: "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+                        },
+                        created_at: { type: "string", format: "date-time" },
+                        updated_at: { type: "string", format: "date-time" },
+                        uploaded: {
+                            type: "boolean",
+                            description: "false when the stored object already had the same checksum",
+                        },
+                    },
+                    required: ["id", "object_key", "file_name", "content_type", "byte_size", "sha256", "uploaded"],
+                },
                 ContentChunkSyncRequest: {
                     ...contentChunkSyncJson,
                 },
@@ -857,6 +944,14 @@ export function GET() {
                 },
                 BadGateway: {
                     description: "Bad Gateway",
+                    content: {
+                        "application/problem+json": {
+                            schema: { $ref: "#/components/schemas/ProblemDetail" },
+                        },
+                    },
+                },
+                ServiceUnavailable: {
+                    description: "Service Unavailable",
                     content: {
                         "application/problem+json": {
                             schema: { $ref: "#/components/schemas/ProblemDetail" },

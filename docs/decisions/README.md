@@ -12,3 +12,4 @@ decision month and `NNN` is a zero-padded sequence number.
 - [`2026-11_003-single-sql-function-per-page-render.md`](./2026-11_003-single-sql-function-per-page-render.md) — One stored SQL function (CTE + JSON) per page render
 - [`2026-12_004-unlogged-corpus.md`](./2026-12_004-unlogged-corpus.md) — Treat the derived corpus as unlogged data
 - [`2026-12_005-document-citation-anchors.md`](./2026-12_005-document-citation-anchors.md) — Chunk anchors for document citations
+- [`2026-12_006-rustfs-object-storage.md`](./2026-12_006-rustfs-object-storage.md) — Store book source files in RustFS object storage

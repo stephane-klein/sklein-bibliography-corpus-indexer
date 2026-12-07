@@ -22,6 +22,10 @@ app:
   # Keep it aligned with package.json "repository" and Chart.yaml "sources".
   repoUrl: https://github.com/stephane-klein/sklein-bibliography-corpus-indexer
 
+  # Maximum request body size accepted by adapter-node. Source file uploads
+  # stream to object storage, so a large PDF does not stay in memory.
+  bodySizeLimit: "256M"
+
 # PostgreSQL connection — built from the CNPG app secret.
 postgresql:
   schema: public
@@ -33,6 +37,44 @@ postgresql:
 mcp:
   readerRole: sklein_bibliography_mcp_reader
   readerPassword: ""
+
+# RustFS S3-compatible object storage for the EPUB and PDF source files.
+# The service stays private in the namespace. The application reads and writes
+# the objects, and the browser downloads them through an authenticated route.
+# One replica and one disk: this mode has no redundancy, so back up the volume.
+rustfs:
+  enabled: true
+
+  image:
+    repository: rustfs/rustfs
+    tag: "1.0.7"
+    pullPolicy: IfNotPresent
+
+  bucket: sklein-bibliography-corpus-sources
+
+  # Leave empty to generate the credentials once per release. The chart reuses
+  # the existing Secret on upgrade through Helm lookup.
+  accessKey: ""
+  secretKey: ""
+
+  # Or name an existing Secret in the release namespace that exposes
+  # RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY. When set, accessKey and secretKey
+  # are ignored.
+  existingSecret: ""
+
+  storage:
+    # The corpus source files are small; keep room for a few large PDFs.
+    size: 10Gi
+    # Empty uses the cluster default StorageClass.
+    storageClassName: ""
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 # CloudNativePG cluster configuration — deployed in the same namespace as the app.
 # The application role owns the database and runs the migrations. It is a
@@ -177,14 +219,15 @@ optimizeForMemorySize: false
 # Only flags allowed by process.allowedNodeEnvironmentFlags are accepted.
 nodeOptions: ""
 
-# Resource limits
+# Resource limits. The source file routes stream to object storage; 256Mi
+# leaves room for the S3 client and its multipart buffers during an import.
 resources:
   requests:
     cpu: 50m
-    memory: 64Mi
+    memory: 96Mi
   limits:
     cpu: 200m
-    memory: 128Mi
+    memory: 256Mi
 
 # Prometheus metrics — exposed at /metrics via prom-client.
 # The pod template is annotated with prometheus.io/* so that

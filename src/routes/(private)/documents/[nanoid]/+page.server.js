@@ -22,7 +22,8 @@ export async function load({ params }) {
                n.markdown_source_file IS NULL AS is_container,
                n.parent_id IS NULL AS is_root,
                COALESCE(sources.items, '[]'::jsonb) AS sources,
-               COALESCE(chunks.items, '[]'::jsonb) AS chunks
+               COALESCE(chunks.items, '[]'::jsonb) AS chunks,
+               COALESCE(source_files.items, '[]'::jsonb) AS source_files
           FROM hierarchical_content_nodes n
           LEFT JOIN LATERAL (
               SELECT jsonb_agg(
@@ -49,6 +50,19 @@ export async function load({ params }) {
                 FROM content_chunks chunk
                WHERE chunk.content_node_id = n.id
           ) chunks ON true
+          LEFT JOIN LATERAL (
+              SELECT jsonb_agg(
+                         jsonb_build_object(
+                             'id', f.id,
+                             'file_name', f.file_name,
+                             'content_type', f.content_type,
+                             'byte_size', f.byte_size
+                         )
+                         ORDER BY f.file_name
+                     ) AS items
+                FROM content_node_source_files f
+               WHERE f.node_slug = n.slug
+          ) source_files ON true
          WHERE n.nanoid = ${params.nanoid}
     `;
 

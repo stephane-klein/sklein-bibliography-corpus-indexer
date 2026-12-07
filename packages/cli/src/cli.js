@@ -166,13 +166,19 @@ const cli = yargs(hideBin(process.argv))
     )
     .command(
         "import-books <path>",
-        "Import books with their hierarchy and chunk embeddings",
+        "Import books with their hierarchy, source files and chunk embeddings",
         (yargs) =>
-            embeddingsOptions(yargs).option("prune", {
-                describe: "Delete book nodes no longer present in the imported tree",
-                type: "boolean",
-                default: false,
-            }),
+            embeddingsOptions(yargs)
+                .option("prune", {
+                    describe: "Delete book nodes no longer present in the imported tree",
+                    type: "boolean",
+                    default: false,
+                })
+                .option("skip-source-files", {
+                    describe: "Do not upload the EPUB/PDF source files",
+                    type: "boolean",
+                    default: false,
+                }),
         handle((argv) =>
             runImportBooks({
                 path: argv.path,
@@ -183,6 +189,7 @@ const cli = yargs(hideBin(process.argv))
                 prune: argv.prune,
                 skipEmbeddings: argv.skipEmbeddings,
                 requireEmbeddings: argv.requireEmbeddings,
+                skipSourceFiles: argv.skipSourceFiles,
             }),
         ),
     )

@@ -19,3 +19,4 @@ Files are loaded on demand by the agent toolchain.
 - [`i18n.md`](./i18n.md) — Paraglide JS i18n implementation details
 - [`mcp.md`](./mcp.md) — MCP read-only server, `vectorize()` rewrite and access log
 - [`sql-functions.md`](./sql-functions.md) — stored functions (`sqls/functions.sql`) reloaded on every migrate
+- [`storage.md`](./storage.md) — RustFS object storage, source file routes, Helm resources and backup

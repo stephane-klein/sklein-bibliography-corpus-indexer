@@ -9,6 +9,7 @@ import { buildChunkSyncPayload, hasEmbeddingSidecar, readEmbeddingSidecar } from
 import { logger } from "./logger.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown.js";
 import { contentHashOf } from "./sidecar.js";
+import { uploadBookSourceFiles } from "./source-files.js";
 
 const MAX_UPSERT_ITEMS = 500;
 
@@ -21,6 +22,7 @@ export async function runImportBooks({
     prune,
     skipEmbeddings,
     requireEmbeddings,
+    skipSourceFiles,
 }) {
     const context = await resolveTarget({ path, contentsDir, command: "import-books" });
     const target = context.collection === "root" ? collectionRoot(context.contentsDir, "book") : context.target;
@@ -51,16 +53,20 @@ export async function runImportBooks({
         embeddingsUnchanged: 0,
         embeddingsMissing: 0,
         chunks: 0,
+        sourceFilesUploaded: 0,
+        sourceFilesSkipped: 0,
+        sourceFilesMissing: 0,
     };
 
     for (const bookDir of books) {
-        const { config, nodes, result, embeddings } = await importBook({
+        const { config, nodes, result, embeddings, sources } = await importBook({
             api,
             bookDir,
             dryRun,
             prune,
             skipEmbeddings,
             requireEmbeddings,
+            skipSourceFiles,
         });
 
         counts.books += 1;
@@ -73,6 +79,9 @@ export async function runImportBooks({
         counts.embeddingsUnchanged += embeddings.unchanged;
         counts.embeddingsMissing += embeddings.missing;
         counts.chunks += embeddings.chunks;
+        counts.sourceFilesUploaded += sources.uploaded;
+        counts.sourceFilesSkipped += sources.skipped;
+        counts.sourceFilesMissing += sources.missing;
 
         logger.info(
             {
@@ -88,6 +97,9 @@ export async function runImportBooks({
                 embeddings_unchanged: embeddings.unchanged,
                 embeddings_missing: embeddings.missing,
                 chunks: embeddings.chunks,
+                source_files_uploaded: sources.uploaded,
+                source_files_skipped: sources.skipped,
+                source_files_missing: sources.missing,
             },
             "Imported book",
         );
@@ -120,13 +132,16 @@ export async function runImportBooks({
             embeddings_unchanged: counts.embeddingsUnchanged,
             embeddings_missing: counts.embeddingsMissing,
             chunks: counts.chunks,
+            source_files_uploaded: counts.sourceFilesUploaded,
+            source_files_skipped: counts.sourceFilesSkipped,
+            source_files_missing: counts.sourceFilesMissing,
             reindexed: reindex !== null,
         },
         "Book import done",
     );
 }
 
-async function importBook({ api, bookDir, dryRun, prune, skipEmbeddings, requireEmbeddings }) {
+async function importBook({ api, bookDir, dryRun, prune, skipEmbeddings, requireEmbeddings, skipSourceFiles }) {
     const { config, files, bookDirName } = await loadBook(bookDir);
     const nodes = buildBookTree({ config, files });
 
@@ -149,6 +164,14 @@ async function importBook({ api, bookDir, dryRun, prune, skipEmbeddings, require
     }
 
     const result = await sendSyncRequest(api, "/api/v1/admin/hierarchical-content-nodes/sync", payload);
+    const sources = await uploadBookSourceFiles({
+        api,
+        bookDir,
+        slug: config.slug,
+        sourceKind: config.bibliography?.source_kind,
+        dryRun,
+        skip: skipSourceFiles,
+    });
     const embeddings = await importBookEmbeddings({
         api,
         nodes,
@@ -159,7 +182,7 @@ async function importBook({ api, bookDir, dryRun, prune, skipEmbeddings, require
         requireEmbeddings,
     });
 
-    return { config, nodes, result, embeddings };
+    return { config, nodes, result, embeddings, sources };
 }
 
 async function importBookEmbeddings({ api, nodes, bookDir, bookDirName, dryRun, skipEmbeddings, requireEmbeddings }) {

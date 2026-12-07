@@ -22,6 +22,7 @@ This project was built on the [SvelteKit SSR skeleton](https://github.com/stepha
 - Adapter: @sveltejs/adapter-node
 - Database: PostgreSQL 18 with [ParadeDB pg_search (BM25)](https://github.com/paradedb/paradedb), [pg_trgm](https://www.postgresql.org/docs/current/pgtrgm.html) and [pgvector](https://github.com/pgvector/pgvector)
 - SQL client: [postgres](https://github.com/porsager/postgres)
+- Object storage: [RustFS](https://rustfs.com/) (S3-compatible), with the AWS SDK for JavaScript v3
 - Migrations: [postgres-shift](https://github.com/porsager/postgres-shift)
 - Mail: [nodemailer](https://nodemailer.com/) over SMTP
 - CSS: [UnoCSS](https://unocss.dev/)
@@ -35,14 +36,14 @@ This project was built on the [SvelteKit SSR skeleton](https://github.com/stepha
 ## Getting Started
 
 The dev-stack services run under [Pitchfork](https://pitchfork.jdx.dev/): one
-command starts PostgreSQL, Mailpit, the migrations, the seed and the dev server,
-in dependency order and in the background. Safe to rerun.
+command starts PostgreSQL, Mailpit, RustFS, the migrations, the seed and the dev
+server, in dependency order and in the background. Safe to rerun.
 
 ```bash
 $ mise install                # install Node.js, pnpm and Pitchfork via mise
 $ pnpm install
-$ pitchfork start webapp      # start postgres and mailpit,
-                              # run migrate and seed,
+$ pitchfork start webapp      # start postgres, mailpit and rustfs,
+                              # create the bucket, run migrate and seed,
                               # then the dev server
 $ pitchfork logs webapp --tail
 ```
@@ -86,6 +87,15 @@ variable is unset or empty.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_TOKEN` — bearer token for
     `/api/v1/admin/*`. No default. The routes return 500 when it is unset or
     shorter than 32 characters.
+- **Object storage (RustFS, S3-compatible)**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT` — base URL of the S3 API.
+    No default; the source file routes return 503 when it is unset.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION` — S3 region. Default
+    `us-east-1`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET` — private bucket name. No
+    default.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY` — access key. No default.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY` — secret key. No default.
 - **Authentication**
   - `AUTHELIA_ISSUER`, `AUTHELIA_CLIENT_ID`, `AUTHELIA_CLIENT_SECRET` — OIDC
     settings for Authelia. No default; sign-in stays disabled when one of them is
@@ -148,7 +158,7 @@ variable is unset or empty.
   - `PORT` — HTTP port (adapter-node). Default `3000`.
   - `HOST` — HTTP bind address (adapter-node). Default `0.0.0.0`.
   - `BODY_SIZE_LIMIT` — maximum request body size (adapter-node). Default
-    `512K`; the container image sets `50M`.
+    `512K`; the container image sets `256M` so a source file upload can pass.
   - `ADDRESS_HEADER` — header that carries the client IP (adapter-node). No
     default; set it to `x-forwarded-for` behind a reverse proxy so the login
     throttle sees the real client IP.
@@ -200,16 +210,59 @@ $ sklein-bibliography-corpus-indexer import-books contents/books
 $ sklein-bibliography-corpus-indexer import-books contents/books/an-inquiry-into-the-nature-and-causes-of-the-wealth-of-nations-by-smith-and-garnier --dry-run
 $ sklein-bibliography-corpus-indexer import-books contents/books --skip-embeddings
 $ sklein-bibliography-corpus-indexer import-books contents/books --require-embeddings
+$ sklein-bibliography-corpus-indexer import-books contents/books --skip-source-files
 ```
 
 The webapp must be running with the migrations applied. The CLI sends each
-document to `PUT /api/v1/admin/hierarchical-content-nodes/sync`, then its chunks
-to `PUT /api/v1/admin/hierarchical-content-chunks/sync`.
+document to `PUT /api/v1/admin/hierarchical-content-nodes/sync`, uploads the
+book's EPUB/PDF source files, then sends the chunks to
+`PUT /api/v1/admin/hierarchical-content-chunks/sync`.
 
 `--prune` removes rows whose source file no longer exists. It only works with a
 directory. `--skip-embeddings` imports documents only. `--require-embeddings`
 fails when a document has no sidecar. By default, a document without a sidecar
-is imported and its embeddings are reported as missing.
+is imported and its embeddings are reported as missing. `--skip-source-files`
+keeps the EPUB/PDF files off the object storage.
+
+### Object storage (RustFS)
+
+The EPUB and PDF source files of the books live in a private S3-compatible
+bucket. RustFS serves the bucket in development and in the Helm chart. The
+browser never talks to RustFS: the application streams downloads through an
+authenticated route.
+
+The local stack starts RustFS with Podman Compose. Pitchfork waits for its
+health endpoint, then `src/ensure-bucket.js` creates the bucket. The object key
+is `books/<book-slug>/<file-name>`.
+
+```bash
+# Local console URL. The credentials are in compose.yaml.
+$ mise run rustfs-console-url
+
+# Create the bucket without starting the whole stack.
+$ mise run ensure-bucket
+
+# Put, get and delete a small object to check the connection.
+$ mise run test-rustfs
+
+# Upload the source files of the local books.
+$ sklein-bibliography-corpus-indexer import-books contents/books
+```
+
+The `import-books` command reads the top-level `.epub` and `.pdf` files of each
+book directory. It computes their SHA-256, streams them to
+`PUT /api/v1/admin/hierarchical-content-nodes/<slug>/source-files/<file-name>`,
+and records the metadata in `content_node_source_files`. Re-running the import
+does not upload an unchanged file again.
+
+A PDF source file has two actions: `view` and `download`. `view` opens the
+browser's PDF viewer; `download` sends the file with `Content-Disposition:
+attachment`. An EPUB is download-only: browsers cannot render it natively.
+
+The application keeps working when the S3 variables are unset: the corpus pages
+render without source file links, and the upload and download routes return
+`503`. See [`docs/agents/storage.md`](docs/agents/storage.md) for the Helm
+configuration, the backup procedure and the troubleshooting notes.
 
 ### Derived documents
 

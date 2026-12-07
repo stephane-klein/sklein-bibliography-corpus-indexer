@@ -1,8 +1,7 @@
 ---
+epub_to_markdown_schema: 1
 title: Chap. VII - Of the natural and market price of commodities
 path: 4-book-i-of-the-causes-of-improvement-in-the-productive-powers-of-labour-and-of-the-order-according/07-chap-vii-of-the-natural-and-market-price-of-commodities
-ancestors:
-  - Book I - Of the causes of improvement in the productive powers of labour, and of the order according to which its produce is naturally distributed among the different ranks of the people
 href: 5682792182066254284_38194-h-1.htm.xhtml#pgepubid00087
 source: an-inquiry-into-the-nature-and-causes-of-the-wealth-of-nations-by-smith-and-garnier.epub
 ---

@@ -69,6 +69,11 @@ only when a write is intended.
 logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
 `password_reset_tokens` and `magic_link_tokens`.
 
+`content_node_source_files` stays logged too, as an exception (ADR 006). It
+links a book to its EPUB/PDF objects in RustFS. A permanent table cannot
+reference an unlogged table, so it has no foreign key; it uses the stable root
+book slug.
+
 A crash truncates the unlogged tables. After a crashed container or node, import
 the corpus again:
 
@@ -85,10 +90,11 @@ semantic searches. The import needs the admin URL and token
 Check the persistence mode:
 
 ```bash
-$ mise run execute-read-sql -- "SELECT relname, relpersistence FROM pg_class WHERE relname IN ('hierarchical_content_nodes', 'content_chunks', 'content_node_sources', 'query_embedding_cache')"
+$ mise run execute-read-sql -- "SELECT relname, relpersistence FROM pg_class WHERE relname IN ('hierarchical_content_nodes', 'content_chunks', 'content_node_sources', 'query_embedding_cache', 'content_node_source_files')"
 ```
 
-`u` means unlogged, `p` means logged. The three tables should be `u`.
+`u` means unlogged, `p` means logged. The four corpus tables should be `u`;
+`content_node_source_files` should be `p`.
 
 The application connects with `synchronous_commit = off`; `fsync` and
 `full_page_writes` stay on, so a crash loses the last commits but not the
@@ -180,6 +186,9 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
   `position` orders the sources.
 - `content_chunks` — one row per paragraph, with `embedding vector(1024)`.
 - `content_chunks.content_node_id` references `hierarchical_content_nodes.id`.
+- `content_node_source_files` — one row per EPUB/PDF source file of a root book
+  node: `node_slug`, `object_key`, `file_name`, `content_type`, `byte_size` and
+  `sha256`. The table is logged and has no foreign key (ADR 006).
 - `sqls/schema.sql` is the consolidated schema; `sqls/migrations/` is the
   versioned history.
 

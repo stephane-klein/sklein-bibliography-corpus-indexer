@@ -1,3 +1,5 @@
+import { createReadStream } from "node:fs";
+
 const URL_VARIABLE = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_URL";
 const TOKEN_VARIABLE = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TOKEN";
 const DEFAULT_URL = "http://localhost:5173";
@@ -45,6 +47,43 @@ export function createApiClient({ url, token }) {
         return result.data;
     }
 
+    // Streams a file to an admin endpoint. The body is not loaded into memory,
+    // so the CLI can upload a large PDF without growing its heap.
+    async function putFile(path, { filePath, contentType, sha256, size, timeoutMs = 600_000 } = {}) {
+        const endpoint = `${url}${path}`;
+        let response;
+
+        try {
+            response = await fetch(endpoint, {
+                method: "PUT",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                    "Content-Type": contentType,
+                    "Content-Length": String(size),
+                    "X-Content-SHA256": sha256,
+                },
+                body: createReadStream(filePath),
+                duplex: "half",
+                signal: AbortSignal.timeout(timeoutMs),
+            });
+        } catch (error) {
+            throw new Error(`Could not reach ${endpoint}: ${error.cause?.message ?? error.message}`, { cause: error });
+        }
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            throw new Error(result?.detail || result?.message || `HTTP ${response.status} from ${endpoint}`);
+        }
+
+        if (!result?.data) {
+            throw new Error(`Invalid response from ${endpoint}`);
+        }
+
+        return result.data;
+    }
+
     return {
         get(path, options) {
             return request("GET", path, options);
@@ -55,6 +94,7 @@ export function createApiClient({ url, token }) {
         put(path, body, options) {
             return request("PUT", path, { body, ...options });
         },
+        putFile,
     };
 }
 

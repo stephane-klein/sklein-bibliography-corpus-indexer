@@ -1,0 +1,22 @@
+{{- if .Values.rustfs.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-rustfs-data
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rustfs
+  annotations:
+    # The source files are archival. Keep the volume when the release is
+    # uninstalled; deleting the namespace still deletes it.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.rustfs.storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.rustfs.storage.size | quote }}
+{{- end }}

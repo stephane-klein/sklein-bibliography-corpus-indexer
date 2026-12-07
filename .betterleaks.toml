@@ -40,3 +40,9 @@ description = "Local development placeholders and labels, not secrets"
 regexes = [
     '''^(?:password|password123|admin123|change-me-mcp-reader|postgres|node src/hash-password\.js|Forgot password\?|Change password|Mot de passe oublié \?|Changer le mot de passe)$''',
 ]
+
+[[allowlists]]
+description = "Local RustFS development credential, never a real secret"
+regexes = [
+    '''^change-me-rustfs-dev-secret$''',
+]

@@ -1,0 +1,60 @@
+{{- if .Values.rustfs.enabled }}
+{{- $secretName := .Values.rustfs.existingSecret | default (printf "%s-rustfs" .Release.Name) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-rustfs-init
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rustfs
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rustfs
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: rustfs-init
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: ensure-bucket
+          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          imagePullPolicy: {{ .Values.app.image.pullPolicy }}
+          command: ["node", "src/ensure-bucket.js"]
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT
+              value: "http://{{ .Release.Name }}-rustfs:9000"
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION
+              value: us-east-1
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET
+              value: {{ .Values.rustfs.bucket | quote }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: RUSTFS_ACCESS_KEY
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: RUSTFS_SECRET_KEY
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

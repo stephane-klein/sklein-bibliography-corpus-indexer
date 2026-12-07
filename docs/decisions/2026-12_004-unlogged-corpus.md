@@ -96,6 +96,15 @@ PITR are not part of the current deployment.
   concentrated on the corpus, not on every table.
 - Neutral, because a crash/rebuild drill is now part of the corpus operations.
 
+### Exception: source file links
+
+`content_node_source_files` stays **logged** (ADR 006). The table links a book
+root to the EPUB/PDF objects stored in RustFS. Those objects are not rebuilt from
+`contents/` once the binaries leave the corpus repository, so the link must
+survive a crash. PostgreSQL refuses a permanent table that references an
+unlogged table, so the table has no foreign key; it uses the stable root slug as
+its reference.
+
 ## Pros and Cons of the Options
 
 ### A. Unlogged corpus and cache; logged application data

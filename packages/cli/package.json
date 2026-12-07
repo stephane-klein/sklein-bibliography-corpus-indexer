@@ -1,6 +1,6 @@
 {
   "name": "@stephane-klein/sklein-bibliography-corpus-indexer-cli",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Command-line tools for the Sklein Bibliography Corpus Indexer",
   "keywords": [
     "bibliography",

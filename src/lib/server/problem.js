@@ -5,7 +5,10 @@ export function problem(status, detail, instance) {
         403: "Forbidden",
         404: "Not Found",
         409: "Conflict",
+        411: "Length Required",
+        413: "Payload Too Large",
         422: "Unprocessable Entity",
+        500: "Internal Server Error",
         502: "Bad Gateway",
         503: "Service Unavailable",
     };

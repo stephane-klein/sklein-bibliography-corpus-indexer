@@ -4,6 +4,7 @@
     import { m } from "#lib/paraglide/messages.js";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { chunkIndexFromHash, chunkRangeContains } from "#lib/shared/document-anchor.js";
+    import { formatFileSize } from "#lib/shared/format-file-size.js";
 
     let { data } = $props();
 
@@ -493,11 +494,52 @@
                         class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
                         >{m.documents_source_epub()}</span
                     >
+                {:else if data.contentNode.source_kind === "pdf"}
+                    <span
+                        class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                        >{m.documents_source_pdf()}</span
+                    >
                 {:else}
                     —
                 {/if}
             </dd>
         </dl>
+    {/if}
+
+    {#if data.contentNode.source_files.length > 0}
+        <section class="reading-measure mb-8">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
+                {m.documents_source_files_label()}
+            </h2>
+            <ul class="list-none m-0 p-0">
+                {#each data.contentNode.source_files as file (file.id)}
+                    <li class="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-sm">
+                        <span class="text-gray-900">{file.file_name}</span>
+                        <span
+                            class="text-gray-400"
+                            aria-hidden="true">|</span
+                        >
+                        {#if file.content_type === "application/pdf"}
+                            <a
+                                href="/documents/{data.contentNode.nanoid}/source-files/{file.id}/view/"
+                                class="text-blue-600 no-underline hover:underline">{m.documents_source_files_view()}</a
+                            >
+                            <span
+                                class="text-gray-400"
+                                aria-hidden="true">|</span
+                            >
+                        {/if}
+                        <a
+                            href="/documents/{data.contentNode.nanoid}/source-files/{file.id}/"
+                            class="text-blue-600 no-underline hover:underline"
+                            download={file.file_name}>{m.documents_source_files_download()}</a
+                        >
+                        <span class="text-gray-500">{file.content_type === "application/pdf" ? "PDF" : "EPUB"}</span>
+                        <span class="text-gray-500">{formatFileSize(file.byte_size)}</span>
+                    </li>
+                {/each}
+            </ul>
+        </section>
     {/if}
 
     {#if data.contentNode.sources.length > 0}

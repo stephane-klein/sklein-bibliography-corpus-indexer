@@ -1038,6 +1038,11 @@
                                         class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
                                         >{m.documents_source_epub()}</span
                                     >
+                                {:else if document.source_kind === "pdf"}
+                                    <span
+                                        class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                                        >{m.documents_source_pdf()}</span
+                                    >
                                 {:else}
                                     <span class="text-gray-400">—</span>
                                 {/if}
@@ -1211,6 +1216,11 @@
                                         <span
                                             class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
                                             >{m.documents_source_epub()}</span
+                                        >
+                                    {:else if doc.source_kind === "pdf"}
+                                        <span
+                                            class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                                            >{m.documents_source_pdf()}</span
                                         >
                                     {:else}
                                         <span class="text-gray-400">—</span>

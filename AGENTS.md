@@ -62,6 +62,10 @@ Rules:
   directory. The root node title comes from `config.yaml.title`. `import-books`
   builds the tree from the Markdown file paths and the `00-index.md` pages; it
   never reads `toc.yaml`, which is only input for `epub-to-markdown`.
+- `import-books` uploads the top-level `.epub` and `.pdf` files of each book
+  through the admin API. It never talks to RustFS directly.
+  `--skip-source-files` disables the upload. See
+  [`docs/agents/storage.md`](docs/agents/storage.md).
 - Do not add application code to the CLI package, and do not import
   `$lib/server/...` from it: the package is published without the application.
 - There is no build step; `files` publishes `src/` as-is.
@@ -167,6 +171,12 @@ truncates them and an import from `contents/` and the embedding sidecars
 rebuilds them. The application data (`users`, `api_tokens`, `sessions`,
 `mcp_access_log`, `login_attempts` and the reset/magic-link tokens) must stay
 logged. New corpus tables are unlogged; user or configuration data must not be.
+
+`content_node_source_files` is the exception: it is logged, has no foreign key
+to the unlogged node table, and uses the stable root book slug. It links a book
+to its EPUB/PDF objects in RustFS, which cannot be rebuilt from `contents/` once
+the binaries leave the repository. See
+[`docs/decisions/2026-12_006-rustfs-object-storage.md`](docs/decisions/2026-12_006-rustfs-object-storage.md).
 
 The application connects with `synchronous_commit = off`; `fsync` and
 `full_page_writes` stay on. See
@@ -317,8 +327,9 @@ pitfall, email templates, login flows): see `docs/agents/i18n.md`.
 
 ## Supplementary Documentation
 
-- [`docs/agents/`](docs/agents/) — operational snapshots of subsystems (loaded on demand by the agent), including [`database.md`](docs/agents/database.md) for local SQL access
-  and [`mcp.md`](docs/agents/mcp.md) for the MCP read-only server
+- [`docs/agents/`](docs/agents/) — operational snapshots of subsystems (loaded on demand by the agent), including [`database.md`](docs/agents/database.md) for local SQL access,
+  [`mcp.md`](docs/agents/mcp.md) for the MCP read-only server and
+  [`storage.md`](docs/agents/storage.md) for the RustFS object storage
 - [`docs/decisions/`](docs/decisions/) — architecture decision records
 - `.opencode/skills/new-decision/` — skill for creating new decision records
 

@@ -1,8 +1,7 @@
 ---
+epub_to_markdown_schema: 1
 title: THE FULL PROJECT GUTENBERG™ LICENSE
 path: 13-footnotes/1-the-full-project-gutenbergtm-license
-ancestors:
-  - Footnotes
 href: 1129008759595750428_30107-h-13.html.xhtml#pg-footer-heading
 source: principales-of-political-economy-by-john-stuart-mill.epub
 ---

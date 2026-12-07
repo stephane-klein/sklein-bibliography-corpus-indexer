@@ -27,7 +27,7 @@ index:
 | `migrate-corpus`          | Rewrites sidecars and headers to schema 2, without re-chunking or re-embedding          | no               |
 | `reindex-bm25`            | Rebuilds the BM25 index used by document search                                         | yes              |
 | `import-single-documents` | Imports standalone documents and their chunk embeddings                                 | yes              |
-| `import-books`            | Imports books, their hierarchy and their chunk embeddings                               | yes              |
+| `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
 
 A typical run is `generate-sidecars`, `generate-embeddings`, then one of the two
 import commands. When you upgrade from version 0.1.x, run `migrate-corpus` once
@@ -321,7 +321,9 @@ needs an explicit `slug` and a `derivative` block; see
 Reads each book's `config.yaml` (title, slug, bibliography, excluded files) and
 the Markdown files under `markdown/`, builds the work/part/chapter tree from
 their `path` and their `00-index.md` pages, and sends it to the same sync
-endpoint. Sections with a sidecar and its binary also get their chunks.
+endpoint. Sections with a sidecar and its binary also get their chunks. The
+command also uploads the book's top-level `.epub` and `.pdf` source files to
+the object storage through the admin API.
 
 `toc.yaml` is input for `epub-to-markdown` only. `import-books` never reads it:
 the Markdown file paths give the hierarchy, and every directory stores its title
@@ -333,10 +335,18 @@ Every Markdown file that is not listed in `config.exclude` becomes a node.
 $ sklein-bibliography-corpus-indexer import-books ./contents/books
 $ sklein-bibliography-corpus-indexer import-books ./contents/books/wealth-of-nations --dry-run
 $ sklein-bibliography-corpus-indexer import-books ./contents/books --prune --require-embeddings
+$ sklein-bibliography-corpus-indexer import-books ./contents/books --skip-source-files
 ```
 
 `--prune` deletes book nodes whose slug is no longer in the imported tree. It
 is scoped to the book slug, so it never touches the other books.
+
+Each source file is hashed with SHA-256 and streamed to
+`PUT /api/v1/admin/hierarchical-content-nodes/<slug>/source-files/<file-name>`.
+An unchanged file is not uploaded again. `--skip-source-files` keeps the files
+off the object storage; the Markdown import still runs. When a book's
+`bibliography.source_kind` is `epub` or `pdf` and no local file exists, the
+command logs a warning and continues.
 
 `import-books` currently rejects an explicit `slug` or a `derivative` block in a
 book section. A derived book needs a parallel tree and is not supported yet.

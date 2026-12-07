@@ -1,8 +1,7 @@
 ---
+epub_to_markdown_schema: 1
 title: Chap. I - Of the natural progress of opulence
 path: 6-book-iii-of-the-different-progress-of-opulence-in-different-nations/1-chap-i-of-the-natural-progress-of-opulence
-ancestors:
-  - Book III - Of the different progress of opulence in different nations
 href: 5682792182066254284_38194-h-4.htm.xhtml#pgepubid00257
 source: an-inquiry-into-the-nature-and-causes-of-the-wealth-of-nations-by-smith-and-garnier.epub
 ---

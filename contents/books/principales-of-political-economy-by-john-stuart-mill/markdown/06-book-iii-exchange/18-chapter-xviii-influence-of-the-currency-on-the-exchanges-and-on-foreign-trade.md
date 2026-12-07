@@ -1,8 +1,7 @@
 ---
+epub_to_markdown_schema: 1
 title: Chapter XVIII. Influence Of The Currency On The Exchanges And On Foreign Trade.
 path: 06-book-iii-exchange/18-chapter-xviii-influence-of-the-currency-on-the-exchanges-and-on-foreign-trade
-ancestors:
-  - Book III. Exchange.
 href: 1129008759595750428_30107-h-8.html.xhtml#pgepubid00183
 source: principales-of-political-economy-by-john-stuart-mill.epub
 ---

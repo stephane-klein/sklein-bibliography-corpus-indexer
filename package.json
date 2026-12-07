@@ -25,6 +25,8 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "~4.0.111",
+    "@aws-sdk/client-s3": "~3.1185.0",
+    "@aws-sdk/lib-storage": "~3.1185.0",
     "@modelcontextprotocol/sdk": "~1.30.1",
     "@node-rs/argon2": "~2.2.2",
     "@prometheus-io/client": "~0.16.1",
@@ -53,6 +55,7 @@
     "@inlang/paraglide-js": "~2.29.3",
     "@inlang/plugin-m-function-matcher": "~2.3.4",
     "@inlang/plugin-message-format": "~4.5.5",
+    "@stephane-klein/sklein-bibliography-corpus-indexer-cli": "workspace:*",
     "@sveltejs/adapter-node": "~6.0.0",
     "@sveltejs/kit": "~3.1.0",
     "@unocss/extractor-svelte": "~66.12.0",
@@ -63,7 +66,6 @@
     "npm-package-json-lint": "",
     "prettier": "~3.9.10",
     "prettier-plugin-svelte": "~4.1.1",
-    "@stephane-klein/sklein-bibliography-corpus-indexer-cli": "workspace:*",
     "svelte": "~5.57.3",
     "unocss": "~66.12.0",
     "vite": "~8.3.5"

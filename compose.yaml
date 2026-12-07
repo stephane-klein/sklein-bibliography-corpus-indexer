@@ -19,6 +19,48 @@ services:
       interval: 10s
       start_period: 30s
 
+  rustfs:
+    # S3-compatible object storage for the EPUB and PDF source files.
+    # Pin the version: a RustFS upgrade changes the server, not the data.
+    image: rustfs/rustfs:1.0.7
+    restart: "no"
+    security_opt:
+      - "no-new-privileges:true"
+    # Random host ports on the loopback interface. Pitchfork and
+    # scripts/load_rustfs_variables.sh resolve them at start time.
+    ports:
+      - "127.0.0.1::9000" # S3 API
+      - "127.0.0.1::9001" # console
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: "sklein-corpus"
+      RUSTFS_SECRET_KEY: "change-me-rustfs-dev-secret"
+      RUSTFS_REGION: "us-east-1"
+      # The server checks for a new release at startup by default.
+      RUSTFS_CHECK_UPDATE: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: "info"
+      # Send logs to stdout. The image defaults to /logs, which hides them
+      # from `podman logs` and needs a writable path.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_OBS_LOG_STDOUT_ENABLED: "true"
+    volumes:
+      - rustfs:/data
+    healthcheck:
+      test: ["CMD", "sh", "-c", "curl -fsS http://127.0.0.1:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+
 volumes:
   postgres:
     name: ${COMPOSE_PROJECT_NAME}_postgres
+  rustfs:
+    name: ${COMPOSE_PROJECT_NAME}_rustfs

@@ -19,6 +19,20 @@ run = "pnpm run seed"
 oneshot = true
 depends = ["migrate"]
 
+[daemons.rustfs]
+# S3-compatible object storage for the EPUB and PDF source files.
+# SIGINT: podman-compose only traps that signal.
+run = "podman compose up rustfs"
+stop_signal = { signal = "SIGINT", timeout = "30s" }
+ready_cmd = { run = "mise x -- scripts/check-rustfs-ready.sh", timeout = "60s" }
+auto = ["stop"]
+
+[daemons.rustfs-bucket]
+# Create the private bucket once RustFS answers. The task is idempotent.
+run = "node src/ensure-bucket.js"
+oneshot = true
+depends = ["rustfs"]
+
 [daemons.mailpit]
 # Dev SMTP server + web UI from the mise-managed `mailpit` binary.
 # $PORT0 = SMTP, $PORT1 = web UI; both bump together when occupied.
@@ -35,7 +49,7 @@ auto = ["stop"]
 [daemons.webapp]
 run = "fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
-depends = ["postgres", "seed", "mailpit"]
+depends = ["postgres", "seed", "mailpit", "rustfs", "rustfs-bucket"]
 env = { SMTP_PORT = "{{ daemons.mailpit.ports[0] }}" }
 auto = ["stop"]
 port = { expect = [5173], bump = true }
@@ -56,7 +70,7 @@ stop_signal = { signal = "SIGTERM", timeout = "10s" }
 env = {
     SMTP_PORT = "{{ daemons.mailpit.ports[0] }}"
 }
-depends = ["postgres", "seed", "mailpit", "build"]
+depends = ["postgres", "seed", "mailpit", "build", "rustfs", "rustfs-bucket"]
 port = { expect = [4173], bump = true }
 auto = ["stop"]
 ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT/-/ready", timeout = "5s" }

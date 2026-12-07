@@ -1,7 +1,7 @@
 # sklein-bibliography-corpus-indexer Helm chart
 
 Deploys the sklein-bibliography-corpus-indexer service on Kubernetes with a CloudNativePG PostgreSQL cluster
-in the same namespace.
+and a RustFS object storage service in the same namespace.
 
 The deployment of this chart is tested on the homelab k3s cluster with
 `mise run deploy-helm-test` (see below).
@@ -15,6 +15,8 @@ The container image is published on
 - **Kubernetes cluster** (tested on k3s 1.36)
 - **Helm** 3.8+
 - **CloudNativePG operator** 1.28+ with Kubernetes image volume support
+- **A default StorageClass** that can provision a ReadWriteOnce volume, or set
+  `rustfs.storage.storageClassName`
 
 ## Quick start
 
@@ -63,6 +65,61 @@ the demo account `alice@example.com` / `password123` and a demo MCP token.
 Never enable the seed in production.
 
 ## How it works
+
+### RustFS object storage
+
+The chart deploys RustFS in single-node single-disk mode for the EPUB and PDF
+source files. The service stays private in the namespace: the application
+streams the uploads and downloads, and the browser never reaches RustFS.
+
+- `rustfs.enabled` (default `true`) deploys the service. Set it to `false` to
+  keep the application without object storage; the source file routes then
+  return `503` and the book pages omit the source file links. Upgrading from a
+  0.1.x chart deploys RustFS on the first upgrade; set `rustfs.enabled=false`
+  to keep the previous behaviour.
+- `rustfs.image.tag` pins the image, default `1.0.7`.
+- `rustfs.bucket` names the private bucket, default
+  `sklein-bibliography-corpus-sources`.
+- `rustfs.accessKey` and `rustfs.secretKey` set the credentials. Leave both
+  empty to generate them once; the chart reuses the existing Secret on upgrade.
+- `rustfs.existingSecret` names an existing Secret in the release namespace
+  with `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`. It takes precedence over the
+  two values.
+- `rustfs.storage.size` sizes the data volume, default `10Gi`.
+- `rustfs.storage.storageClassName` selects the StorageClass. Empty uses the
+  cluster default.
+
+The PVC carries `helm.sh/resource-policy: keep`, so `helm uninstall` keeps the
+source files. Deleting the namespace still deletes the volume.
+
+A post-install/post-upgrade Job runs `node src/ensure-bucket.js` with the
+application image. It retries until RustFS answers, then creates the bucket if
+it is missing. The application also creates the bucket lazily on the first
+upload.
+
+The console is not exposed by an Ingress:
+
+```bash
+$ kubectl port-forward svc/sklein-bibliography-corpus-indexer-rustfs 9001:9001
+```
+
+Read the generated credentials from the Secret:
+
+```bash
+$ kubectl get secret sklein-bibliography-corpus-indexer-rustfs \
+    -o jsonpath='{.data.RUSTFS_ACCESS_KEY}' | base64 -d
+$ kubectl get secret sklein-bibliography-corpus-indexer-rustfs \
+    -o jsonpath='{.data.RUSTFS_SECRET_KEY}' | base64 -d
+```
+
+Single-node single-disk mode has no redundancy. Back up the bucket with
+`mc mirror` through a port-forward to port 9000, or snapshot the PVC. See
+[`docs/agents/storage.md`](../../docs/agents/storage.md) for the full
+procedure.
+
+The application accepts uploads up to `app.bodySizeLimit` (default `256M`) and
+streams them to RustFS. The chart raises the application memory limit to 256Mi
+to leave room for the S3 client and its multipart buffers.
 
 ### PostgreSQL connection
 
@@ -217,9 +274,11 @@ values (`PUBLIC_GIT_HASH`, `PUBLIC_GIT_BRANCH`, `PUBLIC_GIT_DATE` and
 
 ### Data retention
 
-`helm uninstall` deletes the CNPG `Cluster` and its PVCs. The chart does not
-configure backups. Take a dump or a volume snapshot before uninstalling the
-release.
+`helm uninstall` deletes the CNPG `Cluster` and its PVCs. It keeps the RustFS
+PVC because it carries `helm.sh/resource-policy: keep`. Deleting the namespace
+removes both. The chart does not configure backups: take a dump or a volume
+snapshot before uninstalling the release, and back up the RustFS bucket with
+`mc mirror` or a PVC snapshot.
 
 ## Managing users (idempotent GitOps)
 

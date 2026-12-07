@@ -1,8 +1,7 @@
 ---
+epub_to_markdown_schema: 1
 title: Chapter XIII. Of International Trade.
 path: 06-book-iii-exchange/13-chapter-xiii-of-international-trade
-ancestors:
-  - Book III. Exchange.
 href: 1129008759595750428_30107-h-7.html.xhtml#pgepubid00160
 source: principales-of-political-economy-by-john-stuart-mill.epub
 ---

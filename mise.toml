@@ -10,7 +10,8 @@ _.path = './node_modules/.bin'
 _.source = [
   { path = '.envrc', cacheable = false },
   { path = 'scripts/load_postgres_variables.sh', tools = true, cacheable = false },
-  { path = 'scripts/load_authelia_variables.sh', tools = true, cacheable = false }
+  { path = 'scripts/load_authelia_variables.sh', tools = true, cacheable = false },
+  { path = 'scripts/load_rustfs_variables.sh', tools = true, cacheable = false }
 ]
 
 [shell_alias]
@@ -117,7 +118,7 @@ dump_file="$(scripts/dump-prod-db.sh)" && scripts/import-prod-db.sh "$dump_file"
 """
 
 [tasks.teardown]
-description = "Stop the supervised daemons, then remove containers and volumes (destructive)"
+description = "Stop the supervised daemons, then remove containers and volumes, including the local RustFS source files (destructive)"
 run = """
 pitchfork stop --local
 podman compose down -v --remove-orphans
@@ -125,6 +126,18 @@ podman compose down -v --remove-orphans
 
 [tasks.clean]
 run = "psql \"${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL}\" < sqls/clean.sql"
+
+[tasks.ensure-bucket]
+description = "Create the local RustFS bucket when it is missing"
+run = "node src/ensure-bucket.js"
+
+[tasks.rustfs-console-url]
+description = "Print the local RustFS console URL"
+run = 'echo "http://127.0.0.1:$(podman compose port rustfs 9001 | awk -F: "{print \$NF}")"'
+
+[tasks.test-rustfs]
+description = "Put, get and delete a small object in the local RustFS bucket"
+run = "node scripts/smoke-rustfs.mjs"
 
 [tasks.enter-in-pg]
 run = "psql \"${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL}\""
