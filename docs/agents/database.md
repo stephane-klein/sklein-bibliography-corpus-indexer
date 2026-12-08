@@ -62,6 +62,16 @@ stack). The read-only setting is a guard rail, not a security boundary: a
 superuser can still turn it off inside the statement. Use `execute-write-sql`
 only when a write is intended.
 
+## Database cursors
+
+`src/lib/server/pg.js` records query durations through the `postgres:query`
+diagnostics channel, so every query is measured: tagged templates, `unsafe()`,
+`file()`, `forEach()`, `cursor(rows, fn)` and the async iterator form
+(``for await (const rows of sql`...`.cursor())``).
+
+For batched processing, return `sql.CLOSE` from the `cursor(rows, fn)` callback
+to stop early.
+
 ## Unlogged corpus and rebuild
 
 `hierarchical_content_nodes`, `content_chunks`, `content_node_sources` and

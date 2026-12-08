@@ -1,3 +1,4 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import postgres from "postgres";
 
 import { logger } from "./logger.js";
@@ -8,7 +9,7 @@ import { onShutdown } from "./lifecycle.js";
 const POSTGRES_URL = process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL;
 export const POSTGRES_SCHEMA = process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_SCHEMA || "public";
 
-const raw = postgres(POSTGRES_URL, {
+export const sql = postgres(POSTGRES_URL, {
     idle_timeout: 30,
     connection: {
         search_path: POSTGRES_SCHEMA,
@@ -27,105 +28,32 @@ const raw = postgres(POSTGRES_URL, {
     onnotice: (notice) => logger.debug({ ...notice }, "PostgreSQL notice"),
 });
 
-const INSTRUMENTED = Symbol("instrumented");
+// postgres.js publishes every query on this tracing channel. Subscribing is
+// enough: no query object is patched, and nothing is published while nobody
+// listens. `start` runs in the async context of the caller, so the request
+// store is the one from the code that made the query.
+const queryChannel = tracingChannel("postgres:query");
+const requestStores = new WeakMap();
 
-function wrapQuery(query, sqlStr) {
-    let startedAt = 0;
-    let endTimer = null;
-    let store = null;
-    let recorded = false;
+const subscription = {
+    start(context) {
+        requestStores.set(context, getMetrics());
+    },
+    asyncEnd(context) {
+        const store = requestStores.get(context);
+        requestStores.delete(context);
 
-    function record() {
-        if (recorded || endTimer === null) return;
-        recorded = true;
-        endTimer();
-        endTimer = null;
-        store?.queries.push({ durationMs: performance.now() - startedAt });
-    }
+        if (context.queued == null || context.complete == null) return;
 
-    const originalHandle = query.handle;
-    const originalResolve = query.resolve;
-    const originalReject = query.reject;
+        const durationMs = context.complete - context.queued;
 
-    query.handle = function () {
-        if (endTimer === null) {
-            startedAt = performance.now();
-            endTimer = sqlDuration.startTimer({ query: sqlStr });
-            // Capture the request store here: resolve() may run in the
-            // connection's async context, not the request's.
-            store = getMetrics();
-        }
-        return originalHandle.apply(this, arguments);
-    };
+        sqlDuration.observe({ query: String(context.query ?? "").slice(0, 50) }, durationMs / 1000);
+        store?.queries.push({ durationMs });
+    },
+};
 
-    query.resolve = function (value) {
-        record();
-        return originalResolve.call(this, value);
-    };
-
-    query.reject = function (error) {
-        record();
-        return originalReject.call(this, error);
-    };
-
-    return query;
-}
-
-function instrumentSql(instance) {
-    if (instance[INSTRUMENTED]) return instance;
-    instance[INSTRUMENTED] = true;
-
-    return new Proxy(instance, {
-        apply(target, thisArg, args) {
-            const query = Reflect.apply(target, thisArg, args);
-            const sqlStr = String(args[0]?.[0] ?? "").slice(0, 50);
-            return wrapQuery(query, sqlStr);
-        },
-        get(target, prop, receiver) {
-            if (prop === INSTRUMENTED) return true;
-
-            const value = Reflect.get(target, prop, receiver);
-            if (typeof value !== "function") return value;
-
-            if (prop === "unsafe" || prop === "file") {
-                return function (...args) {
-                    const sqlStr = String(args[0] ?? "").slice(0, 50);
-                    const query = value.apply(target, args);
-                    return wrapQuery(query, sqlStr);
-                };
-            }
-
-            if (prop === "begin") {
-                return function (callback, ...rest) {
-                    return value.call(
-                        target,
-                        (scopedSql, ...cbArgs) => callback(instrumentSql(scopedSql), ...cbArgs),
-                        ...rest,
-                    );
-                };
-            }
-
-            if (prop === "reserve") {
-                return async function (...args) {
-                    const reserved = await value.apply(target, args);
-
-                    // postgres.js 3.x returns a callable reserved connection and
-                    // has no separate `.sql` property. 4.x does. Instrument it
-                    // when it exists so a reserved query is measured too.
-                    if (reserved.sql) {
-                        reserved.sql = instrumentSql(reserved.sql);
-                    }
-
-                    return reserved;
-                };
-            }
-
-            return value;
-        },
-    });
-}
-
-export const sql = instrumentSql(raw);
+queryChannel.subscribe(subscription);
+import.meta.hot?.dispose(() => queryChannel.unsubscribe(subscription));
 
 onShutdown(() => sql.end({ timeout: 5 }));
 
