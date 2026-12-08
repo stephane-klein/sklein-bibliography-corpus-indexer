@@ -28,7 +28,16 @@ export async function isLoginThrottled({ ip, email, action }) {
     return byIp >= LOGIN_MAX_ATTEMPTS || byEmail >= LOGIN_MAX_ATTEMPTS;
 }
 
-export async function clearLoginAttempts({ ip, email }) {
+export async function clearLoginAttempts({ ip, email, action = null }) {
+    if (action) {
+        await sql`
+            DELETE FROM login_attempts
+            WHERE action = ${action}
+              AND (ip = ${ip} OR email = ${email})
+        `;
+        return;
+    }
+
     await sql`
         DELETE FROM login_attempts
         WHERE ip = ${ip} OR email = ${email}

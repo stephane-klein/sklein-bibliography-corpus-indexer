@@ -215,6 +215,18 @@ if (authError) return authError;
 by `#lib/server/problem.js`) or `null`. Do not hand-roll the `event.locals.user`
 check inline.
 
+The OPDS routes are the exception. KOReader sends HTTP Basic, not a session
+cookie or a Bearer token. `GET /opds`, `/opds/books` and `/opds/download/...`
+call `requireOpdsUser(event)` from `#lib/server/opds-auth.js`. It accepts a
+session, a Bearer token or the account email and password, and returns either
+`{ user }` or `{ response }` with the `WWW-Authenticate` header. See
+[`docs/agents/opds.md`](docs/agents/opds.md).
+
+`GET /opds` also serves a public HTML documentation page. SvelteKit returns the
+page when the request accepts `text/html`, and the Atom feed otherwise. Both
+responses set `Vary` to `Origin, Accept`, so a cache must key on the header. The page is
+public on purpose; the feed keeps the Basic authentication.
+
 ### Library code layout
 
 Library code is split by where it is allowed to run:
@@ -328,8 +340,9 @@ pitfall, email templates, login flows): see `docs/agents/i18n.md`.
 ## Supplementary Documentation
 
 - [`docs/agents/`](docs/agents/) — operational snapshots of subsystems (loaded on demand by the agent), including [`database.md`](docs/agents/database.md) for local SQL access,
-  [`mcp.md`](docs/agents/mcp.md) for the MCP read-only server and
-  [`storage.md`](docs/agents/storage.md) for the RustFS object storage
+  [`mcp.md`](docs/agents/mcp.md) for the MCP read-only server,
+  [`storage.md`](docs/agents/storage.md) for the RustFS object storage and
+  [`opds.md`](docs/agents/opds.md) for the KOReader OPDS catalog
 - [`docs/decisions/`](docs/decisions/) — architecture decision records
 - `.opencode/skills/new-decision/` — skill for creating new decision records
 

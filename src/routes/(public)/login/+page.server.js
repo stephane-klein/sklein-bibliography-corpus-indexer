@@ -1,5 +1,11 @@
 import { fail, redirect } from "@sveltejs/kit";
-import { createSession, createMagicLoginToken, setSessionCookie, verifyPassword } from "#lib/server/auth.js";
+import {
+    createSession,
+    createMagicLoginToken,
+    setSessionCookie,
+    equalizePasswordCheckTiming,
+    verifyPassword,
+} from "#lib/server/auth.js";
 import { isMailAvailable, sendMail } from "#lib/server/mailer.js";
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";
@@ -8,12 +14,6 @@ import { isAutheliaConfigured } from "#lib/server/oidc.js";
 import { clearLoginAttempts, isLoginThrottled, registerLoginAttempt } from "#lib/server/rate-limit.js";
 
 const THROTTLE_MESSAGE = "Too many sign-in attempts. Please try again later.";
-
-// Pre-computed argon2id hash of a random throwaway password. Used to equalize
-// the sign-in response time for unknown or deactivated accounts, so an attacker
-// cannot tell them apart from a wrong-password attempt via timing.
-const DUMMY_PASSWORD_HASH =
-    "$argon2id$v=19$m=19456,t=2,p=1$sENEdrILccNy8aqBBjVPJw$kS58d2BzFhnRKMWzNCOEYGNWgHzj5eiUU6glyw58hdg";
 
 export function load() {
     return {
@@ -48,13 +48,13 @@ export const actions = {
             // Equalize response time: run a real argon2 verification against a
             // dummy hash so unknown accounts are indistinguishable from a
             // wrong-password attempt on an existing account.
-            await verifyPassword(DUMMY_PASSWORD_HASH, password);
+            await equalizePasswordCheckTiming(password);
             await registerLoginAttempt({ ip, email, action: "password", success: false });
             return fail(400, { error: GENERIC_ERROR });
         }
 
         if (!user.is_active) {
-            await verifyPassword(DUMMY_PASSWORD_HASH, password);
+            await equalizePasswordCheckTiming(password);
             await registerLoginAttempt({ ip, email, action: "password", success: false });
             return fail(400, { error: GENERIC_ERROR });
         }

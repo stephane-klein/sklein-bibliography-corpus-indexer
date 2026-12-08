@@ -264,6 +264,40 @@ render without source file links, and the upload and download routes return
 `503`. See [`docs/agents/storage.md`](docs/agents/storage.md) for the Helm
 configuration, the backup procedure and the troubleshooting notes.
 
+### KOReader OPDS catalog
+
+The application serves a dynamic OPDS catalog of the books that have an EPUB or
+PDF source file. The feed is built from PostgreSQL on each request, and the
+files are streamed from RustFS. There is no static export.
+
+- `GET /opds` — navigation feed, to add in KOReader.
+- `GET /opds/books?page=N` — acquisition feed, 50 books per page.
+- `GET /opds/download/<file-id>` — EPUB or PDF download.
+
+KOReader uses HTTP Basic. Set the user name to the account email and the
+password to the account password or an API token. Serve the endpoint over
+HTTPS. An OIDC-only account can set a local password from `/my/password`.
+
+Open `https://<host>/opds` in a browser to read the setup page. The same URL
+returns the Atom feed to KOReader, because SvelteKit chooses the page only for
+requests that accept `text/html`.
+
+```text
+KOReader → OPDS catalog → add catalog
+URL:      https://<host>/opds
+Username: <account email>
+Password: <account password or API token>
+```
+
+For a terminal client test, run `mise run shelfline` after
+`pitchfork start webapp`. The task uses the development seed account and stores
+downloads in `tmp/shelfline/library`.
+
+The catalog does not include the standalone Markdown documents yet, because
+they have no EPUB file. Covers, OPDS search and progress synchronization are
+not implemented. See [`docs/agents/opds.md`](docs/agents/opds.md) for the setup,
+the troubleshooting and the security notes.
+
 ### Derived documents
 
 A Markdown file with a `derivative` frontmatter block is imported as a derived

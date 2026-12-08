@@ -30,6 +30,11 @@
                 >
                 |
                 <a
+                    href="/opds"
+                    class="text-gray-500 no-underline hover:underline">{m.footer_opds()}</a
+                >
+                |
+                <a
                     href="/api/reference"
                     class="text-gray-500 no-underline hover:underline">{m.footer_api()}</a
                 >

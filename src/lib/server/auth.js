@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import { sql } from "./pg.js";
 
-export { hashPassword, verifyPassword } from "./password.js";
+export { hashPassword, equalizePasswordCheckTiming, verifyPassword } from "./password.js";
 
 export const SESSION_COOKIE_NAME = "session";
 export const SESSION_EXPIRES_IN_MS = 1000 * 60 * 60 * 24 * 30;

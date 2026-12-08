@@ -383,13 +383,14 @@ CREATE TABLE magic_link_tokens (
 
 CREATE INDEX idx_magic_link_tokens_user_id ON magic_link_tokens (user_id);
 
--- Anti-brute-force: records sign-in attempts (password + magic link) so the
--- server can throttle repeated failures per client IP and per email.
+-- Anti-brute-force: records sign-in attempts (password, magic link and OPDS
+-- Basic auth) so the server can throttle repeated failures per client IP and
+-- per email.
 CREATE TABLE IF NOT EXISTS login_attempts (
     id           BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ip           TEXT         NOT NULL,
     email        TEXT         NOT NULL,
-    action       TEXT         NOT NULL CHECK (action IN ('password', 'magic_link')),
+    action       TEXT         NOT NULL CHECK (action IN ('password', 'magic_link', 'opds')),
     success      BOOLEAN      NOT NULL,
     attempted_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
