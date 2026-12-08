@@ -255,8 +255,8 @@
   "documents_filter_content_derivatives": "Dérivés seulement",
   "documents_filter_type_books": "Seulement les livres",
   "documents_filter_type_documents": "Seulement les documents",
-  "documents_filter_type_selected": "{name} sélectionné.",
-  "documents_filter_type_list_active": [
+  "documents_filter_option_selected": "{name} sélectionné.",
+  "documents_filter_option_list_active": [
     {
       "declarations": ["input name", "input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
@@ -266,7 +266,7 @@
       }
     }
   ],
-  "documents_filter_type_input_focused": "Utilisez les flèches pour parcourir la liste.",
+  "documents_filter_option_input_focused": "Utilisez les flèches pour parcourir la liste.",
   "documents_filter_title": "Titre",
   "documents_filter_submit": "Filtrer",
   "documents_filters_help": "Le sélecteur Auteurs, le champ Titre et le sélecteur Type définissent la sélection. Le sélecteur Contenu la limite aux sources ou aux dérivés. Un document correspond s'il a l'un des auteurs sélectionnés, si son titre contient tous les mots du filtre et si son type est celui choisi ; un chapitre compte comme faisant partie de son livre. Les accents sont ignorés.",

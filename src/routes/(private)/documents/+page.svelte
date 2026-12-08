@@ -161,6 +161,15 @@
         { value: "document", label: m.documents_filter_type_documents() },
         { value: "book", label: m.documents_filter_type_books() },
     ]);
+    const contentPickerOptions = $derived([
+        { value: "sources", label: m.documents_filter_content_sources() },
+        { value: "all", label: m.documents_filter_content_all() },
+        { value: "derivatives", label: m.documents_filter_content_derivatives() },
+    ]);
+    const pageSizeOptions = $derived([
+        { value: DOCUMENTS_PAGE_SIZE_AUTO, label: m.documents_page_size_auto() },
+        ...DOCUMENTS_PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: String(size) })),
+    ]);
 
     // Svelecte announces its selection and its dropdown in a live region. These
     // messages keep that text in the page language instead of the library
@@ -182,14 +191,14 @@
         };
     }
 
-    function typePickerI18n() {
+    function pickerI18n(label) {
         return {
-            aria_label: m.documents_filter_type(),
-            aria_selected: (kinds) =>
-                kinds.length === 0 ? "" : m.documents_filter_type_selected({ name: kinds.join(", ") }),
+            aria_label: label,
+            aria_selected: (labels) =>
+                labels.length === 0 ? "" : m.documents_filter_option_selected({ name: labels.join(", ") }),
             aria_listActive: (option, labelField, count) =>
-                m.documents_filter_type_list_active({ name: option[labelField], count }),
-            aria_inputFocused: () => m.documents_filter_type_input_focused(),
+                m.documents_filter_option_list_active({ name: option[labelField], count }),
+            aria_inputFocused: () => m.documents_filter_option_input_focused(),
         };
     }
 
@@ -696,14 +705,14 @@
 {/snippet}
 
 {#snippet typeSelect()}
-    <div class="filter-picker type-picker">
+    <div class="filter-picker static-picker">
         <Svelecte
             inputId="kind"
             options={typePickerOptions}
             bind:value={kind}
             searchable={false}
             placeholder={m.documents_filter_type_any()}
-            i18n={typePickerI18n()}
+            i18n={pickerI18n(m.documents_filter_type())}
         />
         <input
             type="hidden"
@@ -714,17 +723,16 @@
 {/snippet}
 
 {#snippet contentSelect()}
-    <div class="filter-picker">
-        <select
-            id="content"
+    <div class="filter-picker static-picker">
+        <Svelecte
+            inputId="content"
             name="content"
+            options={contentPickerOptions}
             bind:value={content}
-            class="w-full px-2 py-1.5 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
-        >
-            <option value="sources">{m.documents_filter_content_sources()}</option>
-            <option value="all">{m.documents_filter_content_all()}</option>
-            <option value="derivatives">{m.documents_filter_content_derivatives()}</option>
-        </select>
+            searchable={false}
+            placeholder={m.documents_filter_content_sources()}
+            i18n={pickerI18n(m.documents_filter_content())}
+        />
     </div>
 {/snippet}
 
@@ -793,17 +801,17 @@
         class="flex items-center gap-2 text-gray-600"
     >
         {m.documents_page_size_label()}
-        <select
-            id="page-size"
-            value={pageSizePreference}
-            onchange={(event) => changePageSizePreference(event.currentTarget.value)}
-            class="px-2 py-1 border border-gray-300 rounded-sm text-[13px] text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
-        >
-            <option value={DOCUMENTS_PAGE_SIZE_AUTO}>{m.documents_page_size_auto()}</option>
-            {#each DOCUMENTS_PAGE_SIZE_OPTIONS as option (option)}
-                <option value={String(option)}>{option}</option>
-            {/each}
-        </select>
+        <div class="filter-picker static-picker page-size-picker">
+            <Svelecte
+                inputId="page-size"
+                options={pageSizeOptions}
+                value={pageSizePreference}
+                emitValues
+                searchable={false}
+                onChange={(value) => changePageSizePreference(value)}
+                i18n={pickerI18n(m.documents_page_size_label())}
+            />
+        </div>
     </label>
 {/snippet}
 
@@ -1258,12 +1266,17 @@
     }
 
     .filter-picker {
-        --sv-min-height: 32px;
+        --sv-min-height: 34px;
         --sv-border: 1px solid #d1d5db;
         --sv-border-radius: 3px;
         --sv-bg: #fff;
         --sv-control-bg: #fff;
         --sv-placeholder-color: #9ca3af;
+        --sv-icon-color: #9ca3af;
+        --sv-icon-color-hover: #4b5563;
+        --sv-icon-size: 16px;
+        --sv-general-padding: 8px;
+        --sv-selection-gap: 6px;
         --sv-item-selected-bg: #f3f4f6;
         --sv-item-btn-bg: #f3f4f6;
         --sv-item-btn-bg-hover: #e5e7eb;
@@ -1274,17 +1287,46 @@
         font-size: 14px;
     }
 
+    /* The four pickers share one skin: same height, same border, same 16px
+       chevron and same focus ring. */
+    .filter-picker :global(.sv-control--selection) {
+        padding-left: 8px;
+    }
+
+    /* With no author selected, Svelecte still reserves the clear button and
+       its separator. Hiding both keeps the chevron aligned with the other
+       pickers. */
+    .filter-picker :global(.svelecte.is-empty .sv-btn-separator),
+    .filter-picker :global(.svelecte.is-empty .sv-btn-indicator[data-action="deselect"]) {
+        display: none;
+    }
+
     .filter-picker :global(.svelecte.is-focused .sv-control) {
         outline: 2px solid #2563eb;
         outline-offset: -1px;
         border-color: #2563eb;
     }
 
-    /* The type picker is not searchable. Svelecte still focuses its internal
-       read-only input, which would show a caret and a text cursor. */
-    .type-picker :global(.sv-input--text) {
+    /* The type, content and page-size pickers are not searchable. Svelecte
+       still focuses their internal read-only input, which would show a caret
+       and a text cursor. */
+    .static-picker :global(.sv-input--text) {
         caret-color: transparent;
         cursor: pointer;
+    }
+
+    /* The page-size picker keeps the compact scale of the results header. */
+    .page-size-picker {
+        --sv-min-height: 30px;
+        --sv-icon-size: 14px;
+        --sv-general-padding: 7px;
+        --sv-selection-gap: 4px;
+        width: 11rem;
+        font-size: 13px;
+    }
+
+    .page-size-picker :global(.sv-control--selection) {
+        padding-left: 6px;
     }
 
     /* Type and Content share the first row. The second column reserves the
