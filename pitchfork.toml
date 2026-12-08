@@ -50,7 +50,10 @@ auto = ["stop"]
 run = "fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
 depends = ["postgres", "seed", "mailpit", "rustfs", "rustfs-bucket"]
-env = { SMTP_PORT = "{{ daemons.mailpit.ports[0] }}" }
+env = {
+    SMTP_PORT = "{{ daemons.mailpit.ports[0] }}",
+    DEVTOOLS_ALLOWED_ORIGINS = "{{ url }}"
+}
 auto = ["stop"]
 port = { expect = [5173], bump = true }
 ready_cmd = { run = "./scripts/check-webapp-ready.sh", timeout = "5s" }
