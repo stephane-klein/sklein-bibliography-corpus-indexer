@@ -25,6 +25,30 @@ This project uses **ESLint** with `eslint-plugin-svelte` for linting and
 
 Configuration: `eslint.config.js`, `prettier.config.js`
 
+## Application Architecture
+
+**The label must be true.** The URL names a page, the route directory mirrors the
+URL, the table names the data, the function names the operation. A label that
+promises something the code does not do is a defect, even when the code works.
+
+- Organize by visible feature, never by technical layer. A page owns its
+  components and helpers in `_components/` next to the route. `src/lib/` is for
+  code several pages share.
+- No Clean Architecture, no hexagonal architecture, no tactical DDD, no ORM, no
+  service layer, no repository, no DTO, no mapper, no dependency injection, no
+  database mock.
+- A write stays in the route handler when it is one statement with one caller. It
+  becomes a stored function when several statements must commit together, when
+  several callers share it, or when it builds a page render's document.
+- Declare every side effect in the schema: a cascade, a trigger, a generated
+  column.
+- Keep table and column names literal. A query builder may assemble filter
+  clauses; never build an identifier from data.
+
+Read `docs/agents/application-architecture.md` before changing the database, the
+route layout or the write path. Rationale:
+[ADR 008](docs/decisions/2026-12_008-application-architecture.md).
+
 ## CLI Package
 
 The corpus commands live in `packages/cli`, published on npm as

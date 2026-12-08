@@ -13,3 +13,4 @@ decision month and `NNN` is a zero-padded sequence number.
 - [`2026-12_004-unlogged-corpus.md`](./2026-12_004-unlogged-corpus.md) — Treat the derived corpus as unlogged data
 - [`2026-12_005-document-citation-anchors.md`](./2026-12_005-document-citation-anchors.md) — Chunk anchors for document citations
 - [`2026-12_006-rustfs-object-storage.md`](./2026-12_006-rustfs-object-storage.md) — Store book source files in RustFS object storage
+- [`2026-12_008-application-architecture.md`](./2026-12_008-application-architecture.md) — Application architecture: URL and database schema rather than technical layers
