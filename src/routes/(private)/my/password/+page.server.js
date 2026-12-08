@@ -1,5 +1,5 @@
 import { fail } from "@sveltejs/kit";
-import { createPasswordResetToken, hashPassword, verifyPassword } from "#lib/server/auth.js";
+import { createPasswordResetToken, hashPassword, verifyPassword } from "#lib/server/auth/index.js";
 import { renderEmail } from "#lib/server/email/index.js";
 import { logger } from "#lib/server/logger.js";
 import { isMailAvailable, sendMail } from "#lib/server/mailer.js";

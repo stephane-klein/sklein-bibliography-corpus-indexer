@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { isSignupEnabled } from "../src/lib/server/signup.js";
+import { isSignupEnabled } from "../src/lib/server/auth/signup.js";
 
 test("signup is closed by default", () => {
     assert.equal(isSignupEnabled({}), false);

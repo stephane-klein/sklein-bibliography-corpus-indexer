@@ -1,5 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import { createAuthorizationURL } from "#lib/server/oidc.js";
+import { createAuthorizationURL } from "#lib/server/auth/oidc.js";
 import { logger } from "#lib/server/logger.js";
 
 export async function GET({ cookies }) {

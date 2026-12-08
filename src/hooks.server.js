@@ -2,12 +2,12 @@ import { sequence } from "@sveltejs/kit/hooks";
 import { dev } from "$app/env";
 import { getTextDirection, serverAsyncLocalStorage } from "#lib/paraglide/runtime.js";
 import { paraglideMiddleware } from "#lib/paraglide/server.js";
-import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth.js";
+import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth/index.js";
 import { logger } from "#lib/server/logger.js";
 import { renderDuration } from "#lib/server/metrics.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
 import { installShutdown } from "#lib/server/lifecycle.js";
-import { logAutheliaConfig } from "#lib/server/oidc.js";
+import { logAutheliaConfig } from "#lib/server/auth/oidc.js";
 import { verifySmtpConnection } from "#lib/server/mailer.js";
 
 export const init = () => {

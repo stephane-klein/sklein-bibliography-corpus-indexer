@@ -1,5 +1,5 @@
 import { safeParse } from "valibot";
-import { generateApiTokenSecret, generateId, hashPassword, hashToken } from "#lib/server/auth.js";
+import { generateApiTokenSecret, generateId, hashPassword, hashToken } from "#lib/server/auth/index.js";
 import { planApiTokenChange } from "#lib/server/api-token-sync.js";
 import { sql } from "#lib/server/pg.js";
 import { userSyncUpsertSchema } from "#lib/schemas/user.js";

@@ -1,4 +1,4 @@
-import { requireUser } from "#lib/server/require-user.js";
+import { requireUser } from "#lib/server/auth/require-user.js";
 import { sql } from "#lib/server/pg.js";
 
 // The page keeps the trailing slash of every document URL. An endpoint does not

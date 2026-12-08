@@ -1,6 +1,6 @@
 import { dev } from "$app/env";
 import { fail } from "@sveltejs/kit";
-import { createPasswordResetToken } from "#lib/server/auth.js";
+import { createPasswordResetToken } from "#lib/server/auth/index.js";
 import { isMailAvailable, sendMail } from "#lib/server/mailer.js";
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";

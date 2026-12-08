@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { logger } from "./logger.js";
+import { logger } from "../logger.js";
 
 const issuer = process.env.AUTHELIA_ISSUER;
 const clientId = process.env.AUTHELIA_CLIENT_ID;

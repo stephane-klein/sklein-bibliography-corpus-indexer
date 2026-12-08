@@ -1,7 +1,7 @@
 import { redirect } from "@sveltejs/kit";
-import { createSession, setSessionCookie } from "#lib/server/auth.js";
+import { createSession, setSessionCookie } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
-import { validateAuthorizationCode, getUserInfoEndpoint } from "#lib/server/oidc.js";
+import { validateAuthorizationCode, getUserInfoEndpoint } from "#lib/server/auth/oidc.js";
 import { logger } from "#lib/server/logger.js";
 
 export async function GET({ url: reqUrl, cookies }) {

@@ -1,7 +1,12 @@
 import { sql } from "#lib/server/pg.js";
-import { validateApiToken, equalizePasswordCheckTiming, verifyPassword } from "#lib/server/auth.js";
+import { validateApiToken, equalizePasswordCheckTiming, verifyPassword } from "#lib/server/auth/index.js";
 import { parseBasicAuthorization } from "#lib/server/basic-auth.js";
-import { LOGIN_WINDOW_MS, clearLoginAttempts, isLoginThrottled, registerLoginAttempt } from "#lib/server/rate-limit.js";
+import {
+    LOGIN_WINDOW_MS,
+    clearLoginAttempts,
+    isLoginThrottled,
+    registerLoginAttempt,
+} from "#lib/server/auth/rate-limit.js";
 
 // KOReader only speaks HTTP Basic on its OPDS catalogs. It sends the account
 // email as the user name and the password (or an API token) as the password.

@@ -5,13 +5,13 @@ import {
     setSessionCookie,
     equalizePasswordCheckTiming,
     verifyPassword,
-} from "#lib/server/auth.js";
+} from "#lib/server/auth/index.js";
 import { isMailAvailable, sendMail } from "#lib/server/mailer.js";
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";
 import { renderEmail } from "#lib/server/email/index.js";
-import { isAutheliaConfigured } from "#lib/server/oidc.js";
-import { clearLoginAttempts, isLoginThrottled, registerLoginAttempt } from "#lib/server/rate-limit.js";
+import { isAutheliaConfigured } from "#lib/server/auth/oidc.js";
+import { clearLoginAttempts, isLoginThrottled, registerLoginAttempt } from "#lib/server/auth/rate-limit.js";
 
 const THROTTLE_MESSAGE = "Too many sign-in attempts. Please try again later.";
 

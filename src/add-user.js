@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
-import { hashPassword, generateId } from "./lib/server/auth.js";
+import { hashPassword, generateId } from "./lib/server/auth/index.js";
 import { logger } from "./lib/server/logger.js";
 import { sql, waitForDb } from "./lib/server/pg.js";
 

@@ -1,5 +1,5 @@
 import { safeParse } from "valibot";
-import { hashPassword } from "#lib/server/auth.js";
+import { hashPassword } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
 import { userPatchSchema } from "#lib/schemas/user.js";
 import { problem } from "#lib/server/problem.js";

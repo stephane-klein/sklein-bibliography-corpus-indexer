@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { sql } from "./pg.js";
+import { sql } from "../pg.js";
 
 export { hashPassword, equalizePasswordCheckTiming, verifyPassword } from "./password.js";
 

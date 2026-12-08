@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
-import { hashPassword } from "./lib/server/password.js";
+import { hashPassword } from "./lib/server/auth/password.js";
 
 const argv = yargs(hideBin(process.argv))
     .option("password", {

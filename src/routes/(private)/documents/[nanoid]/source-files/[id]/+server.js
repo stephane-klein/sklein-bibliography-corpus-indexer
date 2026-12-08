@@ -1,5 +1,5 @@
 import { problem } from "#lib/server/problem.js";
-import { requireUser } from "#lib/server/require-user.js";
+import { requireUser } from "#lib/server/auth/require-user.js";
 import { findSourceFile, streamSourceFile } from "#lib/server/source-files.js";
 import { isStorageConfigured } from "#lib/server/storage.js";
 

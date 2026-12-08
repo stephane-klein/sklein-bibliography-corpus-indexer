@@ -1,4 +1,4 @@
-import { sql } from "./pg.js";
+import { sql } from "../pg.js";
 
 export const LOGIN_MAX_ATTEMPTS = parseInt(process.env.LOGIN_MAX_ATTEMPTS || "5", 10);
 export const LOGIN_WINDOW_MS = parseInt(process.env.LOGIN_WINDOW_MS || String(15 * 60 * 1000), 10);

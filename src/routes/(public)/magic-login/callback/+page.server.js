@@ -1,5 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import { createSession, setSessionCookie, validateMagicLoginToken } from "#lib/server/auth.js";
+import { createSession, setSessionCookie, validateMagicLoginToken } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
 
 export async function load({ url, cookies }) {
