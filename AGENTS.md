@@ -286,34 +286,22 @@ The production image runs `node /app/build/index.js` via the `serve` command in 
 
 ## Node.js Paradigms
 
-### Code style
+Before writing or refactoring JavaScript, read
+[`docs/agents/node-paradigms.md`](docs/agents/node-paradigms.md). It holds the
+rules, the before/after examples, the approved exceptions and the review
+questions.
 
-- Inline simple logic: prefer inline expressions over extracting helper functions for trivial operations (e.g., single `await sql` calls).
-- Extract functions only when code reuse, readability, or testability genuinely benefits.
+- Compose instead of looping: use `map`, `filter`, `reduce` or `flatMap`.
+- Do not mutate: no `.push()` when `map()` builds the value.
+- Name every callback argument and every binding that carries meaning.
+- Separate the decision from the effect; see `planApiTokenChange()` and
+  `planUserSync()`.
+- Inline trivial logic; extract a function when it is reused or makes the code
+  testable.
+- Write multi-column SQL lists one column per line.
 
-### Functional style
-
-- Prefer chaining `.map()`, `.filter()`, `.reduce()`, `.forEach()` over imperative loops.
-- Avoid intermediate variables without semantic value (_expression-oriented_):
-  prefer `getMonths().map(...)` to `const months = getMonths(); months.map(...)`.
-  Prefer `(await Promise.all(...)).forEach(...)` to `const results = []; for (...)`.
-  If a step is complex, prefer a comment over a superfluous variable.
-- Avoid mutations: no `.push()` in a loop if `.map()` suffices (_immutability_).
-
-### Import naming
-
-When a module exports generic names (e.g., `runWithMetrics`, `summarize`) that
-only make sense within the module's domain, use `as` at the import site to make
-the domain explicit:
-
-```js
-import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
-```
-
-### To avoid
-
-- Tacit programming / point-free style: always explicitly name function arguments.
-  Prefer `[1,2,3].map(n => add1(n))` to `[1,2,3].map(add1)`.
+`pnpm check` and `pnpm test` pass. For a refactor, the diff changes no observable
+behavior.
 
 ## OpenAPI Spec Sync
 
