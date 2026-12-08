@@ -341,7 +341,7 @@
   "my_tokens_expired": "Expiré",
   "my_tokens_revoke": "révoquer",
   "my_tokens_revoke_confirm": "Révoquer ce jeton ?",
-  "mcp_doc_link": "Serveur MCP en lecture seule",
+  "mcp_doc_link": "Documentation du serveur MCP",
   "mcp_log_title": "Journal d'accès MCP",
   "mcp_log_subtitle": "Seuls vos appels sont affichés.",
   "mcp_log_range": "Période :",

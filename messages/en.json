@@ -341,7 +341,7 @@
   "my_tokens_expired": "Expired",
   "my_tokens_revoke": "revoke",
   "my_tokens_revoke_confirm": "Revoke this token?",
-  "mcp_doc_link": "MCP read-only server",
+  "mcp_doc_link": "MCP server documentation",
   "mcp_log_title": "MCP access log",
   "mcp_log_subtitle": "Only your calls are shown.",
   "mcp_log_range": "Range:",

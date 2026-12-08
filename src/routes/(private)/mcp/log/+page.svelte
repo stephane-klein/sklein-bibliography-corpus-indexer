@@ -170,15 +170,14 @@
 </svelte:head>
 
 <main class="page px-5 pt-9 pb-24">
-    <h1 class="text-xl font-bold mb-1 tracking-tight">{m.mcp_log_title()}</h1>
-    <p class="mb-6 text-sm text-gray-500">
-        {m.mcp_log_subtitle()}
-        <span class="text-gray-300">·</span>
+    <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h1 class="text-xl font-bold tracking-tight">{m.mcp_log_title()}</h1>
         <a
             href="/mcp/"
-            class="text-blue-600 hover:underline">{m.mcp_doc_link()}</a
+            class="text-sm text-blue-600 hover:underline">{m.mcp_doc_link()}</a
         >
-    </p>
+    </div>
+    <p class="mb-6 text-sm text-gray-500">{m.mcp_log_subtitle()}</p>
 
     <div class="mb-3 text-sm flex flex-wrap items-center gap-2 text-gray-600">
         <span class="font-semibold text-gray-700">{m.mcp_log_range()}</span>
