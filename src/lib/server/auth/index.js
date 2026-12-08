@@ -83,10 +83,6 @@ export async function invalidateSession(sessionId) {
     await sql`DELETE FROM sessions WHERE id = ${sessionId}`;
 }
 
-export async function invalidateAllUserSessions(userId) {
-    await sql`DELETE FROM sessions WHERE user_id = ${userId}`;
-}
-
 export async function hashToken(token) {
     const encoder = new TextEncoder();
     const data = encoder.encode(token);
@@ -182,12 +178,6 @@ export async function validatePasswordResetToken(raw) {
     if (!token) return null;
 
     return token;
-}
-
-export async function usePasswordResetToken(tokenId, userId, newPasswordHash) {
-    await sql`UPDATE users SET password_hash = ${newPasswordHash}, updated_at = ${now()} WHERE id = ${userId}`;
-    await sql`UPDATE password_reset_tokens SET used = TRUE WHERE id = ${tokenId}`;
-    await invalidateAllUserSessions(userId);
 }
 
 export async function createMagicLoginToken(email) {
