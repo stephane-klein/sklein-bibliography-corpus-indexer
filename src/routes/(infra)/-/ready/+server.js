@@ -1,5 +1,5 @@
 import { sql } from "#lib/server/pg.js";
-import { isMailAvailable } from "#lib/server/mailer.js";
+import { isMailAvailable } from "#lib/server/email/mailer.js";
 
 export async function GET() {
     try {

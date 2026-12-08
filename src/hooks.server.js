@@ -8,7 +8,7 @@ import { renderDuration } from "#lib/server/metrics.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
 import { installShutdown } from "#lib/server/lifecycle.js";
 import { logAutheliaConfig } from "#lib/server/auth/oidc.js";
-import { verifySmtpConnection } from "#lib/server/mailer.js";
+import { verifySmtpConnection } from "#lib/server/email/mailer.js";
 
 export const init = () => {
     installShutdown({ dev });

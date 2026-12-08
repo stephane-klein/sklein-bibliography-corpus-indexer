@@ -1,6 +1,6 @@
 import { email, pipe, safeParse, string } from "valibot";
 import { problem } from "#lib/server/problem.js";
-import { sendMail } from "#lib/server/mailer.js";
+import { sendMail } from "#lib/server/email/mailer.js";
 import { logger } from "#lib/server/logger.js";
 import { requireAdminToken } from "../_helpers.js";
 
