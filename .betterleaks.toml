@@ -46,3 +46,16 @@ description = "Local RustFS development credential, never a real secret"
 regexes = [
     '''^change-me-rustfs-dev-secret$''',
 ]
+
+# The Basic auth and user sync plan tests need fake passwords to cover colon
+# handling, UTF-8 and the raw password fields. These exact values are fixtures,
+# never credentials. The AND condition keeps the allowlist inside test/.
+[[allowlists]]
+description = "Fake passwords used by the tests, never credentials"
+condition = "AND"
+paths = [
+    '''(?:^|/)test/''',
+]
+regexes = [
+    '''^(?:correct horse battery staple|pa:ss:word|mot de passe|new-password|clear-password)$''',
+]
