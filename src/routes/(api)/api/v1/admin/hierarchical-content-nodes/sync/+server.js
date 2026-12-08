@@ -1,7 +1,7 @@
 import { safeParse } from "valibot";
 import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
-import { contentNodeSyncSchema } from "#lib/schemas/content-node.js";
+import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { requireAdminToken } from "../../_helpers.js";
 
 const MAX_UPSERT_ITEMS = 500;

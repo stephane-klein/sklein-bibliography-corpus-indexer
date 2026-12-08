@@ -1,7 +1,7 @@
 import { safeParse } from "valibot";
 import { generateId, hashPassword } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
-import { userFieldsSchema } from "#lib/schemas/user.js";
+import { userFieldsSchema } from "#lib/server/api-schemas/user.js";
 import { problem } from "#lib/server/problem.js";
 import { generateCursor, requireAdminToken } from "../_helpers.js";
 

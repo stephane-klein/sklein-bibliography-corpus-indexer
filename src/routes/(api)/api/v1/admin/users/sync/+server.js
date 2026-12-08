@@ -2,7 +2,7 @@ import { safeParse } from "valibot";
 import { generateApiTokenSecret, generateId, hashPassword, hashToken } from "#lib/server/auth/index.js";
 import { planApiTokenChange } from "#lib/server/api-token-sync.js";
 import { sql } from "#lib/server/pg.js";
-import { userSyncUpsertSchema } from "#lib/schemas/user.js";
+import { userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
 import { problem } from "#lib/server/problem.js";
 import { requireAdminToken } from "../../_helpers.js";
 

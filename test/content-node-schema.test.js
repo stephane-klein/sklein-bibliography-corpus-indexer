@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { safeParse } from "valibot";
 
-import { contentNodeUpsertSchema } from "../src/lib/schemas/content-node.js";
+import { contentNodeUpsertSchema } from "../src/lib/server/api-schemas/content-node.js";
 
 const baseNode = {
     slug: "derived/foo",

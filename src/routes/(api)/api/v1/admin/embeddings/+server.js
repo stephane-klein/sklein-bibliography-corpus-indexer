@@ -2,7 +2,7 @@ import { safeParse } from "valibot";
 import { embedTexts, getEmbeddingInfo } from "#lib/server/embedding.js";
 import { logger } from "#lib/server/logger.js";
 import { problem } from "#lib/server/problem.js";
-import { embeddingRequestSchema } from "#lib/schemas/embedding.js";
+import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
 import { requireAdminToken } from "../_helpers.js";
 
 export async function GET(event) {

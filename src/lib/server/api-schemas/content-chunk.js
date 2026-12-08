@@ -12,7 +12,7 @@ import {
     pipe,
     string,
 } from "valibot";
-import { relativeMarkdownPath } from "#lib/schemas/content-node.js";
+import { relativeMarkdownPath } from "#lib/server/api-schemas/content-node.js";
 
 const embeddingVector = pipe(
     array(number()),

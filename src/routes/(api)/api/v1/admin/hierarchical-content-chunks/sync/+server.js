@@ -1,7 +1,7 @@
 import { safeParse } from "valibot";
 import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
-import { contentChunkSyncSchema } from "#lib/schemas/content-chunk.js";
+import { contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { requireAdminToken } from "../../_helpers.js";
 
 const MAX_CHUNKS = 5000;

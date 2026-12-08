@@ -1,9 +1,9 @@
 import { toJsonSchema } from "@valibot/to-json-schema";
-import { apiTokenSyncSchema } from "#lib/schemas/api-token.js";
-import { contentChunkSyncSchema } from "#lib/schemas/content-chunk.js";
-import { contentNodeSyncSchema } from "#lib/schemas/content-node.js";
-import { embeddingRequestSchema } from "#lib/schemas/embedding.js";
-import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/schemas/user.js";
+import { apiTokenSyncSchema } from "#lib/server/api-schemas/api-token.js";
+import { contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
+import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
+import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
+import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
 
 // Request-body schemas are derived from the valibot schemas that actually
 // validate the handlers, so the OpenAPI contract can never drift from the code.

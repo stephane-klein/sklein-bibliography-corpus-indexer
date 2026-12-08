@@ -15,6 +15,7 @@ discrepancy, it should flag it.
 
 Files are loaded on demand by the agent toolchain.
 
+- [`api-schemas.md`](./api-schemas.md) — request-body schemas (valibot) shared by the REST API routes and the OpenAPI generator
 - [`database.md`](./database.md) — local SQL access through mise tasks, dynamic connection URL and schema overview
 - [`i18n.md`](./i18n.md) — Paraglide JS i18n implementation details
 - [`mcp.md`](./mcp.md) — MCP read-only server, `vectorize()` rewrite and access log
