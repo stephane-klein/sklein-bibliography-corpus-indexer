@@ -3,6 +3,7 @@ import { generateId, hashPassword } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
 import { userFieldsSchema } from "#lib/server/api-schemas/user.js";
 import { problem } from "#lib/server/problem.js";
+import { normalizeUserFields } from "#lib/server/user-fields.js";
 import { generateCursor, requireAdminToken } from "../_helpers.js";
 
 export async function GET(event) {
@@ -49,11 +50,13 @@ export async function POST(event) {
     if (!parsed.success) {
         return problem(400, parsed.issues[0].message, event.request.url);
     }
-    const { email, display_name, password, oidc_issuer, oidc_subject } = parsed.output;
-    const emailTrim = email?.trim();
-    const displayNameTrim = display_name?.trim();
-    const oidcIssuer = oidc_issuer?.replace(/\/$/, "").trim();
-    const oidcSubject = oidc_subject?.trim();
+    const { password } = parsed.output;
+    const {
+        email: emailTrim,
+        displayName: displayNameTrim,
+        oidcIssuer,
+        oidcSubject,
+    } = normalizeUserFields(parsed.output);
 
     const hasOidc = oidcIssuer !== undefined || oidcSubject !== undefined;
 

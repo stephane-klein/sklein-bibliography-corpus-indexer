@@ -3,6 +3,7 @@ import { hashPassword } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
 import { userPatchSchema } from "#lib/server/api-schemas/user.js";
 import { problem } from "#lib/server/problem.js";
+import { normalizeUserFields } from "#lib/server/user-fields.js";
 import { requireAdminToken } from "../../_helpers.js";
 
 function userLinks(id) {
@@ -42,11 +43,14 @@ export async function PATCH(event) {
     if (!parsed.success) {
         return problem(422, parsed.issues[0].message, event.request.url);
     }
-    const { email, display_name, password, oidc_issuer, oidc_subject, is_active } = parsed.output;
-    const emailTrim = email?.trim();
-    const displayNameTrim = display_name?.trim();
-    const oidcIssuer = oidc_issuer?.replace(/\/$/, "").trim();
-    const oidcSubject = oidc_subject?.trim();
+    const { password, is_active } = parsed.output;
+    const {
+        email: emailTrim,
+        displayName: displayNameTrim,
+        oidcIssuer,
+        oidcSubject,
+    } = normalizeUserFields(parsed.output);
+    const now = new Date();
 
     if (emailTrim !== undefined) {
         const conflict = await sql`SELECT id FROM users WHERE email = ${emailTrim} AND id != ${event.params.id}`;
@@ -73,8 +77,6 @@ export async function PATCH(event) {
     if (Object.keys(body).length === 0) {
         return problem(400, "No fields to update", event.request.url);
     }
-
-    const now = new Date();
 
     let passwordHash = null;
     if (password) {
