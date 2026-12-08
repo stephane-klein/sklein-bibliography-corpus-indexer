@@ -1,6 +1,6 @@
 import { sequence } from "@sveltejs/kit/hooks";
 import { dev } from "$app/env";
-import { getTextDirection, serverAsyncLocalStorage } from "#lib/paraglide/runtime.js";
+import { getTextDirection, serverAsyncLocalStorage, toLocale } from "#lib/paraglide/runtime.js";
 import { paraglideMiddleware } from "#lib/paraglide/server.js";
 import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth/index.js";
 import { logger } from "#lib/server/logger.js";
@@ -58,15 +58,14 @@ async function authHandle({ event, resolve }) {
         }
     }
 
-    let effectiveLocale = event.cookies.get(LOCALE_COOKIE);
-
-    if (!effectiveLocale && event.locals.user?.locale) {
-        effectiveLocale = event.locals.user.locale;
-    }
+    const rawCookieLocale = event.cookies.get(LOCALE_COOKIE);
+    const effectiveLocale = toLocale(rawCookieLocale) ?? toLocale(event.locals.user?.locale);
 
     if (effectiveLocale) {
         event.locals.effectiveLocale = effectiveLocale;
         event.cookies.set(LOCALE_COOKIE, effectiveLocale, COOKIE_OPTS);
+    } else if (rawCookieLocale) {
+        event.cookies.delete(LOCALE_COOKIE, { path: "/" });
     }
 
     const route = event.route.id;
