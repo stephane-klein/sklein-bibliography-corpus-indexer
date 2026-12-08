@@ -105,37 +105,3 @@ export async function recordMcpAccess({
         logger.error({ err }, "Failed to record MCP access");
     }
 }
-
-export async function getMcpAccessLogPageData({ from, to, page = 1, pageSize = 100, userId }) {
-    const offset = (page - 1) * pageSize;
-
-    // One round-trip for the page and its totals; see ADR 003. All arguments must
-    // use PostgreSQL's named form, which a tagged template cannot express.
-    const [row] = await sql.unsafe(
-        `SELECT get_mcp_access_log_page_data(
-            _user_id => $1::text,
-            _from => $2::date,
-            _to => $3::date,
-            _limit => $4::int,
-            _offset => $5::int
-        ) AS data`,
-        [userId, from, to, pageSize, offset],
-    );
-
-    const total = Number(row.data.total);
-
-    return {
-        rows: row.data.rows,
-        total,
-        totals: {
-            vectorizeCalls: row.data.totals.vectorize_calls,
-            vectorizeCacheHits: row.data.totals.vectorize_cache_hits,
-            embeddingTokens: row.data.totals.embedding_tokens,
-            embeddingCostUsd: row.data.totals.embedding_cost_usd,
-        },
-        page,
-        pageCount: Math.ceil(total / pageSize),
-        from,
-        to,
-    };
-}

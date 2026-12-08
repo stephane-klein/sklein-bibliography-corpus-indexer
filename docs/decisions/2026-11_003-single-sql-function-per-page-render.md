@@ -116,7 +116,7 @@ longer runs a second `SELECT` on `users`. A session or bearer-authenticated requ
 saves one round-trip.
 
 Applied now, the first page: `/mcp/log`. Before, the page load ran its page query
-and its totals query in parallel. `src/lib/server/mcp-access-log.js` now calls
+and its totals query in parallel. The `/mcp/log` page load now calls
 `get_mcp_access_log_page_data(_user_id, _from, _to, _limit, _offset)`, which
 returns one document:
 

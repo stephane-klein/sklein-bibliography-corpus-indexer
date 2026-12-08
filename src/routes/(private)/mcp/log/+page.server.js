@@ -1,6 +1,6 @@
 import { redirect } from "@sveltejs/kit";
 
-import { getMcpAccessLogPageData } from "#lib/server/mcp-access-log.js";
+import { sql } from "#lib/server/pg.js";
 
 const PAGE_SIZE = 100;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -43,16 +43,36 @@ export async function load({ url, locals }) {
     const pageRaw = Number(url.searchParams.get("page") || "1");
     const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
 
-    const data = await getMcpAccessLogPageData({
-        from,
-        to,
-        page,
-        pageSize: PAGE_SIZE,
-        userId: locals.user.id,
-    });
+    const offset = (page - 1) * PAGE_SIZE;
+
+    // One round-trip for the page and its totals; see ADR 003. All arguments must
+    // use PostgreSQL's named form, which a tagged template cannot express.
+    const [row] = await sql.unsafe(
+        `SELECT get_mcp_access_log_page_data(
+            _user_id => $1::text,
+            _from => $2::date,
+            _to => $3::date,
+            _limit => $4::int,
+            _offset => $5::int
+        ) AS data`,
+        [locals.user.id, from, to, PAGE_SIZE, offset],
+    );
+
+    const total = Number(row.data.total);
 
     return {
-        ...data,
+        rows: row.data.rows,
+        total,
+        totals: {
+            vectorizeCalls: row.data.totals.vectorize_calls,
+            vectorizeCacheHits: row.data.totals.vectorize_cache_hits,
+            embeddingTokens: row.data.totals.embedding_tokens,
+            embeddingCostUsd: row.data.totals.embedding_cost_usd,
+        },
+        page,
+        pageCount: Math.ceil(total / PAGE_SIZE),
+        from,
+        to,
         all,
         pageSize: PAGE_SIZE,
         presets: [
