@@ -108,7 +108,14 @@ function instrumentSql(instance) {
             if (prop === "reserve") {
                 return async function (...args) {
                     const reserved = await value.apply(target, args);
-                    reserved.sql = instrumentSql(reserved.sql);
+
+                    // postgres.js 3.x returns a callable reserved connection and
+                    // has no separate `.sql` property. 4.x does. Instrument it
+                    // when it exists so a reserved query is measured too.
+                    if (reserved.sql) {
+                        reserved.sql = instrumentSql(reserved.sql);
+                    }
+
                     return reserved;
                 };
             }

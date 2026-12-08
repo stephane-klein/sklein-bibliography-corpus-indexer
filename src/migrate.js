@@ -7,6 +7,7 @@ import { POSTGRES_SCHEMA, sql, waitForDb } from "./lib/server/pg.js";
 
 const MIGRATIONS_PATH = fileURLToPath(new URL("../sqls/migrations", import.meta.url));
 const FUNCTIONS_PATH = fileURLToPath(new URL("../sqls/functions.sql", import.meta.url));
+const MIGRATION_LOCK_KEY = "sklein-bibliography-corpus-indexer:migrate";
 
 const SCHEMA_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -19,7 +20,13 @@ if (!SCHEMA_REGEX.test(POSTGRES_SCHEMA)) {
 
 logger.info({ schema: POSTGRES_SCHEMA }, "Using PostgreSQL schema");
 
+const lock = await sql.reserve();
+
 try {
+    logger.info("Waiting for the migration lock");
+    await lock`SELECT pg_advisory_lock(hashtext(${MIGRATION_LOCK_KEY})::bigint)`;
+    logger.info("Migration lock acquired");
+
     await shift({
         sql,
         path: MIGRATIONS_PATH,
@@ -50,7 +57,13 @@ try {
         },
         "Migration failed",
     );
-    process.exit(1);
+    process.exitCode = 1;
+} finally {
+    try {
+        await lock`SELECT pg_advisory_unlock(hashtext(${MIGRATION_LOCK_KEY})::bigint)`;
+    } finally {
+        lock.release();
+    }
 }
 
-process.exit(0);
+process.exit(process.exitCode ?? 0);
