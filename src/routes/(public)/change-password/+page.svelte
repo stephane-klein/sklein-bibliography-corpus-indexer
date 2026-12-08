@@ -12,15 +12,6 @@
     <title>{m.change_password_title()} — {m.app_name()}</title>
 </svelte:head>
 
-<header class="border-b border-gray-300 bg-white">
-    <div class="page px-5 py-2">
-        <a
-            href="/"
-            class="font-bold text-base no-underline hover:underline">{m.app_name()}</a
-        >
-    </div>
-</header>
-
 <main class="page-narrow">
     <h1 class="text-xl font-bold mb-6 tracking-tight">{m.change_password_title()}</h1>
 

@@ -48,6 +48,7 @@ helm = "4.3.1"
 pitchfork = "2.33.0"
 mailpit = "1.33.0"
 lnav = "0.14.1"
+rclone = "1.76.0"
 # Shelfline is a terminal OPDS client used to test the KOReader feed.
 # It runs with a private Python 3.12, because the system Python is 3.14 and
 # Shelfline only declares support for 3.11 and 3.12.
@@ -139,6 +140,10 @@ run = "psql \"${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL}\" < sqls/clean.
 [tasks.ensure-bucket]
 description = "Create the local RustFS bucket when it is missing"
 run = "node src/ensure-bucket.js"
+
+[tasks.upload-dev-pages]
+description = "Upload fixtures/pages to the local RustFS pages bucket (requires the local RustFS)"
+run = "scripts/upload-dev-pages.sh"
 
 [tasks.rustfs-console-url]
 description = "Print the local RustFS console URL"

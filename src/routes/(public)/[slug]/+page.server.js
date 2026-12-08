@@ -1,0 +1,32 @@
+import { error } from "@sveltejs/kit";
+import { getLocale } from "#lib/paraglide/runtime.js";
+import { logger } from "#lib/server/logger.js";
+import { renderMarkdown } from "#lib/server/markdown.js";
+import { findPage } from "#lib/server/pages.js";
+
+export async function load({ params, locals }) {
+    let page;
+
+    try {
+        page = await findPage(params.slug, getLocale());
+    } catch (err) {
+        logger.error({ err, slug: params.slug }, "Could not read an instance page");
+        throw error(503, "Object storage is unavailable");
+    }
+
+    if (!page) {
+        throw error(404, "Page not found");
+    }
+
+    if (page.visibility === "authenticated" && !locals.user) {
+        throw error(403, "The page requires a signed-in user");
+    }
+
+    return {
+        page: {
+            title: page.title,
+            lang: page.lang,
+            html: renderMarkdown(page.body),
+        },
+    };
+}

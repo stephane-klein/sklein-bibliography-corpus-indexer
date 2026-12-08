@@ -3,6 +3,7 @@ import test from "node:test";
 import {
     MAX_SOURCE_FILE_BYTES,
     bookSourceKey,
+    getStorageConfig,
     isStorageConfigured,
     sourceContentType,
     validateSourceFileName,
@@ -12,6 +13,7 @@ const ENV_NAMES = [
     "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT",
     "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION",
     "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET",
+    "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET",
     "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY",
     "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY",
 ];
@@ -63,5 +65,10 @@ test("isStorageConfigured needs the endpoint, bucket and credentials", (t) => {
     process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY = "secret";
 
     assert.equal(isStorageConfigured(), true);
+    assert.equal(getStorageConfig().pagesBucket, null);
+
+    process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET = "pages";
+
+    assert.equal(getStorageConfig().pagesBucket, "pages");
     assert.equal(MAX_SOURCE_FILE_BYTES, 256 * 1024 * 1024);
 });

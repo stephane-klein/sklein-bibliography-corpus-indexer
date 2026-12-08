@@ -2,7 +2,7 @@
     import { m } from "#lib/paraglide/messages.js";
     import { page } from "$app/state";
 
-    let { user, extra } = $props();
+    let { user } = $props();
 
     const signupEnabled = $derived(page.data.signupEnabled ?? false);
 
@@ -18,9 +18,6 @@
             class="font-bold text-base no-underline">{m.app_name()}</a
         >
         <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
-            {#if extra}
-                {@render extra()}
-            {/if}
             <nav>
                 {#if user}
                     <a

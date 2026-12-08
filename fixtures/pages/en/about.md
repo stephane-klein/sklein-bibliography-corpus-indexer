@@ -1,0 +1,22 @@
+---
+title: About
+lang: en
+visibility: public
+footer: true
+order: 10
+---
+
+## This instance
+
+This test page checks the Markdown rendering, the frontmatter and the footer link.
+
+- a list item;
+- an [internal link](/mentions-legales/);
+- inline `code`.
+
+| Item       | Value   |
+| ---------- | ------- |
+| Language   | English |
+| Visibility | Public  |
+
+> A quote to check the style.

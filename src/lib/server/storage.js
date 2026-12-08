@@ -7,6 +7,7 @@ import { logger } from "./logger.js";
 const ENDPOINT_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT";
 const REGION_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION";
 const BUCKET_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET";
+const PAGES_BUCKET_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET";
 const ACCESS_KEY_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY";
 const SECRET_KEY_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY";
 
@@ -20,11 +21,12 @@ const CONTENT_TYPES = new Map([
 
 let cachedClient = null;
 let cachedClientKey = "";
-let bucketReady = false;
+const readyBuckets = new Set();
 
 function readConfig() {
     const endpoint = (process.env[ENDPOINT_ENV] ?? "").trim().replace(/\/+$/, "");
     const bucket = (process.env[BUCKET_ENV] ?? "").trim();
+    const pagesBucket = (process.env[PAGES_BUCKET_ENV] ?? "").trim() || null;
     const accessKey = (process.env[ACCESS_KEY_ENV] ?? "").trim();
     const secretKey = process.env[SECRET_KEY_ENV] ?? "";
     const region = (process.env[REGION_ENV] ?? "").trim() || "us-east-1";
@@ -33,7 +35,7 @@ function readConfig() {
         return null;
     }
 
-    return { endpoint, region, bucket, accessKey, secretKey };
+    return { endpoint, region, bucket, pagesBucket, accessKey, secretKey };
 }
 
 export function getStorageConfig() {
@@ -71,7 +73,7 @@ export function getS3Client() {
         responseChecksumValidation: "WHEN_REQUIRED",
     });
     cachedClientKey = clientKey;
-    bucketReady = false;
+    readyBuckets.clear();
 
     logger.info(
         { endpoint: config.endpoint, region: config.region, bucket: config.bucket },
@@ -81,29 +83,31 @@ export function getS3Client() {
     return cachedClient;
 }
 
-export async function ensureBucket({ force = false } = {}) {
+export async function ensureBucket({ force = false, bucket = null } = {}) {
     const config = readConfig();
 
     if (!config) {
         throw new Error("Object storage is not configured");
     }
 
-    if (bucketReady && !force) {
-        return config.bucket;
+    const targetBucket = bucket ?? config.bucket;
+
+    if (readyBuckets.has(targetBucket) && !force) {
+        return targetBucket;
     }
 
     const client = getS3Client();
 
     try {
-        await client.send(new HeadBucketCommand({ Bucket: config.bucket }));
+        await client.send(new HeadBucketCommand({ Bucket: targetBucket }));
     } catch (error) {
         if (!isNotFound(error)) {
             throw error;
         }
 
         try {
-            await client.send(new CreateBucketCommand({ Bucket: config.bucket }));
-            logger.info({ bucket: config.bucket }, "Created object storage bucket");
+            await client.send(new CreateBucketCommand({ Bucket: targetBucket }));
+            logger.info({ bucket: targetBucket }, "Created object storage bucket");
         } catch (createError) {
             if (!isBucketAlreadyOwned(createError)) {
                 throw createError;
@@ -111,9 +115,9 @@ export async function ensureBucket({ force = false } = {}) {
         }
     }
 
-    bucketReady = true;
+    readyBuckets.add(targetBucket);
 
-    return config.bucket;
+    return targetBucket;
 }
 
 export function sourceContentType(fileName) {

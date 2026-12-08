@@ -38,9 +38,10 @@ mcp:
   readerRole: sklein_bibliography_mcp_reader
   readerPassword: ""
 
-# RustFS S3-compatible object storage for the EPUB and PDF source files.
-# The service stays private in the namespace. The application reads and writes
-# the objects, and the browser downloads them through an authenticated route.
+# RustFS S3-compatible object storage for the EPUB and PDF source files and for
+# the Markdown pages of the instance. The service stays private in the
+# namespace. The application reads and writes the objects, and the browser
+# downloads the source files through an authenticated route.
 # One replica and one disk: this mode has no redundancy, so back up the volume.
 rustfs:
   enabled: true
@@ -51,6 +52,10 @@ rustfs:
     pullPolicy: IfNotPresent
 
   bucket: sklein-bibliography-corpus-sources
+
+  # Bucket for the Markdown pages of the instance. The application reads the
+  # pages and renders them; the bucket stays private.
+  pagesBucket: sklein-bibliography-corpus-pages
 
   # Leave empty to generate the credentials once per release. The chart reuses
   # the existing Secret on upgrade through Helm lookup.

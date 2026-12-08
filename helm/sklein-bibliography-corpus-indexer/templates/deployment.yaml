@@ -185,6 +185,8 @@ spec:
               value: us-east-1
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET
               value: {{ .Values.rustfs.bucket | quote }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET
+              value: {{ .Values.rustfs.pagesBucket | quote }}
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

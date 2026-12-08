@@ -68,9 +68,10 @@ Never enable the seed in production.
 
 ### RustFS object storage
 
-The chart deploys RustFS in single-node single-disk mode for the EPUB and PDF
-source files. The service stays private in the namespace: the application
-streams the uploads and downloads, and the browser never reaches RustFS.
+The chart deploys RustFS in single-node single-disk mode. It stores the EPUB and
+PDF source files and the Markdown pages of the instance. The service stays
+private in the namespace: the application reads and writes the objects, and the
+browser never reaches RustFS.
 
 - `rustfs.enabled` (default `true`) deploys the service. Set it to `false` to
   keep the application without object storage; the source file routes then
@@ -80,6 +81,8 @@ streams the uploads and downloads, and the browser never reaches RustFS.
 - `rustfs.image.tag` pins the image, default `1.0.7`.
 - `rustfs.bucket` names the private bucket, default
   `sklein-bibliography-corpus-sources`.
+- `rustfs.pagesBucket` names the private bucket for the instance pages, default
+  `sklein-bibliography-corpus-pages`.
 - `rustfs.accessKey` and `rustfs.secretKey` set the credentials. Leave both
   empty to generate them once; the chart reuses the existing Secret on upgrade.
 - `rustfs.existingSecret` names an existing Secret in the release namespace
@@ -113,13 +116,84 @@ $ kubectl get secret sklein-bibliography-corpus-indexer-rustfs \
 ```
 
 Single-node single-disk mode has no redundancy. Back up the bucket with
-`mc mirror` through a port-forward to port 9000, or snapshot the PVC. See
+`rclone sync` through a port-forward to port 9000, or snapshot the PVC. See
 [`docs/agents/storage.md`](../../docs/agents/storage.md) for the full
 procedure.
 
 The application accepts uploads up to `app.bodySizeLimit` (default `256M`) and
 streams them to RustFS. The chart raises the application memory limit to 256Mi
 to leave room for the S3 client and its multipart buffers.
+
+### Upload instance pages with rclone
+
+The chart creates a second private bucket for the Markdown pages of the
+instance. `rustfs.pagesBucket` names it, default
+`sklein-bibliography-corpus-pages`. The application reads the bucket and renders
+the pages; the browser never reaches RustFS. When the bucket is empty, the
+footer shows no dynamic pages.
+
+The `mc` client is archived upstream. Use [`rclone`](https://rclone.org/) instead.
+
+Forward the S3 API port in one terminal:
+
+```bash
+$ kubectl port-forward svc/sklein-bibliography-corpus-indexer-rustfs 9000:9000
+```
+
+Read the credentials in another terminal:
+
+```bash
+$ export RUSTFS_ACCESS_KEY="$(kubectl get secret sklein-bibliography-corpus-indexer-rustfs -o jsonpath='{.data.RUSTFS_ACCESS_KEY}' | base64 -d)"
+$ export RUSTFS_SECRET_KEY="$(kubectl get secret sklein-bibliography-corpus-indexer-rustfs -o jsonpath='{.data.RUSTFS_SECRET_KEY}' | base64 -d)"
+```
+
+Configure an `rclone` remote with environment variables:
+
+```bash
+$ export RCLONE_CONFIG_RUSTFS_TYPE=s3
+$ export RCLONE_CONFIG_RUSTFS_PROVIDER=Other
+$ export RCLONE_CONFIG_RUSTFS_ENDPOINT=http://127.0.0.1:9000
+$ export RCLONE_CONFIG_RUSTFS_REGION=us-east-1
+$ export RCLONE_CONFIG_RUSTFS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY"
+$ export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY"
+$ export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true
+```
+
+Copy the pages. The key is `<lang>/<slug>.md`:
+
+```text
+pages/
+├── en/about.md
+└── fr/a-propos.md
+```
+
+Each file starts with a frontmatter:
+
+```markdown
+---
+title: À propos
+lang: fr
+visibility: public
+footer: true
+order: 10
+---
+
+Texte de la page.
+```
+
+Set `visibility: authenticated` to reserve the page for signed-in users.
+
+Upload the folder:
+
+```bash
+$ rclone sync ./pages rustfs:sklein-bibliography-corpus-pages --dry-run
+$ rclone sync ./pages rustfs:sklein-bibliography-corpus-pages
+```
+
+`rclone sync` deletes the objects that are absent from `./pages`. Use
+`rclone copy` to add or replace pages without deleting the others.
+
+The application reads the bucket on each request. There is no cache yet.
 
 ### PostgreSQL connection
 
@@ -278,7 +352,7 @@ values (`PUBLIC_GIT_HASH`, `PUBLIC_GIT_BRANCH`, `PUBLIC_GIT_DATE` and
 PVC because it carries `helm.sh/resource-policy: keep`. Deleting the namespace
 removes both. The chart does not configure backups: take a dump or a volume
 snapshot before uninstalling the release, and back up the RustFS bucket with
-`mc mirror` or a PVC snapshot.
+`rclone sync` or a PVC snapshot.
 
 ## Managing users (idempotent GitOps)
 

@@ -21,7 +21,7 @@
 
     let { data } = $props();
 
-    // The header renders the switch and owns the value; the page only reads it.
+    // The layout owns the density cookie; this page renders the switch.
     const density = getContext(DOCUMENTS_DENSITY_CONTEXT);
 
     let query = $state(untrack(() => data.q));
@@ -813,6 +813,24 @@
             />
         </div>
     </label>
+
+    <span class="text-gray-300">|</span>
+
+    <label class="flex items-center gap-2 text-gray-600">
+        {m.interface_density_label()}
+        <span class="density-segments">
+            <button
+                type="button"
+                aria-pressed={density.dense}
+                onclick={() => density.setDense(true)}>{m.interface_density_dense()}</button
+            >
+            <button
+                type="button"
+                aria-pressed={!density.dense}
+                onclick={() => density.setDense(false)}>{m.interface_density_detailed()}</button
+            >
+        </span>
+    </label>
 {/snippet}
 
 <main
@@ -1444,5 +1462,40 @@
         .dense-actions {
             justify-content: flex-start;
         }
+    }
+
+    .density-segments {
+        display: inline-flex;
+        border: 1px solid #d1d5db;
+        border-radius: 3px;
+        overflow: hidden;
+    }
+
+    .density-segments button {
+        border: 0;
+        background: #fff;
+        padding: 1px 8px;
+        font: inherit;
+        color: #4b5563;
+        cursor: pointer;
+    }
+
+    .density-segments button + button {
+        border-left: 1px solid #d1d5db;
+    }
+
+    .density-segments button:hover {
+        background: #f9fafb;
+    }
+
+    .density-segments button[aria-pressed="true"] {
+        background: #f3f4f6;
+        color: #111827;
+        font-weight: 600;
+    }
+
+    .density-segments button:focus-visible {
+        outline: 2px solid #2563eb;
+        outline-offset: -2px;
     }
 </style>

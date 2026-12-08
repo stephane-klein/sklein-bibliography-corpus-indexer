@@ -1,4 +1,8 @@
 import { ScalarApiReference } from "@scalar/sveltekit";
+import { m } from "#lib/paraglide/messages.js";
+import { getLocale } from "#lib/paraglide/runtime.js";
+import { logger } from "#lib/server/logger.js";
+import { listFooterPages } from "#lib/server/pages.js";
 
 const render = ScalarApiReference({
     url: "/api/v1/openapi.json",
@@ -17,6 +21,18 @@ const render = ScalarApiReference({
 export async function GET() {
     const response = render();
     const html = await response.text();
+    const footerPages = await listFooterPages(getLocale()).catch((err) => {
+        logger.warn({ err }, "Could not load the footer pages");
+        return [];
+    });
+    const footer = [
+        { href: "/mcp", label: m.footer_mcp() },
+        { href: "/opds", label: m.footer_opds() },
+        { href: "/api/reference", label: m.footer_api() },
+        ...footerPages.map((page) => ({ href: `/${page.slug}/`, label: page.title })),
+    ]
+        .map((link) => `<a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>`)
+        .join(" | ");
 
     const modified = html
         .replace(
@@ -55,12 +71,18 @@ export async function GET() {
             '<div id="app">',
             `<header class="app-header"><a href="/">Sklein Bibliography Corpus Indexer</a></header>\n<div id="app">`,
         )
-        .replace(
-            "</body>",
-            `<footer class="app-footer">\n    <a href="/docs">Documentation</a> | <a href="/about">About</a>\n</footer>\n</body>`,
-        );
+        .replace("</body>", `<footer class="app-footer">\n    ${footer}\n</footer>\n</body>`);
 
     return new Response(modified, {
         headers: { "content-type": "text/html" },
     });
+}
+
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
 }

@@ -15,6 +15,12 @@ rationale.
 - The bucket is private. Do not set an anonymous download policy.
 - The SHA-256 and the byte size are stored in `content_node_source_files`.
 
+The instance pages use a second private bucket,
+`sklein-bibliography-corpus-pages` by default. The application reads the pages
+and renders them; the browser never reaches RustFS. The chart README shows how
+to upload the pages with `rclone`. See
+[Upload instance pages with rclone](../../helm/sklein-bibliography-corpus-indexer/README.md#upload-instance-pages-with-rclone).
+
 ## Local development
 
 The `rustfs` service is declared in `compose.yaml`:
@@ -60,13 +66,14 @@ is the Pitchfork `ready_cmd`.
 
 ## Configuration
 
-| Variable                                           | Meaning             | Default     |
-| -------------------------------------------------- | ------------------- | ----------- |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT`   | S3 API base URL     | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION`     | S3 region           | `us-east-1` |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET`     | private bucket name | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY` | access key          | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY` | secret key          | none        |
+| Variable                                             | Meaning                           | Default     |
+| ---------------------------------------------------- | --------------------------------- | ----------- |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT`     | S3 API base URL                   | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION`       | S3 region                         | `us-east-1` |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET`       | private bucket name               | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET` | private bucket for instance pages | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY`   | access key                        | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY`   | secret key                        | none        |
 
 The S3 client uses `forcePathStyle: true` because RustFS only serves path-style
 requests by default. It sends checksum headers only when an operation requires
@@ -106,7 +113,8 @@ The chart adds:
   read-only root filesystem, probes on `/health/ready`;
 - `templates/rustfs-service.yaml` — ClusterIP, ports 9000 and 9001;
 - `templates/rustfs-bucket-job.yaml` — post-install/post-upgrade Job that runs
-  `node src/ensure-bucket.js` with the application image.
+  `node src/ensure-bucket.js` with the application image. It creates the source
+  bucket and the pages bucket.
 
 The application Deployment receives the `S3_*` variables. The access key and the
 secret come from the RustFS Secret through `secretKeyRef`.
@@ -126,17 +134,27 @@ $ kubectl get secret <release>-rustfs -o jsonpath='{.data.RUSTFS_SECRET_KEY}' | 
 
 ## Backup
 
-Single-node single-disk mode has no redundancy. Back up the bucket after a large
-import and before an upgrade.
+Single-node single-disk mode has no redundancy. Back up the buckets after a
+large import and before an upgrade.
+
+The MinIO `mc` client is archived upstream. Use [`rclone`](https://rclone.org/) instead.
 
 ```bash
 $ kubectl port-forward svc/<release>-rustfs 9000:9000
-$ mc alias set rustfs http://127.0.0.1:9000 "$ACCESS_KEY" "$SECRET_KEY"
-$ mc mirror rustfs/sklein-bibliography-corpus-sources ./rustfs-backup
+$ export RCLONE_CONFIG_RUSTFS_TYPE=s3
+$ export RCLONE_CONFIG_RUSTFS_PROVIDER=Other
+$ export RCLONE_CONFIG_RUSTFS_ENDPOINT=http://127.0.0.1:9000
+$ export RCLONE_CONFIG_RUSTFS_REGION=us-east-1
+$ export RCLONE_CONFIG_RUSTFS_ACCESS_KEY_ID="$ACCESS_KEY"
+$ export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="$SECRET_KEY"
+$ export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true
+$ rclone sync rustfs:sklein-bibliography-corpus-sources ./rustfs-backup/sources
+$ rclone sync rustfs:sklein-bibliography-corpus-pages ./rustfs-backup/pages
 ```
 
-Restore with the same command in the other direction. A volume snapshot of the
-PVC is also valid; keep it on a different disk.
+`rclone sync` deletes objects that are absent from the source; this is the
+mirror behaviour. Restore with the same command in the other direction. A volume
+snapshot of the PVC is also valid; keep it on a different disk.
 
 `helm uninstall` keeps the PVC because of `helm.sh/resource-policy: keep`.
 Deleting the namespace deletes it, and so does `mise run destroy-helm-test` in

@@ -1,35 +1,10 @@
 <script>
     import { m } from "#lib/paraglide/messages.js";
-
-    let { data } = $props();
 </script>
 
 <svelte:head>
     <title>{m.home()} — {m.app_name()}</title>
 </svelte:head>
-
-<header class="border-b border-gray-300 bg-white">
-    <div class="page px-5 py-2 flex items-center justify-between">
-        <a
-            href="/"
-            class="font-bold text-base no-underline">{m.app_name()}</a
-        >
-        <nav>
-            <a
-                href="/login"
-                class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline">{m.sign_in()}</a
-            >
-            {#if data.signupEnabled}
-                |
-                <a
-                    href="/signup"
-                    class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                    >{m.create_account()}</a
-                >
-            {/if}
-        </nav>
-    </div>
-</header>
 
 <main class="page-narrow">
     <h1 class="text-2xl font-bold mb-4 tracking-tight">{m.welcome_title()}</h1>

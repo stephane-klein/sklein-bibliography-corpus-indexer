@@ -24,5 +24,6 @@ Files are loaded on demand by the agent toolchain.
 - [`mcp.md`](./mcp.md) — MCP read-only server, `vectorize()` rewrite and access log
 - [`node-paradigms.md`](./node-paradigms.md) — JavaScript style in practice, approved exceptions and review questions
 - [`opds.md`](./opds.md) — the KOReader OPDS catalog
+- [`pages.md`](./pages.md) — instance pages from RustFS: keys, frontmatter, visibility and footer
 - [`sql-functions.md`](./sql-functions.md) — stored functions (`sqls/functions.sql`) reloaded on every migrate
 - [`storage.md`](./storage.md) — RustFS object storage, source file routes, Helm resources and backup

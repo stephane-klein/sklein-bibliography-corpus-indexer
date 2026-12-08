@@ -1,8 +1,17 @@
 import { isSignupEnabled } from "#lib/server/auth/signup.js";
+import { logger } from "#lib/server/logger.js";
+import { listFooterPages } from "#lib/server/pages.js";
+import { getLocale } from "#lib/paraglide/runtime.js";
 
-export function load(event) {
+export async function load(event) {
+    const footerPages = await listFooterPages(getLocale()).catch((err) => {
+        logger.warn({ err }, "Could not load the footer pages");
+        return [];
+    });
+
     return {
         user: event.locals.user,
         signupEnabled: isSignupEnabled(),
+        footerPages,
     };
 }

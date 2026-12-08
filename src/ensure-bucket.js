@@ -17,14 +17,19 @@ async function main() {
         return;
     }
 
+    const buckets = [config.bucket, config.pagesBucket].filter(Boolean);
+
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
-            const bucket = await ensureBucket({ force: true });
-            console.log(`RustFS bucket ready: ${config.endpoint}/${bucket}`);
+            for (const bucket of buckets) {
+                await ensureBucket({ bucket, force: true });
+            }
+
+            console.log(`RustFS buckets ready: ${config.endpoint}/${buckets.join(", ")}`);
             return;
         } catch (error) {
             if (attempt === MAX_ATTEMPTS) {
-                console.error(`Could not create the RustFS bucket at ${config.endpoint}: ${error.message}`);
+                console.error(`Could not create the RustFS buckets at ${config.endpoint}: ${error.message}`);
                 process.exitCode = 1;
                 return;
             }

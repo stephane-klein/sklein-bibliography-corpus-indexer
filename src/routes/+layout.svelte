@@ -5,25 +5,23 @@
     import "uno.css";
     import "../app.css";
     import TechInfoPopup from "#lib/client/TechInfoPopup.svelte";
+    import SiteHeader from "#lib/client/SiteHeader.svelte";
 
-    let { children } = $props();
+    let { children, data } = $props();
 
     const localeTitles = { en: "Switch to English", fr: "Passer en français" };
 </script>
 
 <div class="page-wrap bg-gray-50">
+    <SiteHeader user={data.user} />
+
     <div class="content">
         {@render children()}
     </div>
 
     <footer class="border-t border-gray-300 bg-white">
         <div class="page px-5 py-3 text-xs text-gray-500 flex items-center justify-between">
-            <nav class="flex items-center gap-1">
-                <a
-                    href="/docs"
-                    class="text-gray-500 no-underline hover:underline">{m.footer_docs()}</a
-                >
-                |
+            <nav class="flex flex-wrap items-center gap-1">
                 <a
                     href="/mcp"
                     class="text-gray-500 no-underline hover:underline">{m.footer_mcp()}</a
@@ -38,11 +36,13 @@
                     href="/api/reference"
                     class="text-gray-500 no-underline hover:underline">{m.footer_api()}</a
                 >
-                |
-                <a
-                    href="/about"
-                    class="text-gray-500 no-underline hover:underline">{m.footer_about()}</a
-                >
+                {#each data.footerPages ?? [] as page (page.slug)}
+                    |
+                    <a
+                        href={`/${page.slug}/`}
+                        class="text-gray-500 no-underline hover:underline">{page.title}</a
+                    >
+                {/each}
             </nav>
 
             <nav class="flex text-sm">
