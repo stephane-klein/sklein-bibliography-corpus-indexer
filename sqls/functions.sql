@@ -30,6 +30,19 @@
 --
 -- COMMENT ON FUNCTION count_users() IS 'Example function — returns the number of rows in users.';
 
+-- Sets users.updated_at on every UPDATE, so a caller cannot forget it. The
+-- trigger is created by a migration; this definition is reloaded on every
+-- `pnpm migrate`.
+CREATE OR REPLACE FUNCTION trigger_users_before_update_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$;
+
 -- IMMUTABLE wrapper around unaccent() for the trigram GIN indexes on
 -- hierarchical_content_nodes (title, authors). PostgreSQL only accepts
 -- IMMUTABLE expressions in an index, and unaccent() is STABLE. The search query

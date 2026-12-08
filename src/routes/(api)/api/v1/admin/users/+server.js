@@ -149,7 +149,6 @@ export async function PUT(event) {
     }
 
     const passwordHash = password ? await hashPassword(password) : null;
-    const now = new Date();
 
     let user;
     if (!existing) {
@@ -166,8 +165,7 @@ export async function PUT(event) {
             SET display_name  = ${displayName},
                 password_hash = ${password ? passwordHash : existing.password_hash},
                 oidc_issuer   = ${oidcIssuer || null},
-                oidc_subject  = ${oidcSubject || null},
-                updated_at    = ${now}
+                oidc_subject  = ${oidcSubject || null}
             WHERE email = ${email}
             RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
         `;
