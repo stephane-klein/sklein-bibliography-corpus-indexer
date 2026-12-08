@@ -16,14 +16,9 @@ Index a bibliography corpus and expose full-text and semantic search to RAG pipe
 
 ## Code Quality
 
-This project uses **ESLint** with `eslint-plugin-svelte` for linting and
-**Prettier** with `prettier-plugin-svelte` for formatting:
-
-- `pnpm lint` — check for code issues
-- `pnpm format` — auto-format code
-- `pnpm check` — run both (format check + lint)
-
-Configuration: `eslint.config.js`, `prettier.config.js`
+ESLint (`eslint.config.js`) and Prettier (`prettier.config.js`) own style.
+`pnpm lint` checks, `pnpm format` rewrites, `pnpm check:agents` checks the agent
+documentation invariants, and `pnpm check` runs all three.
 
 ## Application Architecture
 
@@ -115,56 +110,14 @@ see ADR 003.
 ### Local database access
 
 Use the `execute-read-sql` mise task for every database query. Do not call
-`psql` directly, and never guess the connection URL:
-
-```bash
-mise run execute-read-sql -- "SELECT id, slug, title FROM hierarchical_content_nodes ORDER BY id DESC LIMIT 5"
-```
-
-The container publishes a random host port. The task reloads
-`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL` from the running container
-on every run, so the URL is always current. It runs one read-only statement
-with a 15-second timeout; add a `LIMIT` to every broad query.
-
-Use `execute-write-sql` only when the user explicitly asks for a write:
-
-```bash
-mise run execute-write-sql -- "UPDATE ..."
-```
-
-Production dumps: `mise run size-prod-db`, `mise run dump-prod-db`,
-`mise run import-prod-db` and `mise run sync-prod-db`. The CNPG coordinates
-come from `mise.local.toml`, which is git-ignored. See the same document for
-the restore caveats.
-
-See [`docs/agents/database.md`](docs/agents/database.md) for the connection
-details, the schema overview and troubleshooting.
-
-### Derived data
-
-The corpus tables (`hierarchical_content_nodes`, `content_chunks`,
-`content_node_sources`, `query_embedding_cache`) are unlogged: a crash
-truncates them and an import from `contents/` and the embedding sidecars
-rebuilds them. The application data (`users`, `api_tokens`, `sessions`,
-`mcp_access_log`, `login_attempts` and the reset/magic-link tokens) must stay
-logged. New corpus tables are unlogged; user or configuration data must not be.
-
-`content_node_source_files` is the exception: it is logged, has no foreign key
-to the unlogged node table, and uses the stable root book slug. It links a book
-to its EPUB/PDF objects in RustFS, which cannot be rebuilt from `contents/` once
-the binaries leave the repository. See
-[`docs/decisions/2026-12_006-rustfs-object-storage.md`](docs/decisions/2026-12_006-rustfs-object-storage.md).
-
-The application connects with `synchronous_commit = off`; `fsync` and
-`full_page_writes` stay on. See
-[`docs/decisions/2026-12_004-unlogged-corpus.md`](docs/decisions/2026-12_004-unlogged-corpus.md)
-and [`docs/agents/database.md`](docs/agents/database.md).
+`psql` directly. See [`docs/agents/database.md`](docs/agents/database.md) for
+the tasks, the dynamic URL, production dumps and the unlogged corpus caveats.
 
 ## Example / Scaffolding Files
 
 The following files are examples meant to be replaced with your actual project code:
 
-- `sqls/migrations/00001_initial/` — example migration (kept for numbering; `00015_drop_contacts.sql` drops the sample table)
+- `sqls/migrations/00001_initial.sql` — example migration (kept for numbering; `00015_drop_contacts.sql` drops the sample table)
 - `sqls/seeds/00002_users.sql` — demo account (`alice@example.com` / `password123`)
 - `sqls/schema.sql` — example consolidated schema
 
@@ -181,7 +134,7 @@ This project uses **SvelteKit 3** with `@sveltejs/adapter-node` for SSR.
 Endpoints under `(api)/` — and any other `+server.js` route outside the
 `(private)` group — are **not** covered by the `(private)/+layout.server.js`
 guard. Every handler that requires an authenticated user must call
-`requireUser(event)` from `#lib/server/require-user.js` before doing any work:
+`requireUser(event)` from `#lib/server/auth/require-user.js` before doing any work:
 
 ```js
 const authError = requireUser(event);
@@ -194,15 +147,8 @@ check inline.
 
 The OPDS routes are the exception. KOReader sends HTTP Basic, not a session
 cookie or a Bearer token. `GET /opds`, `/opds/books` and `/opds/download/...`
-call `requireOpdsUser(event)` from `#lib/server/opds-auth.js`. It accepts a
-session, a Bearer token or the account email and password, and returns either
-`{ user }` or `{ response }` with the `WWW-Authenticate` header. See
+call `requireOpdsUser(event)` from `#lib/server/opds-auth.js`. See
 [`docs/agents/opds.md`](docs/agents/opds.md).
-
-`GET /opds` also serves a public HTML documentation page. SvelteKit returns the
-page when the request accepts `text/html`, and the Atom feed otherwise. Both
-responses set `Vary` to `Origin, Accept`, so a cache must key on the header. The page is
-public on purpose; the feed keeps the Basic authentication.
 
 ### Library code layout
 
@@ -230,12 +176,10 @@ client-only component → `src/lib/client/`.
 
 ### Container build (multi-stage)
 
-The `Containerfile` uses a two-stage build:
-
-1. **Stage 1 (`build`)** — installs all deps, runs `pnpm build`
-2. **Stage 2 (production)** — installs only prod deps, copies `build/`, `src/db.js`, `src/logger.js`, `src/migrate.js`, `src/seed.js`, and `sqls/`
-
-The production image runs `node /app/build/index.js` via the `serve` command in `entrypoint.sh` (which also runs migrations before starting the server).
+The `Containerfile` uses a two-stage build. Stage 1 installs all deps and runs
+`pnpm build`; stage 2 installs only prod deps and copies `build/`, `src/`,
+`sqls/` and `entrypoint.sh`. The production image runs `node /app/build/index.js`
+via the `serve` command in `entrypoint.sh`, which also runs migrations.
 
 ## Node.js Paradigms
 
@@ -266,50 +210,26 @@ here too.** The Scalar API reference UI at `/api/reference` consumes this spec.
 
 ## i18n — Paraglide JS
 
-This project uses **Paraglide JS** (`@inlang/paraglide-js`) for
-internationalization.
+User-facing text goes through Paraglide JS (`@inlang/paraglide-js`). Add every
+new key to `messages/en.json` and `messages/fr.json`, call it with
+`m.key_name()`, then run `pnpm build` to regenerate `src/lib/paraglide/`. Prefix
+keys per page or section (`login_title`). Long-form documentation pages are the
+exception: one component per language, selected with `getLocale()`.
 
-- Translation files: `messages/en.json` and `messages/fr.json`
-- Usage in Svelte components:
-  ```svelte
-  <script>
-    import { m } from "#lib/paraglide/messages.js";
-  </script>
-
-  <h1>{m.welcome_title()}</h1>
-  ```
-
-**Whenever you create or modify a page/component with user-facing text:**
-
-1. Add all new keys to `messages/en.json` (English source) and `messages/fr.json`
-   (French translation)
-2. Replace hardcoded strings with `{m.key_name()}` calls
-3. Run `pnpm build` to regenerate the compiled message functions in
-   `src/lib/paraglide/`
-
-Key naming convention: use prefix per page/section (e.g., `login_title`,
-`login_email_label`, `dashboard_welcome`).
-
-**Documentation exception**: long-form documentation pages may keep their prose
-in locale-specific Svelte components colocated with the route (for example
-`page.fr.svelte` and `page.en.svelte`) instead of Paraglide messages. The route
-`+page.svelte` selects the component with `getLocale()`. Paraglide still handles
-the surrounding UI: navigation, footer and locale switcher. This keeps
-paragraphs, inline code and links readable in one file per language.
-
-**Implementation details** (cookie management, AsyncLocalStorage nesting, httpOnly
-pitfall, email templates, login flows): see `docs/agents/i18n.md`.
-
-**Architecture decision**: see [`docs/decisions/2026-07_001-paraglide-i18n.md`](docs/decisions/2026-07_001-paraglide-i18n.md).
+See [`docs/agents/i18n.md`](docs/agents/i18n.md) and
+[ADR 001](docs/decisions/2026-07_001-paraglide-i18n.md).
 
 ## Supplementary Documentation
 
-- [`docs/agents/`](docs/agents/) — operational snapshots of subsystems (loaded on demand by the agent), including [`database.md`](docs/agents/database.md) for local SQL access,
-  [`mcp.md`](docs/agents/mcp.md) for the MCP read-only server,
-  [`storage.md`](docs/agents/storage.md) for the RustFS object storage and
-  [`opds.md`](docs/agents/opds.md) for the KOReader OPDS catalog
+Agent knowledge is split into three layers: `AGENTS.md` for always-on rules,
+`.agents/skills/` for procedures, and `docs/agents/` for reference. Architecture
+decisions live in `docs/decisions/`. See
+[`docs/agents/agent-documentation.md`](docs/agents/agent-documentation.md).
+
+- [`docs/agents/`](docs/agents/) — operational snapshots of subsystems, loaded on demand
 - [`docs/decisions/`](docs/decisions/) — architecture decision records
-- `.opencode/skills/new-decision/` — skill for creating new decision records
+- [`.agents/skills/new-decision/`](.agents/skills/new-decision/) — skill for creating new decision records
+- To change the agent configuration, load the `agent-config-change` skill.
 
 ## Documentation Maintenance
 
