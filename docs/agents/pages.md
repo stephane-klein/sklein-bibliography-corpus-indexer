@@ -101,8 +101,15 @@ $ pitchfork start
 $ mise run upload-dev-pages
 ```
 
-The task mirrors `fixtures/pages/` to the local pages bucket with `rclone sync`,
-then calls the admin cache refresh. It requires the RustFS service, the
+Pass another folder as the first argument; the path is relative to the
+repository root:
+
+```bash
+$ mise run upload-dev-pages path/to/pages
+```
+
+The task mirrors the folder to the local pages bucket with `rclone sync`, then
+calls the admin cache refresh. It requires the RustFS service, the
 `S3_PAGES_BUCKET` variable that `scripts/load_rustfs_variables.sh` exports, the
 webapp URL and the admin token. If the refresh fails, the task fails.
 
@@ -110,6 +117,7 @@ Preview the change with `--dry-run`:
 
 ```bash
 $ mise run upload-dev-pages -- --dry-run
+$ mise run upload-dev-pages path/to/pages -- --dry-run
 ```
 
 The pages cover `/about/`, `/mentions-legales/`, `/espace-membres/` and

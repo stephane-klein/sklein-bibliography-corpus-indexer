@@ -142,7 +142,7 @@ description = "Create the local RustFS bucket when it is missing"
 run = "node src/ensure-bucket.js"
 
 [tasks.upload-dev-pages]
-description = "Upload fixtures/pages to the local RustFS pages bucket (requires the local RustFS)"
+description = "Upload fixtures/pages, or the given folder, to the local RustFS pages bucket (requires the local RustFS)"
 run = "scripts/upload-dev-pages.sh"
 
 [tasks.rustfs-console-url]

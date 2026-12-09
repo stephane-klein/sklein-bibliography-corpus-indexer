@@ -1,10 +1,25 @@
 #!/usr/bin/env bash
-# Mirror the development pages to the local RustFS pages bucket, then refresh
-# the application cache. Requires the local stack: run `pitchfork start` first.
+# Mirror a pages folder to the local RustFS pages bucket, then refresh the
+# application cache. Requires the local stack: run `pitchfork start` first.
+#
+# Usage: scripts/upload-dev-pages.sh [pages-dir] [rclone args...]
+# The default pages-dir is fixtures/pages, relative to the repository root.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../"
+
+pages_dir="fixtures/pages"
+
+if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+    pages_dir="$1"
+    shift
+fi
+
+if [ ! -d "$pages_dir" ]; then
+    echo "Pages folder not found: $pages_dir" >&2
+    exit 1
+fi
 
 if [ -z "${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT:-}" ]; then
     echo "RustFS is not running. Start the development stack with: pitchfork start" >&2
@@ -36,7 +51,7 @@ export RCLONE_CONFIG_RUSTFS_ACCESS_KEY_ID="${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_
 export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY}"
 export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE="true"
 
-rclone sync fixtures/pages "rustfs:${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET}" "$@"
+rclone sync "$pages_dir" "rustfs:${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET}" "$@"
 
 if [ "$dry_run" = true ]; then
     echo "Dry run: the pages cache was not refreshed." >&2

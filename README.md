@@ -99,6 +99,8 @@ variable is unset or empty.
     `us-east-1`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET` — private bucket name. No
     default.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET` — private bucket for
+    the instance pages. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY` — access key. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY` — secret key. No default.
 - **Authentication**
@@ -268,6 +270,29 @@ The application keeps working when the S3 variables are unset: the corpus pages
 render without source file links, and the upload and download routes return
 `503`. See [`docs/agents/storage.md`](docs/agents/storage.md) for the Helm
 configuration, the backup procedure and the troubleshooting notes.
+
+### Content pages listed in the footer
+
+The application can publish content pages that are specific to each instance of
+`sklein-bibliography-corpus-indexer`. The pages live in a private RustFS bucket
+and appear in the footer when their frontmatter asks for it.
+
+You can test the system locally, in development mode, with the following
+command:
+
+```bash
+$ mise run upload-dev-pages
+```
+
+The task uploads `fixtures/pages/` and refreshes the cache. Pass another folder
+as the first argument; the path is relative to the repository root:
+
+```bash
+$ mise run upload-dev-pages path/to/pages
+```
+
+See [`docs/agents/pages.md`](docs/agents/pages.md) for the frontmatter,
+visibility and footer rules.
 
 ### KOReader OPDS catalog
 
