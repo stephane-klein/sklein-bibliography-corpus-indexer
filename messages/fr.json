@@ -347,6 +347,7 @@
   "mcp_doc_link": "Documentation du serveur MCP",
   "mcp_log_title": "Journal d'accès MCP",
   "mcp_log_subtitle": "Seuls vos appels sont affichés.",
+  "mcp_log_privacy_link": "Est-ce que quelqu'un peut accéder à mes informations privées présentes sur cette page ?",
   "mcp_log_range": "Période :",
   "mcp_log_from": "Du",
   "mcp_log_to": "Au",

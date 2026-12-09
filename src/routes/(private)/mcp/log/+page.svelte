@@ -5,6 +5,8 @@
 
     let { data } = $props();
 
+    const privacyPage = $derived(data.footerPages?.find((page) => page.slug === "privacy"));
+
     const presetLabels = {
         today: m.mcp_log_preset_today,
         yesterday: m.mcp_log_preset_yesterday,
@@ -170,14 +172,21 @@
 </svelte:head>
 
 <main class="page px-5 pt-9 pb-24">
-    <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h1 class="text-xl font-bold tracking-tight">{m.mcp_log_title()}</h1>
+    <h1 class="text-xl font-bold tracking-tight">{m.mcp_log_title()}</h1>
+    <p class="mt-1 mb-6 text-sm text-gray-500">
+        {m.mcp_log_subtitle()}
         <a
             href="/mcp/"
-            class="text-sm text-blue-600 hover:underline">{m.mcp_doc_link()}</a
+            class="text-blue-600 hover:underline">{m.mcp_doc_link()}</a
         >
-    </div>
-    <p class="mb-6 text-sm text-gray-500">{m.mcp_log_subtitle()}</p>
+        {#if privacyPage}
+            <span class="text-gray-300">·</span>
+            <a
+                href={`/${privacyPage.slug}/`}
+                class="text-blue-600 hover:underline">{m.mcp_log_privacy_link()}</a
+            >
+        {/if}
+    </p>
 
     <div class="mb-3 text-sm flex flex-wrap items-center gap-2 text-gray-600">
         <span class="font-semibold text-gray-700">{m.mcp_log_range()}</span>

@@ -347,6 +347,7 @@
   "mcp_doc_link": "MCP server documentation",
   "mcp_log_title": "MCP access log",
   "mcp_log_subtitle": "Only your calls are shown.",
+  "mcp_log_privacy_link": "Can anyone access my private information on this page?",
   "mcp_log_range": "Range:",
   "mcp_log_from": "From",
   "mcp_log_to": "To",
