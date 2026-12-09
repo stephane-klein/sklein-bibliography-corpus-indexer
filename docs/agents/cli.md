@@ -7,6 +7,7 @@ The corpus commands live in `packages/cli`, published on npm as
 - `generate-sidecars`
 - `generate-embeddings`
 - `migrate-corpus`
+- `assign-nanoids`
 - `reindex-bm25`
 - `import-single-documents`
 - `import-books`
@@ -30,6 +31,12 @@ Rules:
 - The anchor for `manifest.source_file` and `markdown_source_file` is the
   `contents/` directory. Changing it invalidates existing sidecars and database
   rows.
+- The optional stable `nanoid` of a node lives in the Markdown frontmatter, and
+  in `config.yaml` for a book root. `generate-sidecars` copies it into the
+  sidecar manifest; the import commands send it to the sync endpoint. No command
+  invents a nanoid; a source without one gets a generated value at insert time.
+  `assign-nanoids` fills the field from the database and generates one only when
+  the node is not imported yet.
 - `import-single-documents` must keep refusing paths under `books/`.
 - A book directory is a directory with a `config.yaml` and a `markdown/`
   directory. The root node title comes from `config.yaml.title`. `import-books`

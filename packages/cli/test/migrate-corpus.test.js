@@ -43,6 +43,23 @@ test("migrates a book sidecar and its header without touching chunks or vectors"
     });
 });
 
+test("keeps the nanoid of a sidecar through the migration", async () => {
+    await withFixture(async (root) => {
+        const fixture = await createBookFixture(root);
+        const legacy = await readDocument(fixture.sidecarPath);
+        legacy.manifest.nanoid = "a1b2c3d4e5";
+        await writeFile(
+            fixture.sidecarPath,
+            yaml.dump(legacy, { lineWidth: -1, noRefs: true, sortKeys: false }),
+            "utf8",
+        );
+
+        await runMigrateCorpus({ path: join(root, "contents", "books"), dryRun: false });
+
+        assert.equal((await readDocument(fixture.sidecarPath)).manifest.nanoid, "a1b2c3d4e5");
+    });
+});
+
 test("keeps the migrated files unchanged on a second run", async () => {
     await withFixture(async (root) => {
         const fixture = await createBookFixture(root);

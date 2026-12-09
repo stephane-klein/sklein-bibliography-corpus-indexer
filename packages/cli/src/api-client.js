@@ -44,7 +44,11 @@ export function createApiClient({ url, token }) {
             throw new Error(`Invalid response from ${endpoint}`);
         }
 
-        return result.data;
+        return result;
+    }
+
+    function dataOf(promise) {
+        return promise.then((result) => result.data);
     }
 
     // Streams a file to an admin endpoint. The body is not loaded into memory,
@@ -86,13 +90,17 @@ export function createApiClient({ url, token }) {
 
     return {
         get(path, options) {
+            return dataOf(request("GET", path, options));
+        },
+        // Returns the whole JSON body, so a paginated endpoint keeps next_cursor.
+        getPage(path, options) {
             return request("GET", path, options);
         },
         post(path, body, options) {
-            return request("POST", path, { body, ...options });
+            return dataOf(request("POST", path, { body, ...options }));
         },
         put(path, body, options) {
-            return request("PUT", path, { body, ...options });
+            return dataOf(request("PUT", path, { body, ...options }));
         },
         putFile,
     };

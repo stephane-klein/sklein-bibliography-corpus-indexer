@@ -5,6 +5,7 @@ import { buildBookTree } from "./book-tree.js";
 import { assertDirectory, collectionRoot, isInside } from "./context.js";
 import { logger } from "./logger.js";
 import { parseMarkdown, titleOf } from "./markdown.js";
+import { parseNanoid } from "./nanoid.js";
 
 // Lists every Markdown document the sidecar commands must process. Each entry
 // carries the chunking title, so the content hash and the chunks always agree.
@@ -76,11 +77,13 @@ async function singleDocumentDocuments({ target, isDirectory, contentsDir }) {
             const absolutePath = join(directoryRoot, fileName);
             const raw = await readFile(absolutePath);
             const { frontmatter, body } = parseMarkdown(raw.toString("utf8"));
+            const sourceFile = relative(contentsDir, absolutePath).split(sep).join("/");
 
             return {
                 absolutePath,
-                sourceFile: relative(contentsDir, absolutePath).split(sep).join("/"),
+                sourceFile,
                 rootTitle: titleOf(frontmatter, body, basename(absolutePath, ".md")),
+                nanoid: parseNanoid(frontmatter.nanoid, sourceFile),
                 raw,
                 body,
             };
@@ -119,6 +122,7 @@ async function bookDocuments({ target, isDirectory, contentsDir }) {
                 absolutePath: join(bookDir, "markdown", node.file.relativePath),
                 sourceFile: `books/${bookDirName}/markdown/${node.file.relativePath}`,
                 rootTitle: node.metadata.breadcrumb.join(" > "),
+                nanoid: node.nanoid,
                 raw: node.file.raw,
                 body: node.file.body,
             });
@@ -132,7 +136,7 @@ async function bookDocuments({ target, isDirectory, contentsDir }) {
     return documents;
 }
 
-async function resolveBookDirs({ target, isDirectory, booksRoot }) {
+export async function resolveBookDirs({ target, isDirectory, booksRoot }) {
     const start = isDirectory ? target : dirname(target);
     const bookDir = await findBookDir(start, booksRoot);
 

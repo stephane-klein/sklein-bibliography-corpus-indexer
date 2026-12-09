@@ -2,18 +2,11 @@ import { safeParse } from "valibot";
 import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
+import { SyncError, planContentNodeIdentities } from "#lib/server/content-node-sync.js";
 import { requireAdminToken } from "../../_helpers.js";
 
 const MAX_UPSERT_ITEMS = 500;
 const MAX_PRUNE_KEEP_ITEMS = 5000;
-
-class SyncError extends Error {
-    constructor(status, detail) {
-        super(detail);
-        this.status = status;
-        this.detail = detail;
-    }
-}
 
 class DryRunRollback extends Error {
     constructor(result) {
@@ -129,6 +122,7 @@ function validateRequest(body) {
 function normalizeItem(item) {
     return {
         slug: item.slug,
+        nanoid: item.nanoid ?? null,
         parent_slug: item.parent_slug ?? null,
         depth: item.depth ?? 0,
         position: item.position ?? 0,
@@ -164,31 +158,94 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         ]),
     ];
     const lookupPaths = [...new Set(normalized.map((item) => item.markdown_source_file).filter(Boolean))];
+    const lookupNanoids = [...new Set(normalized.map((item) => item.nanoid).filter(Boolean))];
     const existingSlugRows = lookupSlugs.length
         ? await tx`
-              SELECT id, nanoid, slug, parent_id, depth, position, title, content, source_url,
-                     source_kind, derivative_kind, derivative_variant, language, authors,
-                     original_published_date, video_duration_seconds, markdown_source_file, markdown_source_file_hash,
-                     markdown_source_file_estimate_token_count, metadata
+              SELECT
+                  id,
+                  nanoid,
+                  slug,
+                  parent_id,
+                  depth,
+                  position,
+                  title,
+                  content,
+                  source_url,
+                  source_kind,
+                  derivative_kind,
+                  derivative_variant,
+                  language,
+                  authors,
+                  original_published_date,
+                  video_duration_seconds,
+                  markdown_source_file,
+                  markdown_source_file_hash,
+                  markdown_source_file_estimate_token_count,
+                  metadata
               FROM hierarchical_content_nodes
               WHERE slug IN ${tx(lookupSlugs)}
           `
         : [];
     const existingPathRows = lookupPaths.length
         ? await tx`
-              SELECT id, nanoid, slug, parent_id, depth, position, title, content, source_url,
-                     source_kind, derivative_kind, derivative_variant, language, authors,
-                     original_published_date, video_duration_seconds, markdown_source_file, markdown_source_file_hash,
-                     markdown_source_file_estimate_token_count, metadata
+              SELECT
+                  id,
+                  nanoid,
+                  slug,
+                  parent_id,
+                  depth,
+                  position,
+                  title,
+                  content,
+                  source_url,
+                  source_kind,
+                  derivative_kind,
+                  derivative_variant,
+                  language,
+                  authors,
+                  original_published_date,
+                  video_duration_seconds,
+                  markdown_source_file,
+                  markdown_source_file_hash,
+                  markdown_source_file_estimate_token_count,
+                  metadata
               FROM hierarchical_content_nodes
               WHERE markdown_source_file IN ${tx(lookupPaths)}
           `
         : [];
-    const existingRows = [...new Map([...existingSlugRows, ...existingPathRows].map((row) => [row.id, row])).values()];
+    const existingNanoidRows = lookupNanoids.length
+        ? await tx`
+              SELECT
+                  id,
+                  nanoid,
+                  slug,
+                  parent_id,
+                  depth,
+                  position,
+                  title,
+                  content,
+                  source_url,
+                  source_kind,
+                  derivative_kind,
+                  derivative_variant,
+                  language,
+                  authors,
+                  original_published_date,
+                  video_duration_seconds,
+                  markdown_source_file,
+                  markdown_source_file_hash,
+                  markdown_source_file_estimate_token_count,
+                  metadata
+              FROM hierarchical_content_nodes
+              WHERE nanoid IN ${tx(lookupNanoids)}
+          `
+        : [];
+    const existingRows = [
+        ...new Map(
+            [...existingSlugRows, ...existingPathRows, ...existingNanoidRows].map((row) => [row.id, row]),
+        ).values(),
+    ];
     const existingBySlug = new Map(existingRows.map((row) => [row.slug, row]));
-    const existingByPath = new Map(
-        existingRows.filter((row) => row.markdown_source_file !== null).map((row) => [row.markdown_source_file, row]),
-    );
     const idBySlug = new Map(existingRows.map((row) => [row.slug, row.id]));
 
     for (const item of normalized) {
@@ -217,33 +274,14 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         (left, right) => left.depth - right.depth || payloadOrder.get(left.slug) - payloadOrder.get(right.slug),
     );
 
+    const identities = planContentNodeIdentities({ items: ordered, existingRows });
     const items = [];
-    const claimedNodeIds = new Set();
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;
 
     for (const item of ordered) {
-        const bySlug = existingBySlug.get(item.slug);
-        const byPath = item.markdown_source_file ? existingByPath.get(item.markdown_source_file) : null;
-
-        if (bySlug && byPath && bySlug.id !== byPath.id) {
-            throw new SyncError(
-                409,
-                `slug ${item.slug} and markdown_source_file ${item.markdown_source_file} belong to different nodes`,
-            );
-        }
-
-        const existing = bySlug ?? byPath;
-
-        if (existing && claimedNodeIds.has(existing.id)) {
-            throw new SyncError(422, `two upsert items target the same node: ${existing.slug}`);
-        }
-
-        if (existing) {
-            claimedNodeIds.add(existing.id);
-        }
-
+        const { existing, nanoid } = identities.get(item.slug);
         const parentId = item.parent_slug === null ? null : idBySlug.get(item.parent_slug);
 
         if (item.parent_slug !== null && parentId === undefined) {
@@ -253,6 +291,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         if (!existing) {
             const [row] = await tx`
                 INSERT INTO hierarchical_content_nodes (
+                    nanoid,
                     slug,
                     parent_id,
                     depth,
@@ -273,6 +312,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     metadata
                 )
                 VALUES (
+                    COALESCE(${nanoid}, generate_nanoid(10)),
                     ${item.slug},
                     ${parentId},
                     ${item.depth},
@@ -300,7 +340,7 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
             continue;
         }
 
-        if (sameNode(existing, item, parentId)) {
+        if (sameNode(existing, item, parentId, nanoid)) {
             items.push({
                 id: existing.id,
                 nanoid: existing.nanoid,
@@ -314,7 +354,8 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
 
         const [row] = await tx`
             UPDATE hierarchical_content_nodes
-            SET slug = ${item.slug},
+            SET nanoid = ${nanoid},
+                slug = ${item.slug},
                 parent_id = ${parentId},
                 depth = ${item.depth},
                 position = ${item.position},
@@ -516,9 +557,10 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
     return result;
 }
 
-function sameNode(existing, item, parentId) {
+function sameNode(existing, item, parentId, nanoid) {
     return (
         existing.slug === item.slug &&
+        existing.nanoid === nanoid &&
         existing.parent_id === parentId &&
         existing.depth === item.depth &&
         existing.position === item.position &&
@@ -622,6 +664,10 @@ export async function PUT(event) {
 
         if (err instanceof SyncError) {
             return problem(err.status, err.detail, event.request.url);
+        }
+
+        if (err?.code === "23505" && err?.constraint === "hierarchical_content_nodes_nanoid_key") {
+            return problem(409, "A content node with this nanoid already exists", event.request.url);
         }
 
         if (err?.code === "23505") {

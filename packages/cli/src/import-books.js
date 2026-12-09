@@ -8,6 +8,7 @@ import { collectionRoot, resolveTarget } from "./context.js";
 import { buildChunkSyncPayload, hasEmbeddingSidecar, readEmbeddingSidecar } from "./embedding-import.js";
 import { logger } from "./logger.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown.js";
+import { assertUniqueNanoids } from "./nanoid.js";
 import { contentHashOf } from "./sidecar.js";
 import { uploadBookSourceFiles } from "./source-files.js";
 
@@ -58,6 +59,8 @@ export async function runImportBooks({
         sourceFilesMissing: 0,
     };
 
+    const nanoidSources = new Map();
+
     for (const bookDir of books) {
         const { config, nodes, result, embeddings, sources } = await importBook({
             api,
@@ -67,6 +70,7 @@ export async function runImportBooks({
             skipEmbeddings,
             requireEmbeddings,
             skipSourceFiles,
+            nanoidSources,
         });
 
         counts.books += 1;
@@ -141,9 +145,28 @@ export async function runImportBooks({
     );
 }
 
-async function importBook({ api, bookDir, dryRun, prune, skipEmbeddings, requireEmbeddings, skipSourceFiles }) {
+async function importBook({
+    api,
+    bookDir,
+    dryRun,
+    prune,
+    skipEmbeddings,
+    requireEmbeddings,
+    skipSourceFiles,
+    nanoidSources,
+}) {
     const { config, files, bookDirName } = await loadBook(bookDir);
     const nodes = buildBookTree({ config, files });
+
+    assertUniqueNanoids(
+        nodes.map((node) => ({
+            nanoid: node.nanoid,
+            source: node.file
+                ? `books/${bookDirName}/markdown/${node.file.relativePath}`
+                : `books/${bookDirName}/config.yaml`,
+        })),
+        nanoidSources,
+    );
 
     if (nodes.length > MAX_UPSERT_ITEMS) {
         throw new Error(
@@ -247,6 +270,7 @@ function toApiDocument({ node, config, bookDirName }) {
 
     return {
         slug: node.slug,
+        nanoid: node.nanoid,
         parent_slug: node.parent_slug,
         depth: node.depth,
         position: node.position,

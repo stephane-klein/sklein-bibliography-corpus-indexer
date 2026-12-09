@@ -17,7 +17,7 @@ contents/
 `derived/` is a convention, not a rule. The CLI accepts any folder outside
 `books/` as a set of standalone documents.
 
-Five subcommands work on that tree, and `reindex-bm25` rebuilds the search
+Six subcommands work on that tree, and `reindex-bm25` rebuilds the search
 index:
 
 | Command                   | What it does                                                                            | Needs the webapp |
@@ -25,14 +25,17 @@ index:
 | `generate-sidecars`       | Splits each Markdown file into chunks and writes a `.md.yaml` sidecar next to it        | no               |
 | `generate-embeddings`     | Asks the webapp for vectors and writes a `.md.embeddings.bin` file next to each sidecar | yes              |
 | `migrate-corpus`          | Rewrites sidecars and headers to schema 2, without re-chunking or re-embedding          | no               |
+| `assign-nanoids`          | Writes the stable nanoid of each source, reusing the values of the database             | yes              |
 | `reindex-bm25`            | Rebuilds the BM25 index used by document search                                         | yes              |
 | `import-single-documents` | Imports standalone documents and their chunk embeddings                                 | yes              |
 | `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
 
 A typical run is `generate-sidecars`, `generate-embeddings`, then one of the two
-import commands. When you upgrade from version 0.1.x, run `migrate-corpus` once
-before the others. The import commands rebuild the BM25 index automatically
-after a change; `reindex-bm25` forces that rebuild when it did not run.
+import commands. On an existing corpus, run `assign-nanoids` once before
+`generate-sidecars`, so the database values land in the sources. When you upgrade
+from version 0.1.x, run `migrate-corpus` once before the others. The import
+commands rebuild the BM25 index automatically after a change; `reindex-bm25`
+forces that rebuild when it did not run.
 
 ## Requirements
 
@@ -91,6 +94,7 @@ Each command applies its own rule:
 | `generate-sidecars`       | any folder outside `books/`, `books/`, or `contents/` for the canonical collections              |
 | `generate-embeddings`     | same                                                                                             |
 | `migrate-corpus`          | same                                                                                             |
+| `assign-nanoids`          | same                                                                                             |
 | `reindex-bm25`            | no path                                                                                          |
 | `import-books`            | `books/`, or `contents/` which means `books/`                                                    |
 | `import-single-documents` | anything inside `contents/` except `books/`, or `contents/` which means `single-document-texts/` |
@@ -108,17 +112,18 @@ Pass a free folder explicitly to process it, for example
 A standalone document reads its metadata from the YAML frontmatter. The fields
 that affect the import are:
 
-| Field                     | Meaning                                                |
-| ------------------------- | ------------------------------------------------------ |
-| `title`                   | Title of the document                                  |
-| `video_title`             | Title of the source video, used when `title` is absent |
-| `slug`                    | Stable identifier of the node                          |
-| `language`                | `fr` or `en`                                           |
-| `authors`                 | Author display names                                   |
-| `original_published_date` | ISO 8601 partial date                                  |
-| `video_duration_seconds`  | Length of the source video, in seconds                 |
-| `source_url`              | URL of the original source                             |
-| `derivative`              | Derivative metadata and source links                   |
+| Field                     | Meaning                                                   |
+| ------------------------- | --------------------------------------------------------- |
+| `title`                   | Title of the document                                     |
+| `video_title`             | Title of the source video, used when `title` is absent    |
+| `slug`                    | Stable identifier of the node                             |
+| `nanoid`                  | Stable public identifier, generated at import when absent |
+| `language`                | `fr` or `en`                                              |
+| `authors`                 | Author display names                                      |
+| `original_published_date` | ISO 8601 partial date                                     |
+| `video_duration_seconds`  | Length of the source video, in seconds                    |
+| `source_url`              | URL of the original source                                |
+| `derivative`              | Derivative metadata and source links                      |
 
 The title is chosen in this order: `title`, `video_title`, the first level-one
 heading, then the file name. An explicit `title` always wins.
@@ -133,6 +138,22 @@ An explicit `slug` on a source document that differs from the computed slug logs
 a warning. The import still uses the explicit slug. A slug change on an existing
 file is applied through `markdown_source_file`: the node is updated, not
 duplicated.
+
+### Nanoid
+
+`nanoid` is optional. It is the identifier used by `/documents/<nanoid>/` links.
+Without it, an import into a live database keeps the nanoid of the existing row,
+but a rebuild of the corpus tables from `contents/` generates a new one. Set the
+field when a link must survive the rebuild.
+
+The value is 10 lowercase base36 characters, the `nanoid` domain of the
+database. A malformed value stops the command and names the source file. Two
+sources in one import run must not share a nanoid.
+
+A book root declares its nanoid in `config.yaml`; a chapter declares it in its
+Markdown frontmatter. `generate-sidecars` copies the value into the sidecar
+manifest, and the import commands send it to the sync endpoint. To fill the
+field on the existing corpus, run `assign-nanoids`.
 
 ### Derived documents
 
@@ -211,12 +232,13 @@ $ sklein-bibliography-corpus-indexer generate-sidecars ./contents/books --force
 
 `--dry-run` reports what would be written. `--force` regenerates every sidecar.
 Without `--force`, a sidecar is skipped when its manifest still matches the
-chunking content hash, the schema version, the tokenizer, the threshold and the
-splitter.
+chunking content hash, the schema version, the tokenizer, the threshold, the
+splitter and the nanoid.
 
 The manifest stores `source_content_hash`, the sha256 of `rootTitle + "\n" + body`.
 It does not hash the file bytes, so editing the frontmatter does not re-chunk the
-document. A renamed folder only refreshes `source_file`: the chunks and the
+document. The manifest also records `nanoid` when the source declares one. A
+renamed folder or a nanoid edit only refreshes the manifest: the chunks and the
 embedding fields are kept, and `generate-embeddings` has nothing to do.
 
 A sidecar written with `schema_version: 1` is refused, because regenerating it
@@ -258,9 +280,10 @@ $ sklein-bibliography-corpus-indexer migrate-corpus ./contents
 ```
 
 The manifest replaces `source_file_hash` with `source_content_hash` and bumps
-`schema_version` to 2. The binary header replaces `source_file_hash` with
-`source_content_chunks_hash` and bumps `format_version` to 2. The vectors are
-copied byte for byte, so the migration cannot change a query result.
+`schema_version` to 2. It keeps an existing `nanoid` field. The binary header
+replaces `source_file_hash` with `source_content_chunks_hash` and bumps
+`format_version` to 2. The vectors are copied byte for byte, so the migration
+cannot change a query result.
 
 A schema 1 sidecar is migrated only when its `source_file_hash` still matches
 the Markdown file. Otherwise the sidecar was already stale before the migration,
@@ -270,6 +293,28 @@ on that file, then `generate-embeddings`.
 Running the command twice is safe: the second run reports `already` and writes
 nothing. This command is unrelated to the `pnpm migrate` of the webapp, which
 migrates the PostgreSQL schema.
+
+### `assign-nanoids <path>`
+
+Writes the stable `nanoid` of each source when it is missing. The value comes
+from `GET /api/v1/admin/hierarchical-content-nodes/nanoids`, so the
+`/documents/<nanoid>/` links already served keep working. A source that the
+database does not know yet receives a generated value.
+
+```sh
+$ sklein-bibliography-corpus-indexer assign-nanoids ./contents --dry-run
+$ sklein-bibliography-corpus-indexer assign-nanoids ./contents
+```
+
+The command reads the same collections as `generate-sidecars`: standalone
+documents, book chapters and `config.yaml` book roots. It inserts one line after
+the opening `---` of the frontmatter, or at the top of `config.yaml`, and writes
+the value between quotes. A file that already has a `nanoid` is never changed;
+when the database gives a different value, the command logs a warning and keeps
+the source. Two sources that end up with the same value stop the command.
+
+It needs `--url` and `--token` or the matching environment variables. Run
+`generate-sidecars` after it, so the sidecar manifests carry the new value.
 
 ### `reindex-bm25`
 
@@ -318,10 +363,10 @@ needs an explicit `slug` and a `derivative` block; see
 
 ### `import-books <path>`
 
-Reads each book's `config.yaml` (title, slug, bibliography, excluded files) and
+Reads each book's `config.yaml` (title, slug, nanoid, bibliography, excluded files) and
 the Markdown files under `markdown/`, builds the work/part/chapter tree from
 their `path` and their `00-index.md` pages, and sends it to the same sync
-endpoint. Sections with a sidecar and its binary also get their chunks. The
+endpoint. A chapter can declare its own `nanoid` in its frontmatter. Sections with a sidecar and its binary also get their chunks. The
 command also uploads the book's top-level `.epub` and `.pdf` source files to
 the object storage through the admin API.
 

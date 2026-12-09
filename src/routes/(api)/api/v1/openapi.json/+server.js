@@ -368,11 +368,55 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/hierarchical-content-nodes/nanoids": {
+                get: {
+                    summary: "List content node nanoids (admin)",
+                    description:
+                        "Returns the nanoid of every file-backed node and of every book root, ordered by id. The CLI uses it to write the existing nanoids back into the corpus sources.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [
+                        {
+                            name: "cursor",
+                            in: "query",
+                            schema: { type: "integer" },
+                            description: "Last id of the previous page",
+                        },
+                        {
+                            name: "page_size",
+                            in: "query",
+                            schema: { type: "integer", default: 1000, maximum: 1000 },
+                        },
+                    ],
+                    responses: {
+                        200: {
+                            description: "Page of content node nanoids",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "array",
+                                                items: { $ref: "#/components/schemas/ContentNodeNanoid" },
+                                            },
+                                            next_cursor: { type: "integer", nullable: true },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
             "/api/v1/admin/hierarchical-content-nodes/sync": {
                 put: {
                     summary: "Upsert or prune content nodes (admin, idempotent)",
                     description:
-                        "Upserts content nodes by slug and optionally deletes rows under a markdown path scope (prune.scope/prune.keep) or a slug scope (prune.scope_slug/prune.keep_slugs). Book imports send the whole tree, parent first, then prune its slug subtree. Structural nodes (work, part) have no markdown_source_file, an empty content and no hash. A node with derivative_kind is a derived node; sources lists its sources by slug or nanoid and replaces the previous link set. A source rename is resolved through markdown_source_file.",
+                        "Upserts content nodes by slug and optionally deletes rows under a markdown path scope (prune.scope/prune.keep) or a slug scope (prune.scope_slug/prune.keep_slugs). Book imports send the whole tree, parent first, then prune its slug subtree. Structural nodes (work, part) have no markdown_source_file, an empty content and no hash. A node with derivative_kind is a derived node; sources lists its sources by slug or nanoid and replaces the previous link set. A source rename is resolved through markdown_source_file. An upsert item may carry an explicit nanoid; the sync keeps it across re-imports and also looks up an existing node by it, so a rename keeps the same /documents/<nanoid>/ link. Without a nanoid, the database generates one at insert time.",
                     security: [{ adminBearer: [] }],
                     requestBody: {
                         required: true,
@@ -758,6 +802,22 @@ export function GET() {
                 },
                 ContentNodeSyncRequest: {
                     ...contentNodeSyncJson,
+                },
+                ContentNodeNanoid: {
+                    type: "object",
+                    properties: {
+                        id: { type: "integer", example: 42 },
+                        nanoid: { type: "string", pattern: "^[0-9a-z]{10}$", example: "bnw8478hj0" },
+                        slug: { type: "string", example: "wealth-of-nations" },
+                        depth: { type: "integer", example: 0 },
+                        markdown_source_file: {
+                            type: "string",
+                            nullable: true,
+                            example:
+                                "books/an-inquiry-into-the-nature-and-causes-of-the-wealth-of-nations-by-smith-and-garnier/markdown/1-short-account-of-the-life-and-writings-of-dr-adam-smith.md",
+                        },
+                    },
+                    required: ["id", "nanoid", "slug", "depth", "markdown_source_file"],
                 },
                 ContentNodeSyncItem: {
                     type: "object",

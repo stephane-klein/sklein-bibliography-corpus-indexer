@@ -52,3 +52,42 @@ test("reports a stale sidecar when the chunk count does not match", () => {
 test("reports a stale sidecar when it is missing", () => {
     assert.equal(compareSidecarManifest(manifest, null), "stale");
 });
+
+test("reports a refreshed sidecar when only the nanoid changed", () => {
+    const refreshed = { ...manifest, nanoid: "a1b2c3d4e5" };
+    const existingWithNanoid = {
+        manifest: { ...refreshed, chunk_count: 2 },
+        chunks: [{ chunk_index: 0 }, { chunk_index: 1 }],
+    };
+
+    assert.equal(compareSidecarManifest(refreshed, existing), "refreshed");
+    assert.equal(compareSidecarManifest(manifest, existingWithNanoid), "refreshed");
+});
+
+test("keeps an unchanged sidecar when the nanoid matches", () => {
+    const withNanoid = { ...manifest, nanoid: "a1b2c3d4e5" };
+
+    assert.equal(
+        compareSidecarManifest(withNanoid, {
+            manifest: { ...withNanoid, chunk_count: 2 },
+            chunks: [{ chunk_index: 0 }, { chunk_index: 1 }],
+        }),
+        "unchanged",
+    );
+});
+
+test("reports a moved sidecar when the path and the nanoid both changed", () => {
+    const moved = { ...manifest, source_file: "books/renamed/markdown/01-preface.md", nanoid: "a1b2c3d4e5" };
+
+    assert.equal(compareSidecarManifest(moved, existing), "moved");
+});
+
+test("reports a stale sidecar when the content hash and the nanoid both changed", () => {
+    const changed = {
+        ...manifest,
+        source_content_hash: contentHashOf("Test Book > Preface", "Other."),
+        nanoid: "a1b2c3d4e5",
+    };
+
+    assert.equal(compareSidecarManifest(changed, existing), "stale");
+});

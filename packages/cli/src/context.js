@@ -10,6 +10,7 @@ const POLICY = {
     "generate-sidecars": ["single-document", "other", "book", "root"],
     "generate-embeddings": ["single-document", "other", "book", "root"],
     "migrate-corpus": ["single-document", "other", "book", "root"],
+    "assign-nanoids": ["single-document", "other", "book", "root"],
     "import-books": ["book", "root"],
     "import-single-documents": ["single-document", "other", "root"],
 };

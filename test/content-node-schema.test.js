@@ -20,6 +20,19 @@ test("accepts a source node without derivative fields", () => {
     assert.equal(parse({}).success, true);
 });
 
+test("accepts an optional nanoid", () => {
+    assert.equal(parse({ nanoid: "a1b2c3d4e5" }).success, true);
+    assert.equal(parse({ nanoid: null }).success, true);
+    assert.equal(parse({ nanoid: undefined }).success, true);
+});
+
+test("rejects a malformed nanoid", () => {
+    assert.equal(parse({ nanoid: "A1B2C3D4E5" }).success, false);
+    assert.equal(parse({ nanoid: "a1b2c3d4e" }).success, false);
+    assert.equal(parse({ nanoid: "a1b2c3d4e56" }).success, false);
+    assert.equal(parse({ nanoid: 123 }).success, false);
+});
+
 test("accepts a file-backed derivative with sources", () => {
     assert.equal(
         parse({

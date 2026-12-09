@@ -216,3 +216,47 @@ test("rejects a derivative block in a book section", () => {
         /derivative blocks are not supported in book sections yet: 01-preface\.md/,
     );
 });
+
+test("reads the nanoid of config.yaml and of each section", () => {
+    const nanoidConfig = { ...config, nanoid: "rootnanoid" };
+    const nanoidFiles = [
+        file("01-preface.md", { path: "01-preface", title: "Preface", nanoid: "a1b2c3d4e5" }, "preface body"),
+        file("02-book-i/00-index.md", { path: "02-book-i", title: "Book I" }, "book body"),
+    ];
+    const nodes = buildBookTree({ config: nanoidConfig, files: nanoidFiles });
+
+    assert.equal(nodes.find((node) => node.slug === "test-book").nanoid, "rootnanoid");
+    assert.equal(nodes.find((node) => node.slug === "test-book/01-preface").nanoid, "a1b2c3d4e5");
+    assert.equal(nodes.find((node) => node.slug === "test-book/02-book-i").nanoid, null);
+});
+
+test("rejects a malformed nanoid in a book source", () => {
+    assert.throws(
+        () => buildBookTree({ config: { ...config, nanoid: "TooShort" }, files }),
+        /config\.yaml: nanoid must be 10 lowercase base36 characters/,
+    );
+
+    const invalidFiles = [file("01-preface.md", { path: "01-preface", title: "Preface", nanoid: "short" }, "body")];
+
+    assert.throws(
+        () => buildBookTree({ config, files: invalidFiles }),
+        /01-preface\.md: nanoid must be 10 lowercase base36 characters/,
+    );
+});
+
+test("rejects two book sources that share a nanoid", () => {
+    const duplicateFiles = [
+        file("01-preface.md", { path: "01-preface", title: "Preface", nanoid: "a1b2c3d4e5" }, "body"),
+        file("02-book-i/00-index.md", { path: "02-book-i", title: "Book I", nanoid: "a1b2c3d4e5" }, "body"),
+    ];
+
+    assert.throws(
+        () => buildBookTree({ config, files: duplicateFiles }),
+        /duplicate nanoid a1b2c3d4e5 in 01-preface\.md and 02-book-i\/00-index\.md/,
+    );
+
+    assert.throws(
+        () => buildBookTree({ config: { ...config, nanoid: "a1b2c3d4e5" }, files: duplicateFiles.slice(0, 1) }),
+        /duplicate nanoid a1b2c3d4e5 in config\.yaml and 01-preface\.md/,
+    );
+});

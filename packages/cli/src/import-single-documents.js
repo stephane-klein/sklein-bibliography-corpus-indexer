@@ -16,6 +16,7 @@ import {
     parseMarkdown,
     titleOf,
 } from "./markdown.js";
+import { assertUniqueNanoids, parseNanoid } from "./nanoid.js";
 import { contentHashOf } from "./sidecar.js";
 
 export async function runImportSingleDocuments({
@@ -102,8 +103,9 @@ export async function runImportSingleDocuments({
             }
 
             const slug = explicitSlug ?? computedSlug;
+            const nanoid = parseNanoid(frontmatter.nanoid, relativeToContents);
             const derivative = parseDerivative(frontmatter, relativeToContents);
-            assertNoSelfReference(derivative, slug, relativeToContents);
+            assertNoSelfReference(derivative, { slug, nanoid }, relativeToContents);
 
             if (explicitSlug && computedSlug && !derivative.kind && explicitSlug !== computedSlug) {
                 logger.warn(
@@ -131,6 +133,7 @@ export async function runImportSingleDocuments({
 
             return {
                 slug,
+                nanoid,
                 title,
                 content: body,
                 sourceUrl: normalizeSourceUrl(frontmatter.source_url),
@@ -150,6 +153,10 @@ export async function runImportSingleDocuments({
     );
 
     logger.info({ path, kind: isDirectory ? "directory" : "file", files: documents.length }, "Parsed Markdown files");
+
+    assertUniqueNanoids(
+        documents.map((document) => ({ nanoid: document.nanoid, source: document.markdownSourceFile })),
+    );
 
     const orderedDocuments = sortDocumentsByDependency(documents);
 
@@ -301,6 +308,7 @@ async function reindexIndex(api) {
 function toApiDocument(document) {
     return {
         slug: document.slug,
+        nanoid: document.nanoid,
         title: document.title,
         content: document.content,
         source_url: document.sourceUrl,

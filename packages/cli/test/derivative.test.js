@@ -57,8 +57,20 @@ test("rejects a source that points to the node itself", () => {
         derivative: { kind: "summary", sources: [{ slug: "derived/foo" }] },
     });
 
-    assert.throws(() => assertNoSelfReference(derivative, "derived/foo"), /cannot be its own source/);
-    assert.doesNotThrow(() => assertNoSelfReference(derivative, "derived/bar"));
+    assert.throws(() => assertNoSelfReference(derivative, { slug: "derived/foo" }), /cannot be its own source/);
+    assert.doesNotThrow(() => assertNoSelfReference(derivative, { slug: "derived/bar" }));
+});
+
+test("rejects a source that reuses the node's own nanoid", () => {
+    const derivative = parseDerivative({
+        derivative: { kind: "summary", sources: [{ nanoid: "a1b2c3d4e5" }] },
+    });
+
+    assert.throws(
+        () => assertNoSelfReference(derivative, { slug: "derived/foo", nanoid: "a1b2c3d4e5" }),
+        /cannot be its own source/,
+    );
+    assert.doesNotThrow(() => assertNoSelfReference(derivative, { slug: "derived/foo", nanoid: "zzzzzzzzzz" }));
 });
 
 test("sorts source documents before their derivatives", () => {

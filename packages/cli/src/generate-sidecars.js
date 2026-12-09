@@ -12,7 +12,7 @@ import {
 
 export async function runGenerateSidecars({ path, contentsDir, dryRun, force }) {
     const context = await resolveTarget({ path, contentsDir, command: "generate-sidecars" });
-    const counts = { written: 0, skipped: 0, moved: 0, chunks: 0 };
+    const counts = { written: 0, skipped: 0, moved: 0, refreshed: 0, chunks: 0 };
     const { kind, collection, documents } = await collectCorpusDocuments({ context });
 
     for (const document of documents) {
@@ -28,6 +28,7 @@ export async function runGenerateSidecars({ path, contentsDir, dryRun, force }) 
             written: counts.written,
             skipped: counts.skipped,
             moved: counts.moved,
+            refreshed: counts.refreshed,
             chunks: counts.chunks,
             dry_run: dryRun,
             forced: force,
@@ -36,13 +37,14 @@ export async function runGenerateSidecars({ path, contentsDir, dryRun, force }) 
     );
 }
 
-async function generateSidecar({ absolutePath, sourceFile, rootTitle, body, dryRun, force, counts }) {
+async function generateSidecar({ absolutePath, sourceFile, rootTitle, nanoid, body, dryRun, force, counts }) {
     const sidecarPath = `${absolutePath}.yaml`;
     const manifest = {
         type: "manifest",
         schema_version: SIDECAR_SCHEMA_VERSION,
         source_file: sourceFile,
         source_content_hash: contentHashOf(rootTitle, body),
+        ...(nanoid === null ? {} : { nanoid }),
         tokenizer: TOKENIZER,
         max_chunk_tokens: MAX_CHUNK_TOKENS,
         splitter: SPLITTER,
@@ -56,8 +58,11 @@ async function generateSidecar({ absolutePath, sourceFile, rootTitle, body, dryR
         );
     }
 
-    if (state === "moved" && !force) {
-        await writeMovedSidecar({ sidecarPath, sourceFile, manifest, existing, dryRun, counts });
+    if (!force && (state === "moved" || state === "refreshed")) {
+        const change =
+            state === "moved" ? { field: "path", counter: "moved" } : { field: "nanoid", counter: "refreshed" };
+
+        await writeMetadataSidecar({ sidecarPath, sourceFile, manifest, existing, dryRun, counts, ...change });
         return;
     }
 
@@ -83,23 +88,30 @@ async function generateSidecar({ absolutePath, sourceFile, rootTitle, body, dryR
     logger.info({ file: sourceFile, sidecar: `${sourceFile}.yaml`, chunks: chunks.length }, "Sidecar generated");
 }
 
-// A rename changes source_file only. Keep the chunks and the embedding fields:
-// the vectors are still valid, so generate-embeddings has nothing to do.
-async function writeMovedSidecar({ sidecarPath, sourceFile, manifest, existing, dryRun, counts }) {
-    const movedManifest = {
+// A rename or a nanoid edit changes the manifest only. Keep the chunks and the
+// embedding fields: the vectors are still valid, so generate-embeddings has
+// nothing to do.
+async function writeMetadataSidecar({ sidecarPath, sourceFile, manifest, existing, dryRun, counts, field, counter }) {
+    const refreshed = {
         ...existing.manifest,
         schema_version: SIDECAR_SCHEMA_VERSION,
         source_file: sourceFile,
         source_content_hash: manifest.source_content_hash,
     };
 
+    if (manifest.nanoid === undefined) {
+        delete refreshed.nanoid;
+    } else {
+        refreshed.nanoid = manifest.nanoid;
+    }
+
     if (dryRun) {
-        counts.moved += 1;
-        logger.info({ file: sourceFile, chunks: existing.chunks.length }, "Sidecar path would be updated");
+        counts[counter] += 1;
+        logger.info({ file: sourceFile, chunks: existing.chunks.length }, `Sidecar ${field} would be updated`);
         return;
     }
 
-    await writeSidecarFile(sidecarPath, { manifest: movedManifest, chunks: existing.chunks });
-    counts.moved += 1;
-    logger.info({ file: sourceFile, sidecar: `${sourceFile}.yaml` }, "Sidecar path updated");
+    await writeSidecarFile(sidecarPath, { manifest: refreshed, chunks: existing.chunks });
+    counts[counter] += 1;
+    logger.info({ file: sourceFile, sidecar: `${sourceFile}.yaml` }, `Sidecar ${field} updated`);
 }

@@ -26,7 +26,8 @@ export function contentHashOf(rootTitle, body) {
 }
 
 // Returns "unchanged" when the chunks are still valid, "moved" when only the
-// source path changed, "legacy" for a schema 1 sidecar, and "stale" otherwise.
+// source path changed, "refreshed" when only the nanoid changed, "legacy" for a
+// schema 1 sidecar, and "stale" otherwise.
 export function compareSidecarManifest(manifest, existing) {
     const existingManifest = existing?.manifest;
 
@@ -56,7 +57,15 @@ export function compareSidecarManifest(manifest, existing) {
         return "stale";
     }
 
-    return existingManifest.source_file === manifest.source_file ? "unchanged" : "moved";
+    if (existingManifest.source_file !== manifest.source_file) {
+        return "moved";
+    }
+
+    if ((existingManifest.nanoid ?? null) !== (manifest.nanoid ?? null)) {
+        return "refreshed";
+    }
+
+    return "unchanged";
 }
 
 function isObject(value) {

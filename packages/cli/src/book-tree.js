@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { markdownTitleOf } from "./markdown.js";
+import { assertUniqueNanoids, parseNanoid } from "./nanoid.js";
 
 const MARKDOWN_SCHEMA_VERSION = 1;
 
@@ -84,6 +85,8 @@ export function buildBookTree({ config, files }) {
     assertSchemaVersion(included);
     assertNoDerivativeFields(included);
 
+    const rootNanoid = parseNanoid(config?.nanoid, "config.yaml");
+
     const entries = included
         .map((file) => {
             const path = pathOf(file);
@@ -94,9 +97,15 @@ export function buildBookTree({ config, files }) {
                 path,
                 segments: path.split("/"),
                 title: markdownTitleOf(file.frontmatter, file.body, basename(file.relativePath, ".md")),
+                nanoid: parseNanoid(file.frontmatter?.nanoid, file.relativePath),
             };
         })
         .sort((left, right) => compareStrings(left.path, right.path));
+
+    assertUniqueNanoids([
+        { nanoid: rootNanoid, source: "config.yaml" },
+        ...entries.map((entry) => ({ nanoid: entry.nanoid, source: entry.file.relativePath })),
+    ]);
 
     const seenPaths = new Map();
 
@@ -112,12 +121,13 @@ export function buildBookTree({ config, files }) {
         seenPaths.set(entry.path, entry.file);
     }
 
-    const nodesByPath = new Map([["", { path: "", title: rootTitle, file: null, children: [] }]]);
+    const nodesByPath = new Map([["", { path: "", title: rootTitle, nanoid: rootNanoid, file: null, children: [] }]]);
 
     for (const entry of entries) {
         nodesByPath.set(entry.path, {
             path: entry.path,
             title: entry.title,
+            nanoid: entry.nanoid,
             file: entry.file,
             children: [],
         });
@@ -161,6 +171,7 @@ export function buildBookTree({ config, files }) {
             position,
             title: node.title,
             content: node.file?.body ?? "",
+            nanoid: node.nanoid,
             file: node.file,
             metadata:
                 node.path === ""

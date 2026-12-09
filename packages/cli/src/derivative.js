@@ -1,4 +1,5 @@
 import { normalizeSlug } from "./markdown.js";
+import { normalizeNanoid } from "./nanoid.js";
 
 export const DERIVATIVE_KINDS = [
     "summary",
@@ -12,8 +13,6 @@ export const DERIVATIVE_KINDS = [
 ];
 
 export const SOURCE_ROLES = ["primary", "secondary", "compared"];
-
-const NANOID_PATTERN = /^[0-9a-z]{10}$/;
 
 export function hasDerivative(frontmatter) {
     return frontmatter.derivative !== undefined && frontmatter.derivative !== null;
@@ -53,13 +52,13 @@ export function parseDerivative(frontmatter, label = "frontmatter") {
         }
 
         const slug = source.slug === undefined || source.slug === null ? null : normalizeSlug(source.slug);
-        const nanoid = source.nanoid === undefined || source.nanoid === null ? null : source.nanoid;
+        const nanoid = source.nanoid === undefined || source.nanoid === null ? null : normalizeNanoid(source.nanoid);
 
         if (source.slug !== undefined && source.slug !== null && slug === null) {
             throw new Error(`${label}: derivative.sources[${index}].slug is invalid`);
         }
 
-        if (nanoid !== null && (typeof nanoid !== "string" || !NANOID_PATTERN.test(nanoid))) {
+        if (source.nanoid !== undefined && source.nanoid !== null && nanoid === null) {
             throw new Error(`${label}: derivative.sources[${index}].nanoid is invalid`);
         }
 
@@ -87,12 +86,18 @@ export function parseDerivative(frontmatter, label = "frontmatter") {
     return { kind, variant: variant ?? null, sources };
 }
 
-export function assertNoSelfReference(derivative, slug, label = "frontmatter") {
+export function assertNoSelfReference(derivative, { slug, nanoid }, label = "frontmatter") {
     if (!derivative.kind) {
         return;
     }
 
-    if (derivative.sources.some((source) => source.slug === slug)) {
+    const isSelf = derivative.sources.some(
+        (source) =>
+            (typeof slug === "string" && source.slug === slug) ||
+            (typeof nanoid === "string" && source.nanoid === nanoid),
+    );
+
+    if (isSelf) {
         throw new Error(`${label}: a node cannot be its own source`);
     }
 }

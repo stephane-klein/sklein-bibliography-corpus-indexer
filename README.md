@@ -224,8 +224,8 @@ $ sklein-bibliography-corpus-indexer import-single-documents contents/single-doc
 ```
 
 `sklein-bibliography-corpus-indexer import-books` imports the books under
-`contents/books/`. It reads each book's `config.yaml` (title, slug, bibliography,
-excluded files) and the Markdown files under `markdown/`, builds the
+`contents/books/`. It reads each book's `config.yaml` (title, slug, nanoid,
+bibliography, excluded files) and the Markdown files under `markdown/`, builds the
 work/part/chapter tree from their `path` and their `00-index.md` pages, and sends
 it to the same sync endpoint. When a section has a `.md.yaml` sidecar and its
 `.md.embeddings.bin`, the command also imports its chunks:
@@ -242,6 +242,13 @@ The webapp must be running with the migrations applied. The CLI sends each
 document to `PUT /api/v1/admin/hierarchical-content-nodes/sync`, uploads the
 book's EPUB/PDF source files, then sends the chunks to
 `PUT /api/v1/admin/hierarchical-content-chunks/sync`.
+
+A source can declare a stable `nanoid` in its frontmatter, or in `config.yaml`
+for a book root. The import stores it, so a link to `/documents/<nanoid>/`
+survives a re-import and a rebuild of the corpus tables. Without it, the
+database generates the nanoid at insert time. Run
+`sklein-bibliography-corpus-indexer assign-nanoids contents` to write the
+nanoids the database already assigned back into the sources.
 
 `--prune` removes rows whose source file no longer exists. It only works with a
 directory. `--skip-embeddings` imports documents only. `--require-embeddings`

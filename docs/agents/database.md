@@ -93,7 +93,10 @@ $ sklein-bibliography-corpus-indexer import-books contents/books
 
 The command rebuilds the nodes, the chunks and the HNSW and BM25 indexes from
 `contents/` and the embedding sidecars; the query cache refills on the next
-semantic searches. The import needs the admin URL and token
+semantic searches. A source that declares a `nanoid` in its frontmatter, or in
+`config.yaml` for a book root, keeps that nanoid across the rebuild. A source
+without one gets a new nanoid, so a link built from the old value stops working.
+The import needs the admin URL and token
 (`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_URL` and
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TOKEN`) or the CLI flags.
 

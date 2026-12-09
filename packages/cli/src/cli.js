@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
+import { runAssignNanoids } from "./assign-nanoids.js";
 import { runGenerateEmbeddings } from "./generate-embeddings.js";
 import { runGenerateSidecars } from "./generate-sidecars.js";
 import { runImportBooks } from "./import-books.js";
@@ -132,6 +133,25 @@ const cli = yargs(hideBin(process.argv))
             runMigrateCorpus({
                 path: argv.path,
                 contentsDir: argv.contentsDir,
+                dryRun: argv.dryRun,
+            }),
+        ),
+    )
+    .command(
+        "assign-nanoids <path>",
+        "Write the stable nanoid of each source, reusing the values of the database",
+        (yargs) =>
+            yargs.option("dry-run", {
+                describe: "Report what would be written without editing the sources",
+                type: "boolean",
+                default: false,
+            }),
+        handle((argv) =>
+            runAssignNanoids({
+                path: argv.path,
+                contentsDir: argv.contentsDir,
+                url: argv.url,
+                token: argv.token,
                 dryRun: argv.dryRun,
             }),
         ),

@@ -102,6 +102,7 @@ const sourceReferenceSchema = pipe(
 
 const contentNodeUpsertObject = object({
     slug: relativeSlug,
+    nanoid: optional(nullable(contentNodeNanoid)),
     parent_slug: optional(nullable(relativeSlug)),
     depth: optional(pipe(number(), integer(), minValue(0))),
     position: optional(pipe(number(), integer(), minValue(0))),
