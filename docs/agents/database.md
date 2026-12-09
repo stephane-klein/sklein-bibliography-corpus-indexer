@@ -77,7 +77,8 @@ to stop early.
 `hierarchical_content_nodes`, `content_chunks`, `content_node_sources` and
 `query_embedding_cache` are unlogged (ADR 004). The application data stays
 logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
-`password_reset_tokens` and `magic_link_tokens`.
+`password_reset_tokens`, `magic_link_tokens`, `collections` and
+`collection_items`.
 
 `content_node_source_files` stays logged too, as an exception (ADR 006). It
 links a book to its EPUB/PDF objects in RustFS. A permanent table cannot
@@ -202,6 +203,12 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
 - `content_node_source_files` — one row per EPUB/PDF source file of a root book
   node: `node_slug`, `object_key`, `file_name`, `content_type`, `byte_size` and
   `sha256`. The table is logged and has no foreign key (ADR 006).
+- `collections` — one row per user-curated collection page: owner, slug, nanoid,
+  title and `body_html`. The table is logged user data.
+- `collection_items` — one row per book or document a collection presents. It
+  stores `node_slug`, not a node identifier, because the corpus is unlogged and
+  its nanoid changes on a re-import. The table has no foreign key to
+  `hierarchical_content_nodes` for that reason.
 - `sqls/schema.sql` is the consolidated schema; `sqls/migrations/` is the
   versioned history.
 

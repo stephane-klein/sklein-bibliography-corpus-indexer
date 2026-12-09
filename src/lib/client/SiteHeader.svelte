@@ -24,6 +24,13 @@
             <nav>
                 {#if user}
                     <a
+                        href="/collections"
+                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                        class:active={isActive("/collections")}
+                        aria-current={isActive("/collections") ? "page" : undefined}>{m.nav_collections()}</a
+                    >
+                    |
+                    <a
                         href="/documents"
                         class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
                         class:active={isActive("/documents")}

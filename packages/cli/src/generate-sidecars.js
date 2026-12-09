@@ -13,7 +13,7 @@ import {
 export async function runGenerateSidecars({ path, contentsDir, dryRun, force }) {
     const context = await resolveTarget({ path, contentsDir, command: "generate-sidecars" });
     const counts = { written: 0, skipped: 0, moved: 0, refreshed: 0, chunks: 0 };
-    const { kind, collection, documents } = await collectCorpusDocuments({ context });
+    const { kind, sourceFolder, documents } = await collectCorpusDocuments({ context });
 
     for (const document of documents) {
         await generateSidecar({ ...document, dryRun, force, counts });
@@ -23,7 +23,7 @@ export async function runGenerateSidecars({ path, contentsDir, dryRun, force }) 
         {
             path,
             kind,
-            collection: collection === "root" ? "both" : collection,
+            sourceFolder: sourceFolder === "root" ? "both" : sourceFolder,
             files: documents.length,
             written: counts.written,
             skipped: counts.skipped,

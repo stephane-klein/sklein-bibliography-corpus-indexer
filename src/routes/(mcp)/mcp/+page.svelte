@@ -99,6 +99,68 @@
             "",
             "Aujourd'hui, nous allons parler d'une idée qui semble cruciale en démocratie : le principe de Condorcet…",
         ].join("\n"),
+        listCollectionsCall: [
+            `curl -s -X POST ${endpoint} \\`,
+            '    -H "Authorization: Bearer YOUR_MCP_TOKEN" \\',
+            '    -H "Content-Type: application/json" \\',
+            '    -H "Accept: application/json, text/event-stream" \\',
+            `    -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"listCollections","arguments":{"limit":10,"purpose":"List my collections"}}}'`,
+        ].join("\n"),
+        listCollectionsResponse: JSON.stringify(
+            {
+                collections: [
+                    {
+                        nanoid: "0obqvfa4xy",
+                        slug: "philosophie-morale-transcriptions-de-mr-phi-et-science4all",
+                        title: "Philosophie morale — transcriptions de Mr Phi et Science4All",
+                        item_count: 39,
+                        updated_at: "2026-12-10T00:05:47Z",
+                        url: `${data.origin}/collections/0obqvfa4xy/philosophie-morale-transcriptions-de-mr-phi-et-science4all/`,
+                    },
+                ],
+                limit: 10,
+                offset: 0,
+            },
+            null,
+            2,
+        ),
+        readCollectionCall: [
+            `curl -s -X POST ${endpoint} \\`,
+            '    -H "Authorization: Bearer YOUR_MCP_TOKEN" \\',
+            '    -H "Content-Type: application/json" \\',
+            '    -H "Accept: application/json, text/event-stream" \\',
+            `    -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"readCollection","arguments":{"collection_slug":"philosophie-morale-transcriptions-de-mr-phi-et-science4all","maxCharacters":2000,"purpose":"Read the collection"}}}'`,
+        ].join("\n"),
+        readCollectionResponse: JSON.stringify(
+            {
+                collection: {
+                    nanoid: "0obqvfa4xy",
+                    slug: "philosophie-morale-transcriptions-de-mr-phi-et-science4all",
+                    title: "Philosophie morale — transcriptions de Mr Phi et Science4All",
+                    owner: "Alice Admin",
+                    url: `${data.origin}/collections/0obqvfa4xy/philosophie-morale-transcriptions-de-mr-phi-et-science4all/`,
+                },
+                items: [
+                    {
+                        node_slug: "science-4-all/2017-04-17_le-principe-fondamental-de-la-politique-democratie-8",
+                        nanoid: "glsuqkxmrl",
+                        title: "Le principe fondamental de la politique",
+                        authors: ["Lê Nguyên Hoang"],
+                        kind: "document",
+                        available: true,
+                        url: `${data.origin}/documents/glsuqkxmrl/`,
+                    },
+                ],
+                body_text:
+                    "Cette collection regroupe la transcription des 39 vidéos de philosophie morale des chaînes " +
+                    "YouTube de Lê Nguyên Hoang (Science4All) et de Thibaut Giraud (MrPhi), sur la période de 2016 à 2025.",
+                offset: 0,
+                next_offset: 2000,
+                total_chars: 12480,
+            },
+            null,
+            2,
+        ),
         sqlExample: [
             "SELECT c.content_node_id,",
             "       n.title,",

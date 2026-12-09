@@ -25,6 +25,7 @@ export async function searchDocuments({
     requestedPage,
     kind = "",
     content = "all",
+    nodeIds = [],
     pageSize = PAGE_SIZE,
 }) {
     const effectivePageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : PAGE_SIZE;
@@ -34,6 +35,9 @@ export async function searchDocuments({
         authorNames.length > 0 ? anyAuthorCondition(authorNames) : null,
         titleWords.length > 0 ? allWords(sql`immutable_unaccent(title)`, titleWords) : null,
         DOCUMENT_KINDS.includes(kind) ? documentKindCondition(kind) : null,
+        // The collection scope applies to query searches: semanticSearch always
+        // passes a query, and the no-query documents page stays unfiltered.
+        nodeIds.length > 0 ? sql`n.id = ANY(${nodeIds})` : null,
     ].filter((condition) => condition !== null);
     // The content scope is independent from the author, title and kind filters:
     // it selects sources or derivatives but does not make the page look filtered.

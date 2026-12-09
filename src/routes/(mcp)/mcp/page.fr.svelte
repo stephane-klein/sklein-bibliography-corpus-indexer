@@ -18,8 +18,8 @@
             href="https://modelcontextprotocol.io/"
             class="text-blue-600 hover:underline">Model Context Protocol</a
         >
-        (MCP) qui permet à un agent IA de lire le corpus bibliographique. Il est disponible à l'adresse
-        <code class={codeClass}>{snippets.endpoint}</code>.
+        (MCP) qui permet à un agent IA de lire le corpus bibliographique et de parcourir les collections de l'utilisateur.
+        Il est disponible à l'adresse <code class={codeClass}>{snippets.endpoint}</code>.
     </p>
 
     <nav
@@ -31,6 +31,8 @@
             <li><a href="#outils">Outils</a></li>
             <li><a href="#semanticsearch">semanticSearch</a></li>
             <li><a href="#readdocument">readDocument</a></li>
+            <li><a href="#listcollections">listCollections</a></li>
+            <li><a href="#readcollection">readCollection</a></li>
             <li><a href="#readonlysqlquery">readOnlySqlQuery</a></li>
             <li><a href="#utilisation">Utilisation</a></li>
             <li><a href="#configuration">Configuration dans un Harness</a></li>
@@ -40,7 +42,7 @@
     <section>
         <h2 id="outils">Outils</h2>
 
-        <p>Ce serveur MCP expose trois outils :</p>
+        <p>Ce serveur MCP expose cinq outils :</p>
 
         <table class="my-4 text-sm">
             <thead>
@@ -62,6 +64,20 @@
                     <td class="py-1">
                         Lit un nœud du corpus en Markdown, par pages, à partir de son
                         <code class={codeClass}>nanoid</code>. Un conteneur renvoie la liste de ses sections.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">listCollections</td>
+                    <td class="py-1">
+                        Liste les collections du propriétaire du jeton, avec leur <code class={codeClass}>nanoid</code>,
+                        leur slug, leur titre, leur nombre d'éléments et leur URL.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">readCollection</td>
+                    <td class="py-1">
+                        Lit une collection par référence : son titre, son propriétaire, la liste de ses documents et son
+                        corps converti en texte, par pages.
                     </td>
                 </tr>
                 <tr class="border-b border-gray-200">
@@ -132,6 +148,29 @@
                     </td>
                 </tr>
                 <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">collection_nanoid</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Identifiant d'une collection, tel que renvoyé par <code class={codeClass}>listCollections</code
+                        >.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">collection_slug</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Slug d'une collection du propriétaire du jeton. Pour une collection d'un autre propriétaire,
+                        utilisez le <code class={codeClass}>nanoid</code> ou l'URL.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">collection_url</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        URL de la forme <code class={codeClass}>/collections/&lt;nanoid&gt;/&lt;slug&gt;/</code>.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
                     <td class="pr-4 py-1 font-mono">page</td>
                     <td class="pr-4 py-1">non</td>
                     <td class="py-1">Numéro de page, 1 par défaut.</td>
@@ -151,6 +190,12 @@
                 </tr>
             </tbody>
         </table>
+
+        <p class="mb-2 text-sm text-gray-600">
+            Fournissez au plus une des trois références de collection. Le <code class={codeClass}>nanoid</code> et l'URL
+            sont globaux ; le slug se résout pour le propriétaire du jeton. Quand une collection limite la recherche, la
+            réponse porte le détail dans <code class={codeClass}>filters.collection</code>.
+        </p>
 
         <h3>Réponse</h3>
 
@@ -250,6 +295,161 @@
 
         <pre
             class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.readDocumentResponse}</pre>
+    </section>
+
+    <section>
+        <h2 id="listcollections">listCollections</h2>
+
+        <p class="mb-2">
+            <code class={codeClass}>listCollections</code> liste les collections du propriétaire du jeton. Chaque entrée
+            porte son <code class={codeClass}>nanoid</code>, son slug, son titre, son nombre d'éléments et son URL.
+            Utilisez une de ces références avec <code class={codeClass}>semanticSearch</code> ou
+            <code class={codeClass}>readCollection</code>.
+        </p>
+
+        <h3>Paramètres</h3>
+
+        <table class="my-4 text-sm">
+            <thead>
+                <tr class="text-left border-b border-gray-300">
+                    <th class="pr-4 py-1">Paramètre</th>
+                    <th class="pr-4 py-1">Requis</th>
+                    <th class="py-1">Description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">limit</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">Collections par page, 50 par défaut, 200 au plus.</td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">offset</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">Décalage dans la liste, 0 par défaut.</td>
+                </tr>
+                <tr>
+                    <td class="pr-4 py-1 font-mono">purpose</td>
+                    <td class="pr-4 py-1">oui</td>
+                    <td class="py-1">
+                        Raison de l'appel, 400 caractères au plus. Le serveur l'écrit dans le journal d'accès.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3>Réponse</h3>
+
+        <p class="mb-2">
+            La réponse contient <code class={codeClass}>collections</code>, puis les valeurs
+            <code class={codeClass}>limit</code> et <code class={codeClass}>offset</code> de l'appel. Quand la liste est
+            pleine, d'autres collections existent peut-être : augmentez <code class={codeClass}>offset</code>.
+        </p>
+
+        <h3>Exemple</h3>
+
+        <p class="mb-2">Appel :</p>
+
+        <pre
+            class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.listCollectionsCall}</pre>
+
+        <p class="mb-2">Réponse :</p>
+
+        <pre
+            class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.listCollectionsResponse}</pre>
+    </section>
+
+    <section>
+        <h2 id="readcollection">readCollection</h2>
+
+        <p class="mb-2">
+            <code class={codeClass}>readCollection</code> lit une collection à partir d'une seule référence :
+            <code class={codeClass}>collection_nanoid</code>, <code class={codeClass}>collection_slug</code> ou
+            <code class={codeClass}>collection_url</code>. Il renvoie la collection, la liste de ses documents et son
+            corps converti en texte, par pages.
+        </p>
+
+        <p class="mb-2">
+            Un document retiré du corpus garde son slug et porte
+            <code class={codeClass}>available: false</code>.
+        </p>
+
+        <h3>Paramètres</h3>
+
+        <table class="my-4 text-sm">
+            <thead>
+                <tr class="text-left border-b border-gray-300">
+                    <th class="pr-4 py-1">Paramètre</th>
+                    <th class="pr-4 py-1">Requis</th>
+                    <th class="py-1">Description</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">collection_nanoid</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Identifiant de la collection, tel que renvoyé par
+                        <code class={codeClass}>listCollections</code>.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">collection_slug</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">Slug d'une collection du propriétaire du jeton.</td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">collection_url</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        URL de la forme <code class={codeClass}>/collections/&lt;nanoid&gt;/&lt;slug&gt;/</code>.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">offset</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Décalage en caractères dans le corps, 0 par défaut. Utilisez le
+                        <code class={codeClass}>next_offset</code> de la page précédente.
+                    </td>
+                </tr>
+                <tr class="border-b border-gray-200">
+                    <td class="pr-4 py-1 font-mono">maxCharacters</td>
+                    <td class="pr-4 py-1">non</td>
+                    <td class="py-1">
+                        Taille de la page, {data.defaultMaxOutputChars} caractères par défaut, {data.maxOutputChars}
+                        au plus.
+                    </td>
+                </tr>
+                <tr>
+                    <td class="pr-4 py-1 font-mono">purpose</td>
+                    <td class="pr-4 py-1">oui</td>
+                    <td class="py-1">
+                        Raison de l'appel, 400 caractères au plus. Le serveur l'écrit dans le journal d'accès.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3>Réponse</h3>
+
+        <p class="mb-2">
+            Le corps est du texte brut, tiré du HTML sémantique de la page. Quand
+            <code class={codeClass}>next_offset</code> n'est pas <code class={codeClass}>null</code>, rappelez l'outil
+            avec cette valeur pour lire la suite.
+        </p>
+
+        <h3>Exemple</h3>
+
+        <p class="mb-2">Appel :</p>
+
+        <pre
+            class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.readCollectionCall}</pre>
+
+        <p class="mb-2">Réponse :</p>
+
+        <pre
+            class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.readCollectionResponse}</pre>
     </section>
 
     <section>

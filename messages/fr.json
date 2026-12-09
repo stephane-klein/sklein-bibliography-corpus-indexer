@@ -425,5 +425,37 @@
   "error_generic_cta_reload": "Réessayer",
   "error_generic_cta_home": "Aller à l'accueil",
   "error_go_back": "Retour",
-  "error_technical_details": "Détails techniques"
+  "error_technical_details": "Détails techniques",
+  "collections_documents_title": "Documents",
+  "collections_owner": "Collection de {name}",
+  "collections_kind_book": "Livre",
+  "collections_kind_document": "Document",
+  "collections_document_unavailable": "Ce document n'est pas disponible dans le corpus.",
+  "nav_collections": "Collections",
+  "collections_index_title": "Collections",
+  "collections_index_subtitle": "Des pages créées par les utilisateurs pour présenter une sélection de livres et de documents.",
+  "collections_index_empty": "Aucune collection pour le moment.",
+  "collections_index_owner": "par {name}",
+  "collections_index_item_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Regroupe {count} document",
+        "countPlural=other": "Regroupe {count} documents"
+      }
+    }
+  ],
+  "collections_index_page": "Page {page} sur {total}",
+  "collections_index_previous": "Précédent",
+  "collections_index_next": "Suivant",
+  "collection_badge": "Collection",
+  "collection_by": "par {name}",
+  "collection_created": "Créée le {date}",
+  "collection_updated": "Modifiée le {date}",
+  "collection_back_to_list": "Collections",
+  "collection_nanoid_copy": "copier",
+  "collection_nanoid_copied": "copié",
+  "collection_nanoid_copy_failed": "copie impossible",
+  "collection_nanoid_copy_label": "Copier l'identifiant de la collection"
 }

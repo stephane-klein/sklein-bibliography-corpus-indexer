@@ -68,7 +68,7 @@ that is published.
 `<path>` is a required positional argument, resolved against the current
 directory. The CLI walks up from that path to find a directory named `contents`;
 `--contents-dir` overrides the search. A path at the corpus root means both
-collections for the generation commands, `books/` for `import-books`, and
+source folders for the generation commands, `books/` for `import-books`, and
 `single-document-texts/` for `import-single-documents`.
 
 `import-single-documents` refuses a path under `books/`. Importing a book as flat
@@ -114,13 +114,13 @@ the `publish-to-npmjs` task in `packages/cli/mise.toml`.
 
 ## Related Files
 
-| File                             | Purpose                                  |
-| -------------------------------- | ---------------------------------------- |
-| `packages/cli/src/cli.js`        | yargs wiring and error handling          |
-| `packages/cli/src/context.js`    | `<path>` resolution and collection rules |
-| `packages/cli/src/api-client.js` | URL/token resolution and HTTP calls      |
-| `packages/cli/src/logger.js`     | stderr logger                            |
-| `pnpm-workspace.yaml`            | workspace declaration                    |
-| `mise.toml`                      | root tasks and zsh completion hooks      |
-| `packages/cli/mise.toml`         | publish task                             |
-| `packages/cli/README.md`         | user documentation                       |
+| File                             | Purpose                                     |
+| -------------------------------- | ------------------------------------------- |
+| `packages/cli/src/cli.js`        | yargs wiring and error handling             |
+| `packages/cli/src/context.js`    | `<path>` resolution and source-folder rules |
+| `packages/cli/src/api-client.js` | URL/token resolution and HTTP calls         |
+| `packages/cli/src/logger.js`     | stderr logger                               |
+| `pnpm-workspace.yaml`            | workspace declaration                       |
+| `mise.toml`                      | root tasks and zsh completion hooks         |
+| `packages/cli/mise.toml`         | publish task                                |
+| `packages/cli/README.md`         | user documentation                          |

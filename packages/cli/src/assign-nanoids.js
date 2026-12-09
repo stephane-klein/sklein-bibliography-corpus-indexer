@@ -2,20 +2,18 @@ import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import * as yaml from "js-yaml";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
-import { collectionRoot, resolveTarget } from "./context.js";
+import { sourceFolderRoot, resolveTarget } from "./context.js";
 import { collectCorpusDocuments, resolveBookDirs } from "./corpus-documents.js";
 import { logger } from "./logger.js";
+import { fetchNanoidMapping } from "./nanoid-mapping.js";
 import { generateNanoid, parseNanoid } from "./nanoid.js";
-
-const NANOID_ENDPOINT = "/api/v1/admin/hierarchical-content-nodes/nanoids";
-const PAGE_SIZE = 1000;
 
 // Writes the stable nanoid into each source when it is missing. The value comes
 // from the database when the node is already imported, so the existing
 // /documents/<nanoid>/ links survive; a new source gets a generated value.
 export async function runAssignNanoids({ path, contentsDir, url, token, dryRun }) {
     const context = await resolveTarget({ path, contentsDir, command: "assign-nanoids" });
-    const { kind, collection, documents } = await collectCorpusDocuments({ context });
+    const { kind, sourceFolder, documents } = await collectCorpusDocuments({ context });
     const roots = await bookRootEntries({ context });
     const mapping = await fetchNanoidMapping(createApiClient(resolveApiOptions({ url, token })));
 
@@ -32,7 +30,7 @@ export async function runAssignNanoids({ path, contentsDir, url, token, dryRun }
         {
             path,
             kind,
-            collection: collection === "root" ? "both" : collection,
+            sourceFolder: sourceFolder === "root" ? "both" : sourceFolder,
             files: assignments.length,
             present: assignments.filter((entry) => entry.status === "present").length,
             reused: assignments.filter((entry) => entry.status === "reused").length,
@@ -145,36 +143,16 @@ export function withConfigNanoid(raw, nanoid) {
     return `nanoid: "${nanoid}"${eol}${raw}`;
 }
 
-async function fetchNanoidMapping(api) {
-    const mapping = new Map();
-    let cursor = null;
-
-    while (true) {
-        const query = cursor === null ? `?page_size=${PAGE_SIZE}` : `?page_size=${PAGE_SIZE}&cursor=${cursor}`;
-        const page = await api.getPage(`${NANOID_ENDPOINT}${query}`);
-
-        for (const row of page.data) {
-            mapping.set(row.markdown_source_file ?? `book:${row.slug}`, row.nanoid);
-        }
-
-        if (page.next_cursor === null) {
-            return mapping;
-        }
-
-        cursor = page.next_cursor;
-    }
-}
-
 async function bookRootEntries({ context }) {
-    if (context.collection !== "book" && context.collection !== "root") {
+    if (context.sourceFolder !== "book" && context.sourceFolder !== "root") {
         return [];
     }
 
-    const booksRoot = collectionRoot(context.contentsDir, "book");
-    const target = context.collection === "root" ? booksRoot : context.target;
+    const booksRoot = sourceFolderRoot(context.contentsDir, "book");
+    const target = context.sourceFolder === "root" ? booksRoot : context.target;
     const bookDirs = await resolveBookDirs({
         target,
-        isDirectory: context.collection === "root" ? true : context.isDirectory,
+        isDirectory: context.sourceFolder === "root" ? true : context.isDirectory,
         booksRoot,
     });
 

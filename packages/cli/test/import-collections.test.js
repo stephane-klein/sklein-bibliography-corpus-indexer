@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import { bodyContractWarnings, extractDocumentNanoids, loadCollections } from "../src/import-collections.js";
+
+async function withFixture(run) {
+    const root = await mkdtemp(join(tmpdir(), "import-collections-"));
+
+    try {
+        await run(root);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+}
+
+async function writeCollection(root, name, config, body) {
+    const directory = join(root, "collections", name);
+
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "config.yaml"), config, "utf8");
+    await writeFile(join(directory, "body.html"), body, "utf8");
+
+    return directory;
+}
+
+test("loads a collection with the folder name as the default slug", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie et mathématiques\nowner_email: owner@example.com\nitems:\n  - books/democratie\n  - single-document-texts/nash\n",
+            '<p>Body</p><a href="/documents/aaaaaaaaaa/">Nash</a>',
+        );
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.slug, "democratie");
+        assert.equal(collection.title, "Démocratie et mathématiques");
+        assert.equal(collection.ownerEmail, "owner@example.com");
+        assert.equal(collection.nanoid, null);
+        assert.deepEqual(collection.items, ["books/democratie", "single-document-texts/nash"]);
+        assert.match(collection.bodyHtml, /Nash/);
+    });
+});
+
+test("uses the explicit slug and nanoid", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "dossier",
+            'title: Démocratie\nslug: democratie\nnanoid: "a1b2c3d4e5"\nowner_email: owner@example.com\n',
+            "<p>Body</p>",
+        );
+
+        const [collection] = await loadCollections(join(root, "collections", "dossier"));
+
+        assert.equal(collection.slug, "democratie");
+        assert.equal(collection.nanoid, "a1b2c3d4e5");
+        assert.deepEqual(collection.items, []);
+    });
+});
+
+test("rejects a collection without a title", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(root, "democratie", "owner_email: owner@example.com\n", "<p>Body</p>");
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /title is required/);
+    });
+});
+
+test("rejects a collection without body.html", async () => {
+    await withFixture(async (root) => {
+        const directory = join(root, "collections", "democratie");
+
+        await mkdir(directory, { recursive: true });
+        await writeFile(join(directory, "config.yaml"), "title: Démocratie\nowner_email: owner@example.com\n", "utf8");
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /body\.html is required/);
+    });
+});
+
+test("rejects a body over the limit", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            "a".repeat(262145),
+        );
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /must not exceed 262144 bytes/);
+    });
+});
+
+test("rejects duplicate items", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\nitems:\n  - books/a\n  - books/a\n",
+            "<p>Body</p>",
+        );
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /items must not contain duplicates/);
+    });
+});
+
+test("rejects a malformed slug", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nslug: Democracie\nowner_email: owner@example.com\n",
+            "<p>Body</p>",
+        );
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /slug must be lowercase/);
+    });
+});
+
+test("rejects a body using classes outside the contract", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            '<p class="rounded-lg shadow-xl">Body</p>',
+        );
+
+        await assert.rejects(
+            () => loadCollections(join(root, "collections")),
+            /body\.html uses classes outside the contract: rounded-lg, shadow-xl/,
+        );
+    });
+});
+
+test("accepts a body that uses the contract", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            '<section class="year-group"><article class="entry entry-le entry-theme-meta mt-2">x</article></section>',
+        );
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.slug, "democratie");
+    });
+});
+
+test("extracts document nanoids from body links", () => {
+    const body = `
+        <a href="/documents/aaaaaaaaaa/">A</a>
+        <a href="https://example.test/documents/bbbbbbbbbb/#chunk-2">B</a>
+        <a href="/documents/cccccccccc?x=1">C</a>
+        <a href="/collections/not-a-document/">D</a>
+    `;
+
+    assert.deepEqual(extractDocumentNanoids(body), ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"]);
+});
+
+test("warns about body constructs the CSP blocks", () => {
+    assert.deepEqual(bodyContractWarnings("<p>Clean</p>"), []);
+    assert.deepEqual(bodyContractWarnings('<img src="/x.png"><script>x()</script>'), ["img", "script"]);
+    assert.deepEqual(bodyContractWarnings('<p style="color:red">X</p>'), ["style attribute"]);
+    assert.deepEqual(bodyContractWarnings("<style>p{}</style><iframe></iframe><form></form>"), [
+        "style tag",
+        "iframe",
+        "form",
+    ]);
+});

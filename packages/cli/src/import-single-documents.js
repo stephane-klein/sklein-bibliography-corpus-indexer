@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
-import { collectionRoot, resolveTarget } from "./context.js";
+import { sourceFolderRoot, resolveTarget } from "./context.js";
 import { assertNoSelfReference, parseDerivative, sortDocumentsByDependency } from "./derivative.js";
 import { buildChunkSyncPayload, hasEmbeddingSidecar, readEmbeddingSidecar } from "./embedding-import.js";
 import { logger } from "./logger.js";
@@ -31,7 +31,7 @@ export async function runImportSingleDocuments({
 }) {
     const context = await resolveTarget({ path, contentsDir, command: "import-single-documents" });
     const target =
-        context.collection === "root" ? collectionRoot(context.contentsDir, "single-document") : context.target;
+        context.sourceFolder === "root" ? sourceFolderRoot(context.contentsDir, "single-document") : context.target;
     const targetStat = await stat(target).catch(() => null);
 
     if (!targetStat) {
@@ -58,9 +58,9 @@ export async function runImportSingleDocuments({
 
     const api = createApiClient(resolveApiOptions({ url, token }));
     const relativeImportTarget = relative(context.contentsDir, target);
-    const effectiveCollection = context.collection === "root" ? "single-document" : context.collection;
+    const effectiveSourceFolder = context.sourceFolder === "root" ? "single-document" : context.sourceFolder;
     const slugBase =
-        effectiveCollection === "single-document" ? collectionRoot(context.contentsDir, "single-document") : null;
+        effectiveSourceFolder === "single-document" ? sourceFolderRoot(context.contentsDir, "single-document") : null;
     const directoryRoot = isDirectory ? target : dirname(target);
     const fileNames = isDirectory
         ? (await readdir(directoryRoot, { recursive: true }))

@@ -27,7 +27,7 @@ const FLOAT_BYTES = 4;
 // and never spends an embedding token.
 export async function runMigrateCorpus({ path, contentsDir, dryRun }) {
     const context = await resolveTarget({ path, contentsDir, command: "migrate-corpus" });
-    const { kind, collection, documents } = await collectCorpusDocuments({ context });
+    const { kind, sourceFolder, documents } = await collectCorpusDocuments({ context });
     const counts = {
         migrated: 0,
         already: 0,
@@ -46,7 +46,7 @@ export async function runMigrateCorpus({ path, contentsDir, dryRun }) {
         {
             path,
             kind,
-            collection: collection === "root" ? "both" : collection,
+            sourceFolder: sourceFolder === "root" ? "both" : sourceFolder,
             files: documents.length,
             migrated: counts.migrated,
             already: counts.already,

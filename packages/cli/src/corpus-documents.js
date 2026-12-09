@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { discoverBooks, isBookDir, loadBook } from "./book-loader.js";
 import { buildBookTree } from "./book-tree.js";
-import { assertDirectory, collectionRoot, isInside } from "./context.js";
+import { assertDirectory, sourceFolderRoot, isInside } from "./context.js";
 import { logger } from "./logger.js";
 import { parseMarkdown, titleOf } from "./markdown.js";
 import { parseNanoid } from "./nanoid.js";
@@ -10,31 +10,31 @@ import { parseNanoid } from "./nanoid.js";
 // Lists every Markdown document the sidecar commands must process. Each entry
 // carries the chunking title, so the content hash and the chunks always agree.
 export async function collectCorpusDocuments({ context }) {
-    const runs = await collectionsFor(context);
+    const runs = await sourceFoldersFor(context);
     const documents = [];
 
     for (const run of runs) {
         documents.push(
-            ...(run.collection === "book"
+            ...(run.sourceFolder === "book"
                 ? await bookDocuments({ ...run, contentsDir: context.contentsDir })
                 : await singleDocumentDocuments({ ...run, contentsDir: context.contentsDir })),
         );
     }
 
-    return { kind: kindOf(context), collection: context.collection, documents };
+    return { kind: kindOf(context), sourceFolder: context.sourceFolder, documents };
 }
 
-async function collectionsFor(context) {
-    if (context.collection === "root") {
+async function sourceFoldersFor(context) {
+    if (context.sourceFolder === "root") {
         const runs = [
             {
-                collection: "single-document",
-                target: collectionRoot(context.contentsDir, "single-document"),
+                sourceFolder: "single-document",
+                target: sourceFolderRoot(context.contentsDir, "single-document"),
                 isDirectory: true,
             },
             {
-                collection: "book",
-                target: collectionRoot(context.contentsDir, "book"),
+                sourceFolder: "book",
+                target: sourceFolderRoot(context.contentsDir, "book"),
                 isDirectory: true,
             },
         ];
@@ -44,11 +44,11 @@ async function collectionsFor(context) {
         return runs;
     }
 
-    return [{ collection: context.collection, target: context.target, isDirectory: context.isDirectory }];
+    return [{ sourceFolder: context.sourceFolder, target: context.target, isDirectory: context.isDirectory }];
 }
 
 function kindOf(context) {
-    if (context.collection === "root") {
+    if (context.sourceFolder === "root") {
         return "contents";
     }
 
@@ -92,7 +92,7 @@ async function singleDocumentDocuments({ target, isDirectory, contentsDir }) {
 }
 
 async function bookDocuments({ target, isDirectory, contentsDir }) {
-    const booksRoot = collectionRoot(contentsDir, "book");
+    const booksRoot = sourceFolderRoot(contentsDir, "book");
     const bookDirs = await resolveBookDirs({ target, isDirectory, booksRoot });
     const documents = [];
 

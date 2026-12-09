@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
 import { discoverBooks, loadBook } from "./book-loader.js";
 import { buildBookTree } from "./book-tree.js";
-import { collectionRoot, resolveTarget } from "./context.js";
+import { sourceFolderRoot, resolveTarget } from "./context.js";
 import { buildChunkSyncPayload, hasEmbeddingSidecar, readEmbeddingSidecar } from "./embedding-import.js";
 import { logger } from "./logger.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown.js";
@@ -26,7 +26,7 @@ export async function runImportBooks({
     skipSourceFiles,
 }) {
     const context = await resolveTarget({ path, contentsDir, command: "import-books" });
-    const target = context.collection === "root" ? collectionRoot(context.contentsDir, "book") : context.target;
+    const target = context.sourceFolder === "root" ? sourceFolderRoot(context.contentsDir, "book") : context.target;
     const targetStat = await stat(target).catch(() => null);
 
     if (!targetStat?.isDirectory()) {

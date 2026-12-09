@@ -1,0 +1,208 @@
+import { safeParse } from "valibot";
+import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
+import { unknownCollectionBodyClasses } from "#lib/shared/collection-body-classes.js";
+
+const MAX_BATCH_SIZE = 1000;
+const MAX_ITEMS_PER_COLLECTION = 500;
+const MAX_BODY_BYTES = 262144;
+
+export class SyncError extends Error {
+    constructor(status, detail) {
+        super(detail);
+        this.status = status;
+        this.detail = detail;
+    }
+}
+
+export function collectionKey(ownerUserId, slug) {
+    return `${ownerUserId}\u0000${slug}`;
+}
+
+// Validates the request body before the route resolves owners. The byte limit
+// is checked here because the database CHECK counts bytes, not characters.
+export function validateCollectionSync(body) {
+    const parsed = safeParse(collectionSyncSchema, body);
+
+    if (!parsed.success) {
+        throw new SyncError(422, parsed.issues[0].message);
+    }
+
+    const { upsert, delete: deleteTargets, dry_run: dryRun } = parsed.output;
+
+    if (upsert.length + deleteTargets.length === 0) {
+        throw new SyncError(400, "upsert or delete must contain at least one item");
+    }
+
+    if (upsert.length + deleteTargets.length > MAX_BATCH_SIZE) {
+        throw new SyncError(422, `batch size must not exceed ${MAX_BATCH_SIZE} items`);
+    }
+
+    for (const item of upsert) {
+        if (Buffer.byteLength(item.body_html, "utf8") > MAX_BODY_BYTES) {
+            throw new SyncError(422, `body_html of ${item.slug} must not exceed ${MAX_BODY_BYTES} bytes`);
+        }
+
+        const unknownClasses = unknownCollectionBodyClasses(item.body_html);
+
+        if (unknownClasses.length > 0) {
+            throw new SyncError(
+                422,
+                `body_html of ${item.slug} uses classes outside the contract: ${unknownClasses.join(", ")}`,
+            );
+        }
+
+        if (item.items.length > MAX_ITEMS_PER_COLLECTION) {
+            throw new SyncError(422, `items of ${item.slug} must not exceed ${MAX_ITEMS_PER_COLLECTION} entries`);
+        }
+    }
+
+    return { upsert, delete: deleteTargets, dryRun };
+}
+
+// Decides the whole sync from rows already loaded from the database. The route
+// resolves the owner emails, loads the existing collections and items, then
+// applies the plan. The function is pure, so the conflict rules are tested
+// without a database.
+export function planCollectionSync({ upsertItems, deleteTargets, existingCollections, existingItems }) {
+    const existingByOwnerSlug = new Map(
+        existingCollections.map((row) => [collectionKey(row.owner_user_id, row.slug), row]),
+    );
+    const existingByNanoid = new Map(existingCollections.map((row) => [row.nanoid, row]));
+    const existingItemsByCollection = new Map();
+
+    for (const row of existingItems) {
+        const entries = existingItemsByCollection.get(row.collection_id) ?? new Set();
+        entries.add(row.node_nanoid);
+        existingItemsByCollection.set(row.collection_id, entries);
+    }
+
+    const claimedCollectionIds = new Map();
+    const claimedPayloadNanoids = new Map();
+    const claimedSlugs = new Map();
+    const collectionInserts = [];
+    const collectionUpdates = [];
+    const collectionDeletes = [];
+    const itemInserts = [];
+    const itemDeletes = [];
+
+    for (const item of upsertItems) {
+        const key = collectionKey(item.ownerUserId, item.slug);
+
+        if (claimedSlugs.has(key)) {
+            throw new SyncError(422, `duplicate slug in upsert for ${item.owner_email}: ${item.slug}`);
+        }
+        claimedSlugs.set(key, item.slug);
+
+        if (item.nanoid) {
+            const payloadOwner = claimedPayloadNanoids.get(item.nanoid);
+
+            if (payloadOwner !== undefined) {
+                throw new SyncError(
+                    422,
+                    `duplicate nanoid in upsert: ${item.nanoid} (${payloadOwner} and ${item.slug})`,
+                );
+            }
+
+            claimedPayloadNanoids.set(item.nanoid, item.slug);
+        }
+
+        const bySlug = existingByOwnerSlug.get(key) ?? null;
+        const byNanoid = item.nanoid ? (existingByNanoid.get(item.nanoid) ?? null) : null;
+
+        if (bySlug !== null && byNanoid !== null && bySlug.id !== byNanoid.id) {
+            throw new SyncError(409, `slug ${item.slug} and nanoid ${item.nanoid} name different collections`);
+        }
+
+        const existing = bySlug ?? byNanoid;
+
+        if (existing !== null) {
+            if (existing.owner_user_id !== item.ownerUserId) {
+                throw new SyncError(409, `nanoid ${item.nanoid} belongs to another owner`);
+            }
+
+            if (item.nanoid && existing.nanoid !== item.nanoid) {
+                throw new SyncError(409, `nanoid of ${item.slug} is immutable`);
+            }
+
+            const claimedBy = claimedCollectionIds.get(existing.id);
+
+            if (claimedBy !== undefined) {
+                throw new SyncError(422, `two upsert items target the same collection: ${existing.slug}`);
+            }
+            claimedCollectionIds.set(existing.id, item.slug);
+
+            collectionUpdates.push({
+                id: existing.id,
+                key,
+                nanoid: existing.nanoid,
+                slug: item.slug,
+                title: item.title,
+                bodyHtml: item.body_html,
+            });
+
+            const desired = new Set(item.items);
+            const current = existingItemsByCollection.get(existing.id) ?? new Set();
+
+            for (const nodeNanoid of desired) {
+                if (!current.has(nodeNanoid)) {
+                    itemInserts.push({ collectionId: existing.id, nodeNanoid });
+                }
+            }
+
+            for (const nodeNanoid of current) {
+                if (!desired.has(nodeNanoid)) {
+                    itemDeletes.push({ collectionId: existing.id, nodeNanoid });
+                }
+            }
+        } else {
+            collectionInserts.push({
+                key,
+                ownerUserId: item.ownerUserId,
+                slug: item.slug,
+                nanoid: item.nanoid ?? null,
+                title: item.title,
+                bodyHtml: item.body_html,
+            });
+
+            for (const nodeNanoid of new Set(item.items)) {
+                itemInserts.push({ collectionKey: key, nodeNanoid });
+            }
+        }
+    }
+
+    for (const target of deleteTargets) {
+        const existing = target.nanoid
+            ? (existingByNanoid.get(target.nanoid) ?? null)
+            : (existingByOwnerSlug.get(collectionKey(target.ownerUserId, target.slug)) ?? null);
+
+        if (existing === null) {
+            continue;
+        }
+
+        if (existing.owner_user_id !== target.ownerUserId) {
+            throw new SyncError(409, `collection ${target.nanoid ?? target.slug} belongs to another owner`);
+        }
+
+        if (claimedCollectionIds.has(existing.id)) {
+            throw new SyncError(422, `collection ${existing.slug} is present in both upsert and delete`);
+        }
+
+        claimedCollectionIds.set(existing.id, existing.slug);
+        collectionDeletes.push({ id: existing.id });
+    }
+
+    return {
+        collectionInserts,
+        collectionUpdates,
+        collectionDeletes,
+        itemInserts,
+        itemDeletes,
+        summary: {
+            created: collectionInserts.length,
+            updated: collectionUpdates.length,
+            deleted: collectionDeletes.length,
+            itemsAdded: itemInserts.length,
+            itemsRemoved: itemDeletes.length,
+        },
+    };
+}

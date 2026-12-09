@@ -1,8 +1,8 @@
 # CLI Package
 
-The corpus commands live in `packages/cli`, published on npm as
+The commands live in `packages/cli`, published on npm as
 `@stephane-klein/sklein-bibliography-corpus-indexer-cli` with the binary
-`sklein-bibliography-corpus-indexer`:
+`sklein-bibliography-corpus-indexer`. The corpus commands are:
 
 - `generate-sidecars`
 - `generate-embeddings`
@@ -11,6 +11,9 @@ The corpus commands live in `packages/cli`, published on npm as
 - `reindex-bm25`
 - `import-single-documents`
 - `import-books`
+
+`import-collections` imports collection pages; see
+[Import collections](#import-collections).
 
 They are no longer scripts under `src/`. The package owns the former
 `src/lib/server/` modules `book-loader.js`, `book-tree.js`,
@@ -28,6 +31,8 @@ Rules:
   whole database. The path is resolved against the current directory. It must
   land inside a directory named `contents`, found by walking up from the path.
   `--contents-dir` overrides the search. Do not reintroduce a default path.
+  `import-collections` is the exception: it takes a path to a `collections/`
+  directory and does not read `contents/`.
 - The anchor for `manifest.source_file` and `markdown_source_file` is the
   `contents/` directory. Changing it invalidates existing sidecars and database
   rows.
@@ -56,6 +61,32 @@ Rules:
 - Publish with `mise run publish-to-npmjs` from `packages/cli`, after bumping
   `version` in `packages/cli/package.json`. The task lives in
   `packages/cli/mise.toml`.
+
+## Import collections
+
+`import-collections` reads one directory per collection:
+
+```text
+collections/
+└── democratie/
+    ├── config.yaml
+    └── body.html
+```
+
+`config.yaml` holds `title`, `owner_email`, an optional `slug` (the directory
+name by default), an optional collection `nanoid` (to rename the slug without
+creating a new collection) and an optional `items` list. An item is a content
+node slug or a content node nanoid; the sync endpoint resolves it and stores the
+nanoid. `body.html` is required and limited to 262144 bytes.
+
+The body is a semantic HTML fragment: no image, no inline style, no iframe, no
+form and no script. The command warns when the file contains one of those
+constructs. It also extracts the `/documents/<nanoid>/` links and warns when a
+link does not match a corpus nanoid; a dead link does not stop the import.
+
+The command sends one batch to `PUT /api/v1/admin/collections/sync` and prints
+the collection URL of each imported page. The endpoint upserts by owner email and
+slug, or by nanoid, and replaces the item list with the payload set.
 
 Architecture decision: see
 [`docs/decisions/2026-11_002-cli-package.md`](../decisions/2026-11_002-cli-package.md).

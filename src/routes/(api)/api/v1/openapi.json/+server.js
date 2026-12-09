@@ -1,5 +1,6 @@
 import { toJsonSchema } from "@valibot/to-json-schema";
 import { apiTokenSyncSchema } from "#lib/server/api-schemas/api-token.js";
+import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
 import { contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
@@ -111,6 +112,9 @@ const userSyncUpsertJson = {
 // the path and hash formats.
 const contentNodeSyncJson = stripSchemaMeta(
     toJsonSchema(contentNodeSyncSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+const collectionSyncJson = stripSchemaMeta(
+    toJsonSchema(collectionSyncSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
 const contentChunkSyncJson = stripSchemaMeta(
     toJsonSchema(contentChunkSyncSchema, { target: "openapi-3.0", errorMode: "ignore" }),
@@ -435,6 +439,43 @@ export function GET() {
                                         type: "object",
                                         properties: {
                                             data: { $ref: "#/components/schemas/ContentNodeSyncResult" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
+            "/api/v1/admin/collections/sync": {
+                put: {
+                    summary: "Upsert or delete user collections (admin, idempotent)",
+                    description:
+                        "Upserts collections by owner email and slug, or by nanoid. The body is a semantic HTML fragment imported by the CLI. The item list is replaced by the payload set. A collection is deleted only when it appears in the delete array. The nanoid is immutable once created.",
+                    security: [{ adminBearer: [] }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/CollectionSyncRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Collections synchronized",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { $ref: "#/components/schemas/CollectionSyncResult" },
                                             _links: { $ref: "#/components/schemas/Links" },
                                         },
                                     },
@@ -840,6 +881,52 @@ export function GET() {
                         },
                     },
                     required: ["nanoid", "slug", "markdown_source_file", "action"],
+                },
+                CollectionSyncRequest: {
+                    ...collectionSyncJson,
+                },
+                CollectionSyncCollection: {
+                    type: "object",
+                    properties: {
+                        slug: { type: "string", example: "democratie-et-mathematiques" },
+                        nanoid: {
+                            type: "string",
+                            pattern: "^[0-9a-z]{10}$",
+                            nullable: true,
+                            example: "a1b2c3d4e5",
+                        },
+                        url: {
+                            type: "string",
+                            nullable: true,
+                            example: "https://example.com/collections/a1b2c3d4e5/democratie-et-mathematiques/",
+                        },
+                        action: { type: "string", enum: ["created", "updated"] },
+                    },
+                    required: ["slug", "nanoid", "url", "action"],
+                },
+                CollectionSyncResult: {
+                    type: "object",
+                    properties: {
+                        dry_run: { type: "boolean", example: false },
+                        created: { type: "integer", example: 1 },
+                        updated: { type: "integer", example: 0 },
+                        deleted: { type: "integer", example: 0 },
+                        items_added: { type: "integer", example: 3 },
+                        items_removed: { type: "integer", example: 1 },
+                        collections: {
+                            type: "array",
+                            items: { $ref: "#/components/schemas/CollectionSyncCollection" },
+                        },
+                    },
+                    required: [
+                        "dry_run",
+                        "created",
+                        "updated",
+                        "deleted",
+                        "items_added",
+                        "items_removed",
+                        "collections",
+                    ],
                 },
                 ContentNodeSyncResult: {
                     type: "object",

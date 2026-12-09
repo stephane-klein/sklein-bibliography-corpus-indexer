@@ -13,4 +13,4 @@ This directory holds the test corpus:
 A Markdown file can have a generated `.md.yaml` sidecar and a
 `.md.embeddings.bin` file next to it. The `generate-sidecars` and
 `generate-embeddings` tasks at the repository root create them for both
-collections.
+source folders.

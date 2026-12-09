@@ -16,6 +16,10 @@ import {
     MAX_VECTORIZE_TEXT_CHARS,
     SLOW_QUERY_MS,
 } from "./config.js";
+import { CollectionReferenceError, collectionReferenceFromArgs, collectionUrl } from "./collection-url.js";
+import { resolveCollection, resolveCollectionNodeIds } from "./collection-reference.js";
+import { listUserCollections, readCollectionPage } from "./collection-read.js";
+import { collectionBodyText } from "./collection-text.js";
 import { getQueryEmbeddings } from "./query-embeddings.js";
 import { getReadOnlyTablesSchema, sqlReadonly } from "./mcp-readonly-db.js";
 import {
@@ -38,9 +42,13 @@ import {
 const TOOL_NAME = "readOnlySqlQuery";
 const SEMANTIC_TOOL_NAME = "semanticSearch";
 const READ_DOCUMENT_TOOL_NAME = "readDocument";
+const LIST_COLLECTIONS_TOOL_NAME = "listCollections";
+const READ_COLLECTION_TOOL_NAME = "readCollection";
 const MAX_SEMANTIC_QUERY_CHARS = 2000;
 const MAX_SEMANTIC_RESULTS = 20;
 const DEFAULT_SEMANTIC_RESULTS = 10;
+const DEFAULT_LIST_LIMIT = 50;
+const MAX_LIST_LIMIT = 200;
 const CLIENT_SESSION_META_KEY = "ai.opencode/sessionID";
 
 const MCP_INSTRUCTIONS = `The corpus contains source documents and derived documents. A derived document
@@ -227,6 +235,10 @@ export async function createMcpReadonlyServer({ context }) {
                     "kind restricts results to books or documents. The tool searches all content by " +
                     "default; use readOnlySqlQuery with derivative_kind IS NULL or IS NOT NULL to " +
                     "narrow to sources or derivatives.\n" +
+                    "A collection scope restricts the search to the documents of one collection and " +
+                    "the chapters below them. Provide at most one of collection_nanoid, " +
+                    "collection_slug and collection_url. A slug resolves for the token owner; a " +
+                    "nanoid and a URL are global. Use listCollections to discover a reference.\n" +
                     (embeddingInfo
                         ? `The query embedding uses ${embeddingInfo.query_model}; the chunks use ${embeddingInfo.model}.\n`
                         : "Semantic search falls back to BM25 when the embedding provider is unavailable.\n"),
@@ -252,6 +264,21 @@ export async function createMcpReadonlyServer({ context }) {
                                 "Optional document type: 'book' for a work whose root node has no " +
                                 "Markdown file, 'document' for a Markdown-backed document. " +
                                 "Omit to search both.",
+                        },
+                        collection_nanoid: {
+                            type: "string",
+                            pattern: "^[0-9a-z]{10}$",
+                            description: "Optional collection nanoid, as returned by listCollections.",
+                        },
+                        collection_slug: {
+                            type: "string",
+                            description:
+                                "Optional collection slug, resolved for the token owner. " +
+                                "Use collection_nanoid or collection_url for another owner's collection.",
+                        },
+                        collection_url: {
+                            type: "string",
+                            description: "Optional /collections/<nanoid>/<slug>/ URL.",
                         },
                         page: {
                             type: "integer",
@@ -322,6 +349,82 @@ export async function createMcpReadonlyServer({ context }) {
                     required: ["nanoid", "purpose"],
                 },
             },
+            {
+                name: LIST_COLLECTIONS_TOOL_NAME,
+                description:
+                    "List the collections owned by the token user, with their nanoid, slug, title, item count and URL. " +
+                    "Use it to discover a collection reference for semanticSearch or readCollection. " +
+                    "The list is paginated with limit and offset.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        limit: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: MAX_LIST_LIMIT,
+                            description: `Optional page size, default ${DEFAULT_LIST_LIMIT}, max ${MAX_LIST_LIMIT}.`,
+                        },
+                        offset: {
+                            type: "integer",
+                            minimum: 0,
+                            description: "Optional offset, default 0.",
+                        },
+                        purpose: {
+                            type: "string",
+                            description: "Describe the purpose of this list in under 400 characters.",
+                            maxLength: 400,
+                        },
+                    },
+                    required: ["purpose"],
+                },
+            },
+            {
+                name: READ_COLLECTION_TOOL_NAME,
+                description:
+                    "Read one collection by reference: its title, owner, document list, and HTML body converted to text. " +
+                    "Provide exactly one of collection_nanoid, collection_slug and collection_url. " +
+                    "The body text is paginated: when next_offset is not null, call readCollection again with that offset. " +
+                    "A missing document keeps its slug and has available=false.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        collection_nanoid: {
+                            type: "string",
+                            pattern: "^[0-9a-z]{10}$",
+                            description: "Optional collection nanoid, as returned by listCollections.",
+                        },
+                        collection_slug: {
+                            type: "string",
+                            description:
+                                "Optional collection slug, resolved for the token owner. " +
+                                "Use collection_nanoid or collection_url for another owner's collection.",
+                        },
+                        collection_url: {
+                            type: "string",
+                            description: "Optional /collections/<nanoid>/<slug>/ URL.",
+                        },
+                        offset: {
+                            type: "integer",
+                            minimum: 0,
+                            description:
+                                "Character offset in the body text. Defaults to 0; use next_offset from the previous page.",
+                        },
+                        maxCharacters: {
+                            type: "integer",
+                            minimum: 1,
+                            description:
+                                `Optional cap on the number of body characters. Defaults to ` +
+                                `${DEFAULT_MAX_OUTPUT_CHARS}; max ${MAX_OUTPUT_CHARS}.`,
+                        },
+                        purpose: {
+                            type: "string",
+                            description: "Describe the purpose of this read in under 400 characters.",
+                            maxLength: 400,
+                        },
+                    },
+                    required: ["purpose"],
+                },
+            },
         ],
     }));
 
@@ -335,6 +438,14 @@ export async function createMcpReadonlyServer({ context }) {
 
         if (name === READ_DOCUMENT_TOOL_NAME) {
             return handleReadDocument(args, context, server, clientSessionId);
+        }
+
+        if (name === LIST_COLLECTIONS_TOOL_NAME) {
+            return handleListCollections(args, context, server, clientSessionId);
+        }
+
+        if (name === READ_COLLECTION_TOOL_NAME) {
+            return handleReadCollection(args, context, server, clientSessionId);
         }
 
         if (name !== TOOL_NAME) {
@@ -578,11 +689,16 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
         authors: args.authors ?? null,
         title: args.title ?? null,
         kind: kind || null,
+        collection_nanoid: args.collection_nanoid ?? null,
+        collection_slug: args.collection_slug ?? null,
+        collection_url: args.collection_url ?? null,
         limit,
         page,
         maxCharacters: Number.isInteger(args.maxCharacters) ? args.maxCharacters : null,
     };
 
+    let collection;
+    let collectionNodeIds = [];
     let success = false;
     let errorStage = null;
     let truncated = false;
@@ -594,6 +710,58 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
     let embedding = { ms: null, model: null, calls: 0, cacheHits: 0, tokens: 0, costUsd: 0 };
 
     try {
+        const reference = collectionReferenceFromArgs(args);
+        collection = await resolveCollection(reference, context.userId);
+
+        if (reference !== null && collection === null) {
+            throw new CollectionReferenceError(`Collection not found: ${reference.value}.`);
+        }
+
+        if (collection !== null) {
+            collectionNodeIds = await resolveCollectionNodeIds(collection.id);
+        }
+
+        const filters = {
+            authors: args.authors ?? null,
+            title: args.title ?? null,
+            kind: kind || null,
+            collection:
+                collection === null
+                    ? null
+                    : {
+                          nanoid: collection.nanoid,
+                          slug: collection.slug,
+                          title: collection.title,
+                          url: collectionUrl(context.origin, collection),
+                      },
+        };
+
+        if (collection !== null && collectionNodeIds.length === 0) {
+            const payload = {
+                query,
+                filters,
+                page: 1,
+                total: 0,
+                total_pages: 0,
+                hybrid: false,
+                semantic_error: null,
+                semantic_diagnostics: { reason: "collection-empty" },
+                next_step:
+                    "The collection has no documents. Add documents to the collection and retry, or search without a collection.",
+                documents: [],
+            };
+            const text = JSON.stringify(payload, null, 2) ?? "null";
+
+            outputChars = text.length;
+            resultCount = 0;
+            resultTotal = 0;
+            resultMeta = { collection: filters.collection, reason: "collection-empty" };
+            response = { content: [{ type: "text", text }] };
+            success = true;
+
+            return response;
+        }
+
         const result = await searchDocuments({
             q: query,
             authorWords: normalizeWords(args.authors),
@@ -602,6 +770,7 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
             kind,
             requestedPage: page,
             pageSize: limit,
+            nodeIds: collectionNodeIds,
         });
 
         if (result.semanticMeta) {
@@ -615,11 +784,6 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
             };
         }
 
-        const filters = {
-            authors: args.authors ?? null,
-            title: args.title ?? null,
-            kind: kind || null,
-        };
         const payload = {
             query,
             filters,
@@ -646,6 +810,7 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
             semantic_source: result.semanticMeta?.source ?? null,
             total_pages: payload.total_pages,
             semantic_diagnostics: payload.semantic_diagnostics,
+            collection: filters.collection,
         };
 
         const text = JSON.stringify(payload, null, 2) ?? "null";
@@ -665,13 +830,18 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
         };
         success = true;
     } catch (err) {
-        errorStage = err.stage ?? "database";
-        response = errorResponse(
-            errorStage === "database"
-                ? `Semantic search failed: ${boundedMessage(err)}. Re-run with a narrower query or check the database.`
-                : boundedMessage(err),
-        );
-        logger.warn({ err, toolName: SEMANTIC_TOOL_NAME }, "MCP semantic search failed");
+        if (err instanceof CollectionReferenceError) {
+            errorStage = "validation";
+            response = errorResponse(err.message);
+        } else {
+            errorStage = err.stage ?? "database";
+            response = errorResponse(
+                errorStage === "database"
+                    ? `Semantic search failed: ${boundedMessage(err)}. Re-run with a narrower query or check the database.`
+                    : boundedMessage(err),
+            );
+            logger.warn({ err, toolName: SEMANTIC_TOOL_NAME }, "MCP semantic search failed");
+        }
     } finally {
         await recordMcpAccess({
             toolName: SEMANTIC_TOOL_NAME,
@@ -821,6 +991,200 @@ async function handleReadDocument(args, context, server, clientSessionId) {
             errorStage,
             durationMs: Date.now() - startedAt,
             inputChars: nanoid.length,
+            outputChars,
+            resultCount,
+            resultTotal,
+            resultMeta,
+            truncated,
+        });
+    }
+
+    return response;
+}
+
+async function handleListCollections(args, context, server, clientSessionId) {
+    if (typeof args.purpose !== "string" || args.purpose.length === 0 || args.purpose.length > 400) {
+        return errorResponse("The 'purpose' field is required and must be 1 to 400 characters.");
+    }
+
+    const clientInfo = server.getClientVersion?.() ?? {};
+    const startedAt = Date.now();
+    const limit = clampInteger(args.limit, { fallback: DEFAULT_LIST_LIMIT, min: 1, max: MAX_LIST_LIMIT });
+    const offset = clampInteger(args.offset, { fallback: 0, min: 0, max: 10000 });
+    const toolArguments = { limit, offset };
+
+    let success = false;
+    let errorStage = null;
+    let truncated = false;
+    let outputChars = 0;
+    let resultCount = null;
+    let resultTotal = null;
+    let resultMeta = {};
+    let response;
+
+    try {
+        const rows = await listUserCollections(context.userId, { limit, offset });
+        const collections = rows.map((row) => ({
+            ...row,
+            url: collectionUrl(context.origin, row),
+        }));
+        const payload = { collections, limit, offset };
+        const text = JSON.stringify(payload, null, 2) ?? "null";
+
+        outputChars = text.length;
+        resultCount = collections.length;
+        resultTotal = collections.length;
+        truncated = collections.length === limit;
+        resultMeta = { limit, offset, has_more: collections.length === limit };
+        response = { content: [{ type: "text", text }] };
+        success = true;
+    } catch (err) {
+        errorStage = err.stage ?? "database";
+        response = errorResponse(`Collection list failed: ${boundedMessage(err)}.`);
+        logger.warn({ err, toolName: LIST_COLLECTIONS_TOOL_NAME }, "MCP collection list failed");
+    } finally {
+        await recordMcpAccess({
+            toolName: LIST_COLLECTIONS_TOOL_NAME,
+            transportSessionId: context.sessionId,
+            clientSessionId,
+            tokenId: context.tokenId,
+            userId: context.userId,
+            clientName: clientInfo.name,
+            clientVersion: clientInfo.version,
+            ip: context.ip,
+            query: null,
+            purpose: args.purpose,
+            toolArguments,
+            success,
+            errorStage,
+            durationMs: Date.now() - startedAt,
+            inputChars: 0,
+            outputChars,
+            resultCount,
+            resultTotal,
+            resultMeta,
+            truncated,
+        });
+    }
+
+    return response;
+}
+
+async function handleReadCollection(args, context, server, clientSessionId) {
+    if (typeof args.purpose !== "string" || args.purpose.length === 0 || args.purpose.length > 400) {
+        return errorResponse("The 'purpose' field is required and must be 1 to 400 characters.");
+    }
+
+    const clientInfo = server.getClientVersion?.() ?? {};
+    const startedAt = Date.now();
+    const offset = clampDocumentOffset(args.offset);
+    const cap = Math.min(
+        Number.isInteger(args.maxCharacters) && args.maxCharacters > 0 ? args.maxCharacters : DEFAULT_MAX_OUTPUT_CHARS,
+        MAX_OUTPUT_CHARS,
+    );
+    const toolArguments = {
+        collection_nanoid: args.collection_nanoid ?? null,
+        collection_slug: args.collection_slug ?? null,
+        collection_url: args.collection_url ?? null,
+        offset,
+        maxCharacters: Number.isInteger(args.maxCharacters) ? args.maxCharacters : null,
+    };
+
+    let success = false;
+    let errorStage = null;
+    let truncated = false;
+    let outputChars = 0;
+    let resultCount = null;
+    let resultTotal = null;
+    let resultMeta = {};
+    let response;
+    let reference = null;
+    let collection = null;
+
+    try {
+        reference = collectionReferenceFromArgs(args);
+
+        if (reference === null) {
+            throw new CollectionReferenceError("Provide one of collection_nanoid, collection_slug and collection_url.");
+        }
+
+        collection = await resolveCollection(reference, context.userId);
+
+        if (collection === null) {
+            throw new CollectionReferenceError(`Collection not found: ${reference.value}.`);
+        }
+
+        const page = await readCollectionPage(collection.nanoid);
+
+        if (!page.collection) {
+            throw new CollectionReferenceError(`Collection not found: ${collection.nanoid}.`);
+        }
+
+        const bodyText = collectionBodyText(page.collection.body_html);
+        const bodyPage = bodyText.slice(offset, offset + cap);
+        const nextOffset = offset + bodyPage.length < bodyText.length ? offset + bodyPage.length : null;
+        const payload = {
+            collection: {
+                nanoid: page.collection.nanoid,
+                slug: page.collection.slug,
+                title: page.collection.title,
+                owner: page.collection.owner_display_name,
+                url: collectionUrl(context.origin, page.collection),
+            },
+            items: page.items.map((item) => ({
+                node_slug: item.node_slug,
+                nanoid: item.node_nanoid,
+                title: item.title,
+                authors: item.authors,
+                kind: item.kind,
+                available: item.available,
+                url: item.available ? citationUrl({ origin: context.origin, nanoid: item.node_nanoid }) : null,
+            })),
+            body_text: bodyPage,
+            offset,
+            next_offset: nextOffset,
+            total_chars: bodyText.length,
+        };
+        const text = JSON.stringify(payload, null, 2) ?? "null";
+
+        outputChars = text.length;
+        resultCount = payload.items.length;
+        resultTotal = payload.items.length;
+        truncated = nextOffset !== null;
+        resultMeta = {
+            offset,
+            next_offset: nextOffset,
+            total_chars: bodyText.length,
+            items: payload.items.length,
+        };
+        response = { content: [{ type: "text", text }] };
+        success = true;
+    } catch (err) {
+        if (err instanceof CollectionReferenceError) {
+            errorStage = "validation";
+            response = errorResponse(err.message);
+        } else {
+            errorStage = err.stage ?? "database";
+            response = errorResponse(`Collection read failed: ${boundedMessage(err)}. Check the reference or retry.`);
+            logger.warn({ err, toolName: READ_COLLECTION_TOOL_NAME }, "MCP collection read failed");
+        }
+    } finally {
+        await recordMcpAccess({
+            toolName: READ_COLLECTION_TOOL_NAME,
+            transportSessionId: context.sessionId,
+            clientSessionId,
+            tokenId: context.tokenId,
+            userId: context.userId,
+            clientName: clientInfo.name,
+            clientVersion: clientInfo.version,
+            ip: context.ip,
+            query: collection?.nanoid ?? reference?.value ?? null,
+            purpose: args.purpose,
+            toolArguments,
+            success,
+            errorStage,
+            durationMs: Date.now() - startedAt,
+            inputChars: reference?.value?.length ?? 0,
             outputChars,
             resultCount,
             resultTotal,

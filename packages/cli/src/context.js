@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-const COLLECTION_ROOTS = {
+const SOURCE_FOLDER_ROOTS = {
     "single-document": "single-document-texts",
     book: "books",
 };
@@ -36,17 +36,17 @@ export async function resolveTarget({ path, contentsDir, command }) {
     }
 
     const relativeToContents = relative(contentsRoot, target).split(sep).join("/");
-    const collection = collectionOf(relativeToContents);
+    const sourceFolder = sourceFolderOf(relativeToContents);
 
-    if (!POLICY[command].includes(collection)) {
-        throw new Error(describeRefusal({ command, collection, contentsRoot, relativeToContents }));
+    if (!POLICY[command].includes(sourceFolder)) {
+        throw new Error(describeRefusal({ command, sourceFolder, contentsRoot, relativeToContents }));
     }
 
-    return { contentsDir: contentsRoot, target, isDirectory, collection, relativeToContents };
+    return { contentsDir: contentsRoot, target, isDirectory, sourceFolder, relativeToContents };
 }
 
-export function collectionRoot(contentsDir, collection) {
-    return join(contentsDir, COLLECTION_ROOTS[collection]);
+export function sourceFolderRoot(contentsDir, sourceFolder) {
+    return join(contentsDir, SOURCE_FOLDER_ROOTS[sourceFolder]);
 }
 
 export async function assertDirectory(path) {
@@ -107,16 +107,16 @@ async function discoverContentsDir(start) {
     }
 }
 
-function collectionOf(relativeToContents) {
+function sourceFolderOf(relativeToContents) {
     if (relativeToContents === "") {
         return "root";
     }
 
-    if (isWithin(relativeToContents, COLLECTION_ROOTS["single-document"])) {
+    if (isWithin(relativeToContents, SOURCE_FOLDER_ROOTS["single-document"])) {
         return "single-document";
     }
 
-    if (isWithin(relativeToContents, COLLECTION_ROOTS.book)) {
+    if (isWithin(relativeToContents, SOURCE_FOLDER_ROOTS.book)) {
         return "book";
     }
 
@@ -127,19 +127,19 @@ function isWithin(relativeToContents, root) {
     return relativeToContents === root || relativeToContents.startsWith(`${root}/`);
 }
 
-function describeRefusal({ command, collection, contentsRoot, relativeToContents }) {
+function describeRefusal({ command, sourceFolder, contentsRoot, relativeToContents }) {
     const display = relativeToContents === "" ? contentsRoot : join(contentsRoot, relativeToContents);
 
-    if (command === "import-books" && collection === "single-document") {
-        return `${display} is not a book directory; import-books expects a path inside ${collectionRoot(contentsRoot, "book")}`;
+    if (command === "import-books" && sourceFolder === "single-document") {
+        return `${display} is not a book directory; import-books expects a path inside ${sourceFolderRoot(contentsRoot, "book")}`;
     }
 
-    if (command === "import-single-documents" && collection === "book") {
-        return `${display} is inside ${collectionRoot(contentsRoot, "book")}; use import-books for book contents`;
+    if (command === "import-single-documents" && sourceFolder === "book") {
+        return `${display} is inside ${sourceFolderRoot(contentsRoot, "book")}; use import-books for book contents`;
     }
 
-    if (collection === "other") {
-        return `${display} is not a book directory; import-books expects a path inside ${collectionRoot(contentsRoot, "book")}`;
+    if (sourceFolder === "other") {
+        return `${display} is not a book directory; import-books expects a path inside ${sourceFolderRoot(contentsRoot, "book")}`;
     }
 
     return `${display} is not a supported target for ${command}`;

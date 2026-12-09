@@ -5,7 +5,7 @@ into the [Sklein Bibliography Corpus Indexer](https://github.com/stephane-klein/
 webapp.
 
 The corpus lives in a `contents/` directory. `books/` is the only special
-collection; every other folder holds standalone Markdown documents.
+source folder; every other folder holds standalone Markdown documents.
 
 ```
 contents/
@@ -91,7 +91,7 @@ Each command applies its own rule:
 
 | Command                   | Accepted path                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------ |
-| `generate-sidecars`       | any folder outside `books/`, `books/`, or `contents/` for the canonical collections              |
+| `generate-sidecars`       | any folder outside `books/` or `contents/` for the canonical source folders                      |
 | `generate-embeddings`     | same                                                                                             |
 | `migrate-corpus`          | same                                                                                             |
 | `assign-nanoids`          | same                                                                                             |
@@ -306,7 +306,7 @@ $ sklein-bibliography-corpus-indexer assign-nanoids ./contents --dry-run
 $ sklein-bibliography-corpus-indexer assign-nanoids ./contents
 ```
 
-The command reads the same collections as `generate-sidecars`: standalone
+The command reads the same source folders as `generate-sidecars`: standalone
 documents, book chapters and `config.yaml` book roots. It inserts one line after
 the opening `---` of the frontmatter, or at the top of `config.yaml`, and writes
 the value between quotes. A file that already has a `nanoid` is never changed;
@@ -395,6 +395,52 @@ command logs a warning and continues.
 
 `import-books` currently rejects an explicit `slug` or a `derivative` block in a
 book section. A derived book needs a parallel tree and is not supported yet.
+
+### `import-collections <path>`
+
+Imports collection pages. The path is a `collections/` directory or one
+collection directory; it does not need to be inside `contents/`.
+
+```text
+collections/
+└── democratie/
+    ├── config.yaml
+    └── body.html
+```
+
+`config.yaml`:
+
+```yaml
+title: Démocratie et mathématiques
+owner_email: owner@example.com
+slug: democratie # optional, the directory name by default
+nanoid: "a1b2c3d4e5" # optional, the collection reference
+items:
+  - wealth-of-nations
+  - a-philosophy-of-software-design
+```
+
+An entry of `items` is a content node slug or a content node nanoid. The sync
+endpoint stores the nanoid, because a slug follows the source path and changes
+on a rename. An unknown reference, or two references to the same node, stops the
+import with an error.
+
+`body.html` is required and limited to 262144 bytes. It is a semantic HTML
+fragment: no image, no inline style, no iframe, no form and no script. The
+command warns when the file contains one of those constructs.
+
+The command extracts the `/documents/<nanoid>/` links from the body and warns
+when a nanoid is not in the corpus. A dead link does not stop the import. Run
+`assign-nanoids` first when the body must cite stable document links.
+
+```sh
+$ sklein-bibliography-corpus-indexer import-collections ./collections --dry-run
+$ sklein-bibliography-corpus-indexer import-collections ./collections
+$ sklein-bibliography-corpus-indexer import-collections ./collections/democratie
+```
+
+The command sends one batch to `PUT /api/v1/admin/collections/sync` and prints
+the URL of each collection page.
 
 ## Output and exit codes
 

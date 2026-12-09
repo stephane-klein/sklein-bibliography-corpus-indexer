@@ -371,6 +371,36 @@ $ sklein-bibliography-corpus-indexer generate-embeddings contents/derived
 $ sklein-bibliography-corpus-indexer import-single-documents contents/derived
 ```
 
+### Collections
+
+A user can publish a collection: a page that presents several books and
+documents and explains the grouping. The admin CLI imports it; there is no
+browser editor yet.
+
+```text
+collections/
+└── democratie/
+    ├── config.yaml
+    └── body.html
+```
+
+```bash
+$ sklein-bibliography-corpus-indexer import-collections collections --dry-run
+$ sklein-bibliography-corpus-indexer import-collections collections
+```
+
+The command prints the page URL, for example
+`https://example.com/collections/<nanoid>/democratie/`. The body is a semantic
+HTML fragment with no image, inline style, iframe or script. The application CSP
+blocks scripts and framing. The `/collections/` page lists every collection with
+its owner and item count.
+
+The MCP server exposes the collection to a RAG client: `listCollections` lists
+the token owner's collections, `readCollection` reads one, and `semanticSearch`
+accepts a `collection_nanoid`, `collection_slug` or `collection_url` to limit
+the search to that collection. See
+[`docs/agents/collections.md`](./docs/agents/collections.md).
+
 ### Searching documents
 
 The `/documents/` page searches the document catalog with BM25. Enable
@@ -538,7 +568,7 @@ The endpoint authenticates with an API token. Create one in
 The trailing slash matters: the application uses `trailingSlash = "always"`.
 Some MCP clients do not follow a 308 redirect on POST.
 
-The server exposes three tools. All three require a `purpose` string for the
+The server exposes five tools. All five require a `purpose` string for the
 access log.
 
 - `semanticSearch` searches the corpus by meaning. It runs BM25 over documents
@@ -548,7 +578,12 @@ access log.
   `source_url`, an excerpt and a `url` that opens the passage on the site, so a
   follow-up SQL query can read the full text. It accepts `query`, optional
   `authors`, `title` and `kind` filters (`book` or `document`), `page` and `limit`
-  (default 10, max 20).
+  (default 10, max 20). A `collection_nanoid`, `collection_slug` or
+  `collection_url` limits the search to one collection.
+- `listCollections` lists the token owner's collections with their nanoid, slug,
+  title, item count and URL. Use it to discover a collection reference.
+- `readCollection` reads one collection by nanoid, slug or URL. It returns the
+  title, the document list and the HTML body converted to text, in pages.
 - `readDocument` reads one content node as Markdown, in pages, by `nanoid`. It
   returns one page and a `next_offset`; a container (a book or a part) returns
   its section outline. Use the `nanoid` from `semanticSearch`.

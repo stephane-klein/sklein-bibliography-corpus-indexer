@@ -43,6 +43,18 @@ BEGIN
 END;
 $$;
 
+-- Sets collections.updated_at on every UPDATE. The trigger is created by
+-- migration 00030; this definition is reloaded on every `pnpm migrate`.
+CREATE OR REPLACE FUNCTION trigger_collections_before_update_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$;
+
 -- IMMUTABLE wrapper around unaccent() for the trigram GIN indexes on
 -- hierarchical_content_nodes (title, authors). PostgreSQL only accepts
 -- IMMUTABLE expressions in an index, and unaccent() is STABLE. The search query
@@ -740,3 +752,156 @@ $$;
 
 COMMENT ON FUNCTION put_query_embeddings(JSONB)
     IS 'Inserts the given query embedding cache rows in one statement; existing keys are kept.';
+
+-- Returns one collection page as a single JSONB document: the collection, its
+-- owner display name, and its items ordered by title. A node that disappeared
+-- from the corpus keeps its slug and has available=false. The kind follows the
+-- root of the node, as in document-search.js: a chapter takes the kind of its
+-- book.
+CREATE OR REPLACE FUNCTION get_collection_page_data(_nanoid TEXT)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+AS $$
+    WITH collection AS (
+        SELECT
+            c.id,
+            c.nanoid,
+            c.slug,
+            c.title,
+            c.body_html,
+            to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            to_char(c.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at,
+            u.display_name AS owner_display_name
+          FROM collections c
+          JOIN users u ON u.id = c.owner_user_id
+         WHERE c.nanoid = _nanoid
+    ),
+    items AS (
+        SELECT
+            ci.node_nanoid,
+            n.id AS node_id,
+            n.slug AS node_slug,
+            n.title,
+            n.authors,
+            n.original_published_date,
+            n.source_kind,
+            root.kind
+          FROM collection c
+          JOIN collection_items ci ON ci.collection_id = c.id
+          LEFT JOIN hierarchical_content_nodes n ON n.nanoid = ci.node_nanoid
+          LEFT JOIN LATERAL (
+              WITH RECURSIVE ancestors AS (
+                  SELECT id, parent_id, markdown_source_file
+                    FROM hierarchical_content_nodes
+                   WHERE id = n.id
+                  UNION ALL
+                  SELECT parent.id, parent.parent_id, parent.markdown_source_file
+                    FROM hierarchical_content_nodes parent
+                    JOIN ancestors ON ancestors.parent_id = parent.id
+              )
+              SELECT CASE WHEN markdown_source_file IS NULL THEN 'book' ELSE 'document' END AS kind
+                FROM ancestors
+               WHERE parent_id IS NULL
+          ) root ON true
+    )
+    SELECT jsonb_build_object(
+        'collection', (
+            SELECT jsonb_build_object(
+                'nanoid', c.nanoid,
+                'slug', c.slug,
+                'title', c.title,
+                'body_html', c.body_html,
+                'created_at', c.created_at,
+                'updated_at', c.updated_at,
+                'owner_display_name', c.owner_display_name
+            )
+              FROM collection c
+        ),
+        'items', COALESCE((
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'node_slug', i.node_slug,
+                    'node_nanoid', i.node_nanoid,
+                    'title', i.title,
+                    'authors', i.authors,
+                    'original_published_date', i.original_published_date,
+                    'source_kind', i.source_kind,
+                    'kind', i.kind,
+                    'available', i.node_id IS NOT NULL
+                )
+                ORDER BY i.title NULLS LAST, i.node_nanoid
+            )
+              FROM items i
+        ), '[]'::jsonb)
+    );
+$$;
+
+COMMENT ON FUNCTION get_collection_page_data(TEXT)
+    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
+
+-- Returns the /collections/ index page as one JSONB document: a page of
+-- collections with their owner and item count, plus the pagination bounds.
+-- The requested page is clamped to the last page, so an out-of-range URL still
+-- shows the last page instead of an empty list.
+CREATE OR REPLACE FUNCTION get_collections_page_data(
+    _page INT DEFAULT 1,
+    _page_size INT DEFAULT 20
+)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+AS $$
+    WITH filtered AS (
+        SELECT
+            c.id,
+            c.nanoid,
+            c.slug,
+            c.title,
+            u.display_name AS owner_display_name,
+            count(ci.node_nanoid)::int AS item_count,
+            c.created_at,
+            c.updated_at
+          FROM collections c
+          JOIN users u ON u.id = c.owner_user_id
+          LEFT JOIN collection_items ci ON ci.collection_id = c.id
+         GROUP BY c.id, u.display_name
+    ),
+    meta AS (
+        SELECT count(*)::int AS total FROM filtered
+    ),
+    bounds AS (
+        SELECT
+            GREATEST(1, _page) AS page,
+            GREATEST(1, _page_size) AS page_size,
+            GREATEST(1, CEIL(meta.total::numeric / GREATEST(1, _page_size)))::int AS total_pages
+          FROM meta
+    ),
+    page AS (
+        SELECT
+            f.nanoid,
+            f.slug,
+            f.title,
+            f.owner_display_name,
+            f.item_count,
+            to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            to_char(f.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+          FROM filtered f, bounds b
+         ORDER BY f.updated_at DESC, f.title, f.nanoid
+         LIMIT (SELECT page_size FROM bounds)
+        OFFSET (SELECT (LEAST(page, total_pages) - 1) * page_size FROM bounds)
+    )
+    SELECT jsonb_build_object(
+        'collections', COALESCE((
+            SELECT jsonb_agg(to_jsonb(p) ORDER BY p.updated_at DESC, p.title, p.nanoid)
+              FROM page p
+        ), '[]'::jsonb),
+        'total', (SELECT total FROM meta),
+        'page', (SELECT LEAST(page, total_pages) FROM bounds),
+        'page_size', (SELECT page_size FROM bounds),
+        'total_pages', (SELECT total_pages FROM bounds)
+    );
+$$;
+
+COMMENT ON FUNCTION get_collections_page_data(INT, INT)
+    IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds.';

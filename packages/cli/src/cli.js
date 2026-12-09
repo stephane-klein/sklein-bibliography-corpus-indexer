@@ -6,6 +6,7 @@ import { runAssignNanoids } from "./assign-nanoids.js";
 import { runGenerateEmbeddings } from "./generate-embeddings.js";
 import { runGenerateSidecars } from "./generate-sidecars.js";
 import { runImportBooks } from "./import-books.js";
+import { runImportCollections } from "./import-collections.js";
 import { runImportSingleDocuments } from "./import-single-documents.js";
 import { configureLogger } from "./logger.js";
 import { runMigrateCorpus } from "./migrate-corpus.js";
@@ -210,6 +211,19 @@ const cli = yargs(hideBin(process.argv))
                 skipEmbeddings: argv.skipEmbeddings,
                 requireEmbeddings: argv.requireEmbeddings,
                 skipSourceFiles: argv.skipSourceFiles,
+            }),
+        ),
+    )
+    .command(
+        "import-collections <path>",
+        "Import collection pages and their document list",
+        (yargs) => yargs.option("dry-run", dryRun),
+        handle((argv) =>
+            runImportCollections({
+                path: argv.path,
+                url: argv.url,
+                token: argv.token,
+                dryRun: argv.dryRun,
             }),
         ),
     )

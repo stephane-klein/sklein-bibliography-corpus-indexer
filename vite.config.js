@@ -28,6 +28,21 @@ const config = {
         sveltekit({
             adapter: adapter(),
             csrf: { trustedOrigins: trustAllOrigins ? ["*"] : [] },
+            csp: {
+                mode: "auto",
+                directives: {
+                    "default-src": ["self"],
+                    "script-src": ["self"],
+                    "style-src": ["self", "unsafe-inline"],
+                    "img-src": ["self", "https:", "data:"],
+                    "font-src": ["self"],
+                    "connect-src": ["self", "ws:", "wss:"],
+                    "object-src": ["none"],
+                    "base-uri": ["none"],
+                    "frame-ancestors": ["none"],
+                    "form-action": ["self"],
+                },
+            },
         }),
         paraglideVitePlugin({
             project: "./project.inlang",
