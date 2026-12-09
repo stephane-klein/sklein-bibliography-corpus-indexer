@@ -1,7 +1,16 @@
 <script>
+    import { setContext, untrack } from "svelte";
+    import { page } from "$app/state";
     import { m } from "#lib/paraglide/messages.js";
     import { locales, getLocale, setLocale } from "#lib/paraglide/runtime.js";
     import { localeLabels } from "#lib/shared/locale-labels.js";
+    import {
+        DOCUMENTS_DENSITY_CONTEXT,
+        DOCUMENTS_DENSITY_COOKIE,
+        DOCUMENTS_DENSITY_DENSE,
+        DOCUMENTS_DENSITY_DETAILED,
+        DOCUMENTS_DENSITY_MAX_AGE,
+    } from "#lib/shared/documents-density.js";
     import "uno.css";
     import "../app.css";
     import TechInfoPopup from "#lib/client/TechInfoPopup.svelte";
@@ -10,10 +19,47 @@
     let { children, data } = $props();
 
     const localeTitles = { en: "Switch to English", fr: "Passer en français" };
+    const onDocumentsList = $derived(page.url.pathname.replace(/\/+$/, "") === "/documents");
+
+    let dense = $state(untrack(() => data.dense));
+
+    function setDense(value) {
+        dense = value;
+        document.cookie = `${DOCUMENTS_DENSITY_COOKIE}=${
+            value ? DOCUMENTS_DENSITY_DENSE : DOCUMENTS_DENSITY_DETAILED
+        }; path=/; max-age=${DOCUMENTS_DENSITY_MAX_AGE}; SameSite=Lax`;
+    }
+
+    setContext(DOCUMENTS_DENSITY_CONTEXT, {
+        get dense() {
+            return dense;
+        },
+        setDense,
+    });
 </script>
 
 <div class="page-wrap bg-gray-50">
-    <SiteHeader user={data.user} />
+    <SiteHeader user={data.user}>
+        {#snippet extra()}
+            {#if onDocumentsList}
+                <div class="flex items-center gap-1.5 text-sm text-gray-500">
+                    <span>{m.interface_density_label()}</span>
+                    <span class="density-segments">
+                        <button
+                            type="button"
+                            aria-pressed={dense}
+                            onclick={() => setDense(true)}>{m.interface_density_dense()}</button
+                        >
+                        <button
+                            type="button"
+                            aria-pressed={!dense}
+                            onclick={() => setDense(false)}>{m.interface_density_detailed()}</button
+                        >
+                    </span>
+                </div>
+            {/if}
+        {/snippet}
+    </SiteHeader>
 
     <div class="content">
         {@render children()}
@@ -86,5 +132,40 @@
         position: absolute;
         bottom: 0;
         right: 0;
+    }
+
+    .density-segments {
+        display: inline-flex;
+        border: 1px solid #d1d5db;
+        border-radius: 3px;
+        overflow: hidden;
+    }
+
+    .density-segments button {
+        border: 0;
+        background: #fff;
+        padding: 1px 8px;
+        font: inherit;
+        color: #4b5563;
+        cursor: pointer;
+    }
+
+    .density-segments button + button {
+        border-left: 1px solid #d1d5db;
+    }
+
+    .density-segments button:hover {
+        background: #f9fafb;
+    }
+
+    .density-segments button[aria-pressed="true"] {
+        background: #f3f4f6;
+        color: #111827;
+        font-weight: 600;
+    }
+
+    .density-segments button:focus-visible {
+        outline: 2px solid #2563eb;
+        outline-offset: -2px;
     }
 </style>
