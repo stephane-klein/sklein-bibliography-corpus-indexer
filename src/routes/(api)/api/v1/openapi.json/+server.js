@@ -496,6 +496,38 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/pages/cache/refresh": {
+                post: {
+                    summary: "Refresh the instance pages cache (admin)",
+                    description:
+                        "Reads the pages bucket again and replaces the in-memory cache. The cache is also refreshed after 24 hours, or when the process restarts.",
+                    security: [{ adminBearer: [] }],
+                    responses: {
+                        200: {
+                            description: "Cache refreshed",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    page_count: { type: "integer" },
+                                                    loaded_at: { type: "string", format: "date-time" },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        503: { $ref: "#/components/responses/ServiceUnavailable" },
+                    },
+                },
+            },
             "/api/v1/admin/hierarchical-content-chunks/sync": {
                 put: {
                     summary: "Sync chunk embeddings (admin, idempotent)",

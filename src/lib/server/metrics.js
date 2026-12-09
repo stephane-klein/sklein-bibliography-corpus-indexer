@@ -19,3 +19,23 @@ export const renderDuration = new client.Histogram({
     buckets: [0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1],
     registers: [register],
 });
+
+export const pagesCacheLoads = new client.Counter({
+    name: "pages_cache_loads_total",
+    help: "Instance pages cache loads",
+    labelNames: ["result"],
+    registers: [register],
+});
+
+export const pagesCacheRefreshes = new client.Counter({
+    name: "pages_cache_refresh_total",
+    help: "Instance pages cache refresh requests",
+    labelNames: ["result"],
+    registers: [register],
+});
+
+export const pagesCacheAge = new client.Gauge({
+    name: "pages_cache_age_seconds",
+    help: "Age of the instance pages cache",
+    registers: [register],
+});

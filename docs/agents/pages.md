@@ -58,9 +58,32 @@ current language wins. Otherwise the other language provides the title.
 The page body goes through `renderMarkdown`. Raw HTML stays escaped, as in the
 corpus.
 
-There is no cache. Each request reads the bucket, and each footer render lists
-the bucket and reads every page. This is acceptable for a few pages. The cache
-follow-up is tracked in `stephane-beads-0er`.
+The application loads the pages once and keeps them in memory. The cache holds
+the parsed frontmatter, the body and the rendered HTML. The footer and the
+`[slug]` route read the same cache. The access check still runs on every
+request.
+
+The cache has a 24-hour safety lifetime. The normal refresh happens after an
+upload:
+
+```bash
+$ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$URL/api/v1/admin/pages/cache/refresh"
+```
+
+The endpoint is `POST /api/v1/admin/pages/cache/refresh`. It returns the page
+count and the load time, or `503` when RustFS is unavailable. When a refresh
+fails, the previous cache stays in service.
+
+The dev task `upload-dev-pages` calls the endpoint after the upload. If the call
+fails, the task fails, so a missed refresh is visible.
+
+Metrics: `pages_cache_age_seconds`, `pages_cache_loads_total` and
+`pages_cache_refresh_total`.
+
+With several replicas, each process has its own cache. The 24-hour lifetime
+bounds the divergence; a shared cache would be needed for an immediate refresh
+on every pod.
 
 ## Upload
 
@@ -78,9 +101,10 @@ $ pitchfork start
 $ mise run upload-dev-pages
 ```
 
-The task mirrors `fixtures/pages/` to the local pages bucket with `rclone sync`.
-It requires the RustFS service and the `S3_PAGES_BUCKET` variable that
-`scripts/load_rustfs_variables.sh` exports.
+The task mirrors `fixtures/pages/` to the local pages bucket with `rclone sync`,
+then calls the admin cache refresh. It requires the RustFS service, the
+`S3_PAGES_BUCKET` variable that `scripts/load_rustfs_variables.sh` exports, the
+webapp URL and the admin token. If the refresh fails, the task fails.
 
 Preview the change with `--dry-run`:
 
@@ -102,3 +126,6 @@ The pages cover `/about/`, `/mentions-legales/`, `/espace-membres/` and
   then check that the file is in the pages bucket.
 - **The footer shows a page in the other language** — the slug is missing in the
   current language. Add the same slug under the current language folder.
+- **A page change does not appear** — the cache is still warm. Call
+  `POST /api/v1/admin/pages/cache/refresh`, or wait for the 24-hour lifetime.
+  The dev upload task calls it for you.

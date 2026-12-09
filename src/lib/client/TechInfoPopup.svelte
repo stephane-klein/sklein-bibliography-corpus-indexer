@@ -36,6 +36,8 @@
         return {
             sqlQueryCount: get("pgcount"),
             sqlQueryMs: get("pgtime"),
+            s3CallCount: get("s3count"),
+            s3Ms: get("s3time"),
             processingMs,
             // requestMs includes the server processing, so subtract it to keep
             // the three displayed durations additive and non-overlapping.
@@ -201,6 +203,12 @@
                     <span class="val">{ms($pageMetrics.ssr.sqlQueryMs)}ms</span>
                     total in PostgreSQL
                 </div>
+                <div class="row grandchild">
+                    <span class="val">{$pageMetrics.ssr.s3CallCount}</span>
+                    S3 calls —
+                    <span class="val">{ms($pageMetrics.ssr.s3Ms)}ms</span>
+                    total in RustFS
+                </div>
                 <div class="row child">
                     network roundtrip to download the HTML page: <span class="val"
                         >{ms($pageMetrics.ssr.networkMs)}ms</span
@@ -253,6 +261,12 @@
                     database queries —
                     <span class="val">{ms($pageMetrics.csr.sqlQueryMs)}ms</span>
                     total in PostgreSQL
+                </div>
+                <div class="row grandchild">
+                    <span class="val">{$pageMetrics.csr.s3CallCount}</span>
+                    S3 calls —
+                    <span class="val">{ms($pageMetrics.csr.s3Ms)}ms</span>
+                    total in RustFS
                 </div>
                 <div class="row child">
                     network roundtrip to fetch JSON data: <span class="val">{ms($pageMetrics.csr.networkMs)}ms</span>

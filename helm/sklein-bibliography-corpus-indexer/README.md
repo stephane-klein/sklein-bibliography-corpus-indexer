@@ -193,7 +193,14 @@ $ rclone sync ./pages rustfs:sklein-bibliography-corpus-pages
 `rclone sync` deletes the objects that are absent from `./pages`. Use
 `rclone copy` to add or replace pages without deleting the others.
 
-The application reads the bucket on each request. There is no cache yet.
+The application caches the pages in memory. After an upload, refresh the cache:
+
+```bash
+$ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "https://<instance-host>/api/v1/admin/pages/cache/refresh"
+```
+
+The cache also reloads after 24 hours, or when the process restarts.
 
 ### PostgreSQL connection
 

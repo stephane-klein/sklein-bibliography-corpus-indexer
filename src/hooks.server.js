@@ -6,6 +6,7 @@ import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSessio
 import { logger } from "#lib/server/logger.js";
 import { renderDuration } from "#lib/server/metrics.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
+import { runWithMetrics as runWithS3Metrics, summarize as summarizeS3Metrics } from "#lib/server/s3-metrics.js";
 import { installShutdown } from "#lib/server/lifecycle.js";
 import { logAutheliaConfig } from "#lib/server/auth/oidc.js";
 import { verifySmtpConnection } from "#lib/server/email/mailer.js";
@@ -100,32 +101,39 @@ const paraglideHandle = ({ event, resolve }) =>
     });
 
 async function metricsHandle({ event, resolve }) {
-    return runWithPgMetrics(async () => {
-        const t0 = performance.now();
+    return runWithS3Metrics(() =>
+        runWithPgMetrics(async () => {
+            const t0 = performance.now();
 
-        const response = await resolve(event);
+            const response = await resolve(event);
 
-        const t1 = performance.now();
-        const metrics = summarizePgMetrics();
+            const t1 = performance.now();
+            const pgMetrics = summarizePgMetrics();
+            const s3Metrics = summarizeS3Metrics();
+            const phase = event.isDataRequest ? "csr" : "ssr";
+            const timings = [];
 
-        if (metrics) {
             // Server-Timing header is the transmission channel to TechInfoPopup
             // (not the idiomatic SvelteKit +page.server.js loader approach,
             // because these metrics belong to the request lifecycle itself,
             // not to any specific route)
-            const phase = event.isDataRequest ? "csr" : "ssr";
+            if (pgMetrics) {
+                timings.push(`${phase}-pgcount;dur=${pgMetrics.sqlQueryCount}`);
+                timings.push(`${phase}-pgtime;dur=${pgMetrics.totalQueryMs.toFixed(1)}`);
+            }
 
-            response.headers.set(
-                "Server-Timing",
-                [
-                    `${phase}-pgcount;dur=${metrics.sqlQueryCount}`,
-                    `${phase}-pgtime;dur=${metrics.totalQueryMs.toFixed(1)}`,
-                    `${phase}-processing;dur=${(t1 - t0).toFixed(1)}`,
-                ].join(", "),
-            );
-        }
-        return response;
-    });
+            if (s3Metrics) {
+                timings.push(`${phase}-s3count;dur=${s3Metrics.count}`);
+                timings.push(`${phase}-s3time;dur=${s3Metrics.totalMs.toFixed(1)}`);
+            }
+
+            timings.push(`${phase}-processing;dur=${(t1 - t0).toFixed(1)}`);
+
+            response.headers.set("Server-Timing", timings.join(", "));
+
+            return response;
+        }),
+    );
 }
 
 /** @type {import('@sveltejs/kit/hooks').Handle} */

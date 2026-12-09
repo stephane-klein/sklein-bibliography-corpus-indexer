@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isPageSlug, pageKey, parsePageKey, parsePageSource, selectFooterPages } from "../src/lib/server/pages.js";
+import {
+    buildPagesCache,
+    findPageInCache,
+    isPageSlug,
+    isPagesCacheFresh,
+    pageKey,
+    parsePageKey,
+    parsePageSource,
+    selectFooterPages,
+} from "../src/lib/server/pages.js";
 
 const page = (overrides) => ({
     slug: "about",
@@ -85,6 +94,36 @@ test("selectFooterPages keeps one entry per slug and sorts by order", () => {
     );
     assert.equal(french[0].title, "À propos");
     assert.equal(selectFooterPages(pages, "en")[0].title, "About");
+});
+
+test("buildPagesCache indexes pages by key", () => {
+    const entry = buildPagesCache([page({ key: "en/about.md" }), page({ key: "fr/about.md", lang: "fr" })]);
+
+    assert.equal(entry.byKey.get("en/about.md").lang, "en");
+    assert.equal(entry.byKey.get("fr/about.md").lang, "fr");
+});
+
+test("findPageInCache prefers the current language and falls back", () => {
+    const entry = buildPagesCache([
+        page({ key: "en/about.md", slug: "about", lang: "en", title: "About" }),
+        page({ key: "fr/about.md", slug: "about", lang: "fr", title: "À propos" }),
+        page({ key: "en/colophon.md", slug: "colophon", lang: "en", title: "Colophon" }),
+    ]);
+
+    assert.equal(findPageInCache(entry, "about", "fr").title, "À propos");
+    assert.equal(findPageInCache(entry, "about", "en").title, "About");
+    assert.equal(findPageInCache(entry, "colophon", "fr").title, "Colophon");
+    assert.equal(findPageInCache(entry, "missing", "fr"), null);
+    assert.equal(findPageInCache(entry, "../about", "fr"), null);
+});
+
+test("isPagesCacheFresh expires after 24 hours", () => {
+    const now = Date.now();
+    const entry = buildPagesCache([], now);
+
+    assert.equal(isPagesCacheFresh(entry, now + 1000), true);
+    assert.equal(isPagesCacheFresh(entry, now + 24 * 60 * 60 * 1000), false);
+    assert.equal(isPagesCacheFresh(null, now), false);
 });
 
 test("isPageSlug accepts lowercase single segments only", () => {

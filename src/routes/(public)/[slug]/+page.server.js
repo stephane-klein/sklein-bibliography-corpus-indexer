@@ -1,7 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { getLocale } from "#lib/paraglide/runtime.js";
 import { logger } from "#lib/server/logger.js";
-import { renderMarkdown } from "#lib/server/markdown.js";
 import { findPage } from "#lib/server/pages.js";
 
 export async function load({ params, locals }) {
@@ -26,7 +25,7 @@ export async function load({ params, locals }) {
         page: {
             title: page.title,
             lang: page.lang,
-            html: renderMarkdown(page.body),
+            html: page.html,
         },
     };
 }
