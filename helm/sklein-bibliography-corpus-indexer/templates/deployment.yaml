@@ -95,6 +95,8 @@ spec:
             {{- end }}
             - name: SIGNUP_ENABLED
               value: {{ .Values.signup.enabled | quote }}
+            - name: LOGIN_CODE_ENABLED
+              value: {{ .Values.loginCode.enabled | quote }}
             {{- if .Values.oidc.enabled }}
             - name: AUTHELIA_ISSUER
               value: {{ .Values.oidc.issuer }}

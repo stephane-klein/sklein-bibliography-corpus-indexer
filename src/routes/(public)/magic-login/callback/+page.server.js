@@ -1,5 +1,6 @@
 import { redirect } from "@sveltejs/kit";
-import { createSession, hashToken, setSessionCookie } from "#lib/server/auth/index.js";
+import { hashToken, startUserSession } from "#lib/server/auth/index.js";
+import { forgetLoginCodeEmail } from "#lib/server/auth/login-code.js";
 import { sql } from "#lib/server/pg.js";
 
 export async function load({ url, cookies }) {
@@ -27,13 +28,9 @@ export async function load({ url, cookies }) {
         return { invalid: true };
     }
 
-    const session = await createSession(user.user_id);
+    await startUserSession(cookies, { id: user.user_id, locale: user.locale });
 
-    setSessionCookie(cookies, session.id);
-
-    if (user.locale) {
-        cookies.set("locale", user.locale, { path: "/", maxAge: 34560000, sameSite: "lax", httpOnly: false });
-    }
+    forgetLoginCodeEmail(cookies);
 
     throw redirect(302, "/documents");
 }

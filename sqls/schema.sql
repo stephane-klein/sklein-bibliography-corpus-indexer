@@ -400,14 +400,35 @@ CREATE TABLE magic_link_tokens (
 
 CREATE INDEX idx_magic_link_tokens_user_id ON magic_link_tokens (user_id);
 
--- Anti-brute-force: records sign-in attempts (password, magic link and OPDS
--- Basic auth) so the server can throttle repeated failures per client IP and
--- per email.
+CREATE TABLE login_code_tokens (
+    id              TEXT                     NOT NULL PRIMARY KEY,
+    user_id         TEXT                     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash       TEXT                     NOT NULL,
+    expires_at      TIMESTAMP WITH TIME ZONE NOT NULL,
+    used            BOOLEAN                  NOT NULL DEFAULT FALSE,
+    failed_attempts INTEGER                  NOT NULL DEFAULT 0,
+    created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_login_code_tokens_user_id ON login_code_tokens (user_id);
+
+COMMENT ON TABLE login_code_tokens IS
+    'Sign-in codes sent by email; only the latest row for a user is active, and a used row no longer validates.';
+
+COMMENT ON COLUMN login_code_tokens.used IS
+    'Set to TRUE when the code is consumed or replaced by a newer code; a used code no longer validates.';
+
+COMMENT ON COLUMN login_code_tokens.failed_attempts IS
+    'Wrong codes submitted for this row; the row is marked used when the count reaches 5.';
+
+-- Anti-brute-force: records sign-in attempts (password, magic link, sign-in
+-- code and OPDS Basic auth) so the server can throttle repeated failures per
+-- client IP and per email.
 CREATE TABLE IF NOT EXISTS login_attempts (
     id           BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ip           TEXT         NOT NULL,
     email        TEXT         NOT NULL,
-    action       TEXT         NOT NULL CHECK (action IN ('password', 'magic_link', 'opds')),
+    action       TEXT         NOT NULL CHECK (action IN ('password', 'magic_link', 'opds', 'login_code')),
     success      BOOLEAN      NOT NULL,
     attempted_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
@@ -417,3 +438,6 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_ip
 
 CREATE INDEX IF NOT EXISTS idx_login_attempts_email
     ON login_attempts (email, attempted_at DESC);
+
+COMMENT ON TABLE login_attempts IS
+    'Sign-in attempts behind the throttle: failures are counted per client IP and per email within the application window; a successful password or sign-in code clears the rows for that IP and email, and OPDS authentication clears its own rows.';

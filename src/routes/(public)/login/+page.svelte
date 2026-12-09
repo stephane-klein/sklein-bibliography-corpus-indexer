@@ -14,11 +14,13 @@
         <p class="text-sm text-red-600 mb-3.5">{form.error}</p>
     {/if}
 
-    {#if form?.magicLinkError}
-        <p class="text-sm text-red-600 mb-3.5">{form.magicLinkError}</p>
+    {#if form?.signInEmailError === "throttled"}
+        <p class="text-sm text-red-600 mb-3.5">{m.login_send_email_throttled()}</p>
+    {:else if form?.signInEmailError}
+        <p class="text-sm text-red-600 mb-3.5">{m.login_email_required()}</p>
     {/if}
 
-    {#if form?.magicLinkUnavailable}
+    {#if form?.signInEmailUnavailable}
         <div class="max-w-sm mb-5">
             <p class="text-sm text-red-600 mb-1">{m.login_mail_unavailable_title()}</p>
             <p class="text-xs text-gray-500">{m.login_mail_unavailable_desc()}</p>
@@ -83,10 +85,10 @@
             </button>
             <button
                 type="submit"
-                formaction="?/magicLink"
+                formaction="?/sendSignInEmail"
                 class="px-4 py-1.5 border border-gray-300 rounded-sm text-sm font-semibold cursor-pointer hover:bg-gray-50"
             >
-                {m.login_magic_link()}
+                {data.loginCodeEnabled ? m.login_send_email() : m.login_magic_link()}
             </button>
             <a
                 href="/reset-password"

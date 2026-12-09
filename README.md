@@ -76,6 +76,21 @@ When signup is closed, create accounts with the admin API
 [Helm chart README](./helm/sklein-bibliography-corpus-indexer/README.md#managing-users-idempotent-gitops))
 or `pnpm add-user`.
 
+### Sign-in code
+
+When `LOGIN_CODE_ENABLED=true`, the sign-in email also contains a 6-digit code.
+The user can click the magic link or type the code. The code helps when the
+email is opened on another device, and when a mail scanner opens the magic link
+first.
+
+The code expires after 10 minutes. Only the latest code for an account is
+valid: requesting a new email invalidates the previous code. After 5 wrong
+attempts, the code is invalidated. The login throttle also counts wrong codes
+with `login_attempts.action = 'login_code'`.
+
+Local development enables the code through `.envrc`. The Helm chart exposes
+`loginCode.enabled`, which defaults to `false`.
+
 ### Web application environment variables
 
 The web application reads these variables at runtime. The defaults apply when a
@@ -116,6 +131,9 @@ variable is unset or empty.
     `900000` (15 minutes).
   - `SIGNUP_ENABLED` — public signup. Only the literal `true` opens it; any
     other value, or an unset variable, keeps it closed. Default empty.
+  - `LOGIN_CODE_ENABLED` — adds a 6-digit code to the sign-in email. Only the
+    literal `true` opens it; any other value, or an unset variable, keeps it
+    closed. Default empty.
 - **Mail**
   - `SMTP_HOST` — SMTP host. Default empty, which disables email sending.
   - `SMTP_PORT` — SMTP port. Default `587`.

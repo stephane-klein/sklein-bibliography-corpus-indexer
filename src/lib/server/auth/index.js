@@ -33,6 +33,20 @@ export async function createSession(userId, expiresInMs = SESSION_EXPIRES_IN_MS)
     return { id, userId, expiresAt };
 }
 
+// Creates the session and sets both cookies for a user who just proved their
+// identity, either with a password, a magic link or a sign-in code.
+export async function startUserSession(cookies, user) {
+    const session = await createSession(user.id);
+
+    setSessionCookie(cookies, session.id);
+
+    if (user.locale) {
+        cookies.set("locale", user.locale, { path: "/", maxAge: 34560000, sameSite: "lax", httpOnly: false });
+    }
+
+    return session;
+}
+
 export async function validateSession(sessionId) {
     const [session] = await sql`
         SELECT s.id,

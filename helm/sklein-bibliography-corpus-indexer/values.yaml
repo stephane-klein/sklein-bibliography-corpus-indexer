@@ -9,6 +9,10 @@ seed:
 signup:
   enabled: false
 
+# Sign-in emails also contain a 6-digit code when this is true. Off by default.
+loginCode:
+  enabled: false
+
 app:
   image:
     repository: ghcr.io/stephane-klein/sklein-bibliography-corpus-indexer
