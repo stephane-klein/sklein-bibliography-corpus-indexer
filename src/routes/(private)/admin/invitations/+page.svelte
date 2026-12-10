@@ -51,7 +51,7 @@
     <title>{m.admin_invitations_title()} — {m.app_name()}</title>
 </svelte:head>
 
-<main class="page-narrow">
+<main class="page-medium">
     <h1 class="text-xl font-bold mb-2 tracking-tight">{m.admin_invitations_title()}</h1>
     <p class="text-sm text-gray-600 mb-6">{m.admin_invitations_total({ count: data.total })}</p>
 
@@ -115,7 +115,9 @@
                         {/if}
                     </div>
 
-                    <div class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-gray-100 pt-2.5 sm:grid-cols-3">
+                    <div
+                        class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-gray-100 pt-2.5 sm:grid-cols-3 xl:grid-cols-5"
+                    >
                         <div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
                                 {m.admin_invitations_inviter_label()}
@@ -181,7 +183,7 @@
                         <form
                             method="POST"
                             action="?/reject"
-                            class="mt-3 rounded-sm border border-red-200 bg-red-50 px-3 py-3"
+                            class="mt-3 max-w-2xl rounded-sm border border-red-200 bg-red-50 px-3 py-3"
                         >
                             <input
                                 type="hidden"
@@ -313,7 +315,9 @@
                         </div>
                     </div>
 
-                    <div class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-gray-100 pt-2.5 sm:grid-cols-3">
+                    <div
+                        class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-gray-100 pt-2.5 sm:grid-cols-3 xl:grid-cols-5"
+                    >
                         <div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
                                 {m.invitations_meta_created()}

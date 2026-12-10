@@ -136,7 +136,7 @@
     <title>{m.invitations_title()} — {m.app_name()}</title>
 </svelte:head>
 
-<main class="page-narrow">
+<main class="page-medium">
     <h1 class="text-xl font-bold mb-2 tracking-tight">{m.invitations_title()}</h1>
 
     <p class="text-sm text-gray-600 mb-6">
@@ -362,7 +362,7 @@
                 </div>
 
                 {#if data.moderationEnabled}
-                    <div class="mb-3">
+                    <div class="mb-3 max-w-2xl">
                         <label
                             for="moderator_message"
                             class="block text-sm font-semibold mb-1"
@@ -513,7 +513,7 @@
                         </div>
 
                         <div
-                            class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-gray-100 pt-2.5 sm:grid-cols-3"
+                            class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-gray-100 pt-2.5 sm:grid-cols-3 xl:grid-cols-6"
                         >
                             <div>
                                 <div class="text-[10px] font-semibold uppercase tracking-wider text-gray-400">

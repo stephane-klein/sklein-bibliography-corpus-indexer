@@ -10,7 +10,7 @@
     <title>{m.my_prefs_title()} — {m.app_name()}</title>
 </svelte:head>
 
-<main class="page-narrow">
+<main class="page-medium">
     <h1 class="text-xl font-bold mb-7 tracking-tight">{m.my_prefs_title()}</h1>
 
     <div class="mb-9">
