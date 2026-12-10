@@ -10,7 +10,12 @@
 
 <main class="page px-5 pt-7 pb-16">
     <h1 class="text-2xl font-bold mb-2 tracking-tight">{m.collections_index_title()}</h1>
-    <p class="text-gray-500 mb-6 max-w-2xl">{m.collections_index_subtitle()}</p>
+    <p class="text-gray-500 mb-6 max-w-3xl">
+        {m.collections_index_subtitle()}<a
+            href="/documents/"
+            class="text-blue-600 no-underline hover:underline">{m.collections_index_documents_link()}</a
+        >{m.collections_index_subtitle_after_documents()}
+    </p>
 
     {#if data.collections.length === 0}
         <p class="text-gray-500">{m.collections_index_empty()}</p>

@@ -433,7 +433,9 @@
   "collections_document_unavailable": "Ce document n'est pas disponible dans le corpus.",
   "nav_collections": "Collections",
   "collections_index_title": "Collections",
-  "collections_index_subtitle": "Des pages créées par les utilisateurs pour présenter une sélection de livres et de documents.",
+  "collections_index_subtitle": "Une collection rassemble une sélection de livres et d'autres documents du corpus. Elle en donne un aperçu d'ensemble, plus difficile à saisir depuis ",
+  "collections_index_documents_link": "la\u00a0page\u00a0Documents",
+  "collections_index_subtitle_after_documents": ", qui présente le corpus comme une longue liste de résultats.",
   "collections_index_empty": "Aucune collection pour le moment.",
   "collections_index_owner": "par {name}",
   "collections_index_item_count": [

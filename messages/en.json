@@ -433,7 +433,9 @@
   "collections_document_unavailable": "This document is not available in the corpus.",
   "nav_collections": "Collections",
   "collections_index_title": "Collections",
-  "collections_index_subtitle": "Pages created by users to present a selection of books and documents.",
+  "collections_index_subtitle": "A collection brings together a selection of books and other documents from the corpus. It gives an overview of the corpus. That overview is harder to get from ",
+  "collections_index_documents_link": "the Documents page",
+  "collections_index_subtitle_after_documents": ", because that page shows a long list of results.",
   "collections_index_empty": "No collection yet.",
   "collections_index_owner": "by {name}",
   "collections_index_item_count": [
