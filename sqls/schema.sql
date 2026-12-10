@@ -287,6 +287,7 @@ CREATE TABLE users (
     locale          TEXT,
     is_active       BOOLEAN                  NOT NULL DEFAULT TRUE,
     invitation_quota INTEGER                 NOT NULL DEFAULT 0,
+    is_admin        BOOLEAN                  NOT NULL DEFAULT FALSE,
     created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 
@@ -298,7 +299,10 @@ COMMENT ON COLUMN users.locale IS
     'Language saved from /my/preference; NULL means no preference, so pages and emails fall back to the base locale (en).';
 
 COMMENT ON COLUMN users.invitation_quota IS
-    'Invitations this user may have active: -1 = unlimited, 0 = not allowed, N > 0 = N active invitations. An active invitation is pending or accepted; expired and revoked invitations do not count.';
+    'Invitations this user may have active: -1 = unlimited, 0 = not allowed, N > 0 = N active invitations. An active invitation is awaiting moderation, pending or accepted; expired and revoked invitations do not count.';
+
+COMMENT ON COLUMN users.is_admin IS
+    'Grants access to the moderation page /admin/invitations. Set through the admin API, the add-user CLI or the demo seed.';
 
 COMMENT ON CONSTRAINT users_locale_check ON users IS
     'Only the locales the application can render; NULL means no preference and falls back to the base locale.';
@@ -385,6 +389,14 @@ CREATE TABLE invitations (
     accepted_at              TIMESTAMP WITH TIME ZONE,
     accepted_user_id         TEXT                     REFERENCES users(id) ON DELETE SET NULL,
     revoked_at               TIMESTAMP WITH TIME ZONE,
+    email_requested          BOOLEAN                  NOT NULL DEFAULT FALSE,
+    approved_at              TIMESTAMP WITH TIME ZONE,
+    rejected_at              TIMESTAMP WITH TIME ZONE,
+    moderation_expires_at    TIMESTAMP WITH TIME ZONE,
+    moderation_note          TEXT,
+    moderator_message        TEXT,
+    moderated_by_user_id     TEXT                     REFERENCES users(id) ON DELETE SET NULL,
+    inviter_notified_at      TIMESTAMP WITH TIME ZONE,
 
     CONSTRAINT invitations_firstname_not_blank
         CHECK (BTRIM(firstname) <> ''),
@@ -399,7 +411,14 @@ CREATE TABLE invitations (
     CONSTRAINT invitations_granted_quota_check
         CHECK (granted_invitation_quota >= -1),
     CONSTRAINT invitations_accepted_pair_check
-        CHECK (accepted_user_id IS NULL OR accepted_at IS NOT NULL)
+        CHECK (accepted_user_id IS NULL OR accepted_at IS NOT NULL),
+    CONSTRAINT invitations_moderation_note_not_blank
+        CHECK (moderation_note IS NULL OR BTRIM(moderation_note) <> ''),
+    CONSTRAINT invitations_moderator_message_check
+        CHECK (
+            moderator_message IS NULL
+            OR (BTRIM(moderator_message) <> '' AND length(moderator_message) <= 2000)
+        )
 );
 
 CREATE INDEX idx_invitations_inviter_user_id
@@ -457,6 +476,30 @@ COMMENT ON COLUMN invitations.accepted_user_id IS
 
 COMMENT ON COLUMN invitations.revoked_at IS
     'Set when the inviter cancels the link; a revoked invitation no longer counts against the quota.';
+
+COMMENT ON COLUMN invitations.email_requested IS
+    'The inviter asked for the invitation email to be sent. When moderation is on, the approval sends it.';
+
+COMMENT ON COLUMN invitations.approved_at IS
+    'Time the admin approved the invitation. NULL means the invitation is still waiting or was rejected.';
+
+COMMENT ON COLUMN invitations.rejected_at IS
+    'Time the admin rejected the invitation. A rejected invitation frees its quota slot.';
+
+COMMENT ON COLUMN invitations.moderation_expires_at IS
+    'Last moment the admin can approve the invitation. The link validity starts at approval.';
+
+COMMENT ON COLUMN invitations.moderation_note IS
+    'Optional reason shown to the inviter when the admin rejects the invitation.';
+
+COMMENT ON COLUMN invitations.moderator_message IS
+    'Optional message from the inviter to the moderator. Visible only on /admin/invitations and in the admin notification email.';
+
+COMMENT ON COLUMN invitations.moderated_by_user_id IS
+    'Administrator who approved or rejected the invitation; NULL when the decision came from the admin token API.';
+
+COMMENT ON COLUMN invitations.inviter_notified_at IS
+    'Time the approval notification was sent to the inviter.';
 
 COMMENT ON INDEX idx_invitations_accepted_user_id IS
     'A user account comes from at most one invitation, so each user has at most one parent in the invitation tree.';

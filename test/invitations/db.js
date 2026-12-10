@@ -35,7 +35,16 @@ async function createUser(
 async function createInvitation(
     tx,
     inviterId,
-    { firstname = "Jane", lastname = "Doe", email = null, locale = null, granted = 0 } = {},
+    {
+        firstname = "Jane",
+        lastname = "Doe",
+        email = null,
+        locale = null,
+        granted = 0,
+        emailRequested = false,
+        moderation = false,
+        moderatorMessage = null,
+    } = {},
 ) {
     const [row] = await tx.unsafe(
         `SELECT create_invitation(
@@ -45,9 +54,12 @@ async function createInvitation(
             _email => $4::text,
             _phone => $5::text,
             _locale => $6::text,
-            _granted_invitation_quota => $7::int
+            _granted_invitation_quota => $7::int,
+            _email_requested => $8::boolean,
+            _moderation_enabled => $9::boolean,
+            _moderator_message => $10::text
         ) AS data`,
-        [inviterId, firstname, lastname, email, null, locale, granted],
+        [inviterId, firstname, lastname, email, null, locale, granted, emailRequested, moderation, moderatorMessage],
     );
     return row.data;
 }
@@ -193,6 +205,139 @@ test("the accepted account uses the language chosen on the page", { skip: !hasDa
     });
 });
 
+test("a moderated invitation waits for approval and then can be accepted", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 1 });
+        const moderatorId = await createUser(tx, { displayName: "Moderator" });
+        const invitation = await createInvitation(tx, inviterId, {
+            email: "moderated@example.com",
+            moderation: true,
+        });
+
+        assert.equal(invitation.ok, true);
+        assert.equal(invitation.invitation.approved, false);
+
+        const [page] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [inviterId]);
+        assert.equal(page.data.invitations[0].status, "awaiting_moderation");
+        assert.equal(page.data.me.used, 1);
+
+        const waiting = await acceptInvitation(tx, invitation.invitation.token, {
+            email: "moderated@example.com",
+        });
+        assert.equal(waiting.data.reason, "awaiting_moderation");
+
+        const blocked = await createInvitation(tx, inviterId, { moderation: true });
+        assert.equal(blocked.reason, "quota_exhausted");
+
+        const [approved] = await tx.unsafe(
+            `SELECT approve_invitation(_invitation_id => $1::bigint, _moderator_user_id => $2::text) AS data`,
+            [invitation.invitation.id, moderatorId],
+        );
+        assert.equal(approved.data.ok, true);
+        assert.equal(approved.data.inviter.email.length > 0, true);
+        assert.equal(approved.data.invitation.expires_at.length > 0, true);
+
+        const [approvedPage] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [
+            inviterId,
+        ]);
+        assert.equal(approvedPage.data.invitations[0].moderator_display_name, "Moderator");
+
+        const [adminPage] = await tx.unsafe(
+            `SELECT get_admin_invitations_page_data(_limit => $1::int, _offset => $2::int) AS data`,
+            [100, 0],
+        );
+        const entry = adminPage.data.history.find((item) => item.id === invitation.invitation.id);
+        assert.equal(entry.decision, "approved");
+        assert.equal(entry.moderator_display_name, "Moderator");
+
+        const accepted = await acceptInvitation(tx, invitation.invitation.token, {
+            email: "moderated@example.com",
+        });
+        assert.equal(accepted.data.ok, true);
+        assert.equal(accepted.data.user.locale, "en");
+    });
+});
+
+test("rejecting a waiting invitation frees its quota slot", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 1 });
+        const moderatorId = await createUser(tx, { displayName: "Rejecter" });
+        const invitation = await createInvitation(tx, inviterId, { moderation: true });
+
+        const [rejected] = await tx.unsafe(
+            `SELECT reject_invitation(_invitation_id => $1::bigint, _note => $2::text, _moderator_user_id => $3::text) AS data`,
+            [invitation.invitation.id, "Not now", moderatorId],
+        );
+        assert.equal(rejected.data.ok, true);
+
+        const [page] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [inviterId]);
+        assert.equal(page.data.invitations[0].status, "rejected");
+        assert.equal(page.data.invitations[0].moderation_note, "Not now");
+        assert.equal(page.data.invitations[0].moderator_display_name, "Rejecter");
+        assert.equal(page.data.me.used, 0);
+
+        const next = await createInvitation(tx, inviterId, { moderation: true });
+        assert.equal(next.ok, true);
+
+        const refused = await acceptInvitation(tx, invitation.invitation.token, { email: "rejected@example.com" });
+        assert.equal(refused.data.reason, "rejected");
+    });
+});
+
+test("a waiting invitation expires before approval", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 1 });
+        const invitation = await createInvitation(tx, inviterId, { moderation: true });
+
+        await tx`
+            UPDATE invitations
+            SET moderation_expires_at = now() - interval '1 day'
+            WHERE id = ${invitation.invitation.id}::bigint
+        `;
+
+        const [page] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [inviterId]);
+        assert.equal(page.data.invitations[0].status, "expired");
+        assert.equal(page.data.me.used, 0);
+
+        const [approved] = await tx.unsafe(`SELECT approve_invitation(_invitation_id => $1::bigint) AS data`, [
+            invitation.invitation.id,
+        ]);
+        assert.equal(approved.data.reason, "expired");
+
+        const next = await createInvitation(tx, inviterId, { moderation: true });
+        assert.equal(next.ok, true);
+    });
+});
+
+test("the inviter message is stored for the moderator only", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        const invitation = await createInvitation(tx, inviterId, {
+            email: "message@example.com",
+            moderation: true,
+            moderatorMessage: "Please check this person.",
+        });
+
+        const [adminRow] = await tx.unsafe(
+            `SELECT get_admin_invitations_page_data(_limit => $1::int, _offset => $2::int) AS data`,
+            [100, 0],
+        );
+        const queued = adminRow.data.invitations.find((item) => item.id === invitation.invitation.id);
+        assert.equal(queued.moderator_message, "Please check this person.");
+
+        const [inviterRow] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [
+            inviterId,
+        ]);
+        const own = inviterRow.data.invitations.find((item) => item.id === invitation.invitation.id);
+        assert.equal("moderator_message" in own, false);
+
+        const [acceptRow] = await tx.unsafe(`SELECT get_invitation_accept_page_data(_token => $1::text) AS data`, [
+            invitation.invitation.token,
+        ]);
+        assert.equal("moderator_message" in acceptRow.data, false);
+    });
+});
+
 test("the page data returns every invitation email send date", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const inviterId = await createUser(tx, { quota: 5 });
@@ -271,20 +416,20 @@ test(
             const cId = await createUser(tx, { displayName: "C User", quota: 0 });
 
             await tx`
-            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id)
-            VALUES (${parentId}, 'A', 'User', now(), ${aId})
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id, approved_at)
+            VALUES (${parentId}, 'A', 'User', now(), ${aId}, now())
         `;
             await tx`
-            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id)
-            VALUES (${parentId}, 'B', 'User', now(), ${bId})
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id, approved_at)
+            VALUES (${parentId}, 'B', 'User', now(), ${bId}, now())
         `;
             await tx`
-            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id)
-            VALUES (${aId}, 'C', 'User', now(), ${cId})
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id, approved_at)
+            VALUES (${aId}, 'C', 'User', now(), ${cId}, now())
         `;
             await tx`
-            INSERT INTO invitations (inviter_user_id, firstname, lastname, locale)
-            VALUES (${aId}, 'D', 'User', 'fr')
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, locale, approved_at)
+            VALUES (${aId}, 'D', 'User', 'fr', now())
         `;
 
             const [row] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [aId]);
@@ -307,6 +452,7 @@ test(
 
             const acceptedInvitation = data.invitations.find((invitation) => invitation.firstname === "C");
             assert.deepEqual(acceptedInvitation.accepted_user, {
+                locale: null,
                 quota: 0,
                 used: 0,
                 remaining: 0,

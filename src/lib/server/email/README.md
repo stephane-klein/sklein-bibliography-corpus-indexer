@@ -12,4 +12,8 @@ that sends them. It is server-only.
   - `magic-link-code.yaml` — magic link and sign-in code in one email, en and
     fr.
   - `invitation.yaml` — invitation link sent by an inviter, en and fr.
+  - `invitation-approved.yaml` — approval notice sent to the inviter, en and
+    fr.
+  - `invitation-moderation.yaml` — moderation notice sent to the
+    administrator, en and fr.
   - `reset-password.yaml` — password reset email, en and fr.

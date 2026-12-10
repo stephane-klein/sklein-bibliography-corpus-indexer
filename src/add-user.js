@@ -39,6 +39,11 @@ const argv = yargs(hideBin(process.argv))
         default: "0",
         description: "Active invitations the user may have: a number, or 'unlimited' (default 0)",
     })
+    .option("admin", {
+        type: "boolean",
+        default: false,
+        description: "Allow access to the invitation moderation page",
+    })
     .check((argv) => {
         if (argv["oidc-issuer"] && !argv["oidc-subject"]) {
             throw new Error("--oidc-subject is required when --oidc-issuer is provided");
@@ -85,8 +90,8 @@ const displayName = argv["display-name"] || argv.email;
 
 logger.info({ email: argv.email, displayName }, "Creating user…");
 
-await sql`INSERT INTO users (id, email, display_name, password_hash, oidc_issuer, oidc_subject, invitation_quota)
-          VALUES (${id}, ${argv.email}, ${displayName}, ${passwordHash}, ${(argv["oidc-issuer"] || "").replace(/\/$/, "") || null}, ${argv["oidc-subject"] || null}, ${invitationQuota.value})`;
+await sql`INSERT INTO users (id, email, display_name, password_hash, oidc_issuer, oidc_subject, invitation_quota, is_admin)
+          VALUES (${id}, ${argv.email}, ${displayName}, ${passwordHash}, ${(argv["oidc-issuer"] || "").replace(/\/$/, "") || null}, ${argv["oidc-subject"] || null}, ${invitationQuota.value}, ${argv.admin})`;
 
 logger.info({ id, email: argv.email }, "User created");
 

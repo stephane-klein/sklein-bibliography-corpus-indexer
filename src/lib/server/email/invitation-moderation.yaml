@@ -1,0 +1,18 @@
+en:
+  subject: "Invitation waiting for approval"
+  text: |
+    Hello,
+
+    {{ inviter_name }} invited {{ firstname }} {{ lastname }}.
+    This invitation is waiting for your approval until {{ deadline }}.
+    Open {{ link }} to approve or reject it.
+    {{ moderator_message }}
+fr:
+  subject: "Invitation en attente de validation"
+  text: |
+    Bonjour,
+
+    {{ inviter_name }} a invité {{ firstname }} {{ lastname }}.
+    Cette invitation attend votre validation jusqu'au {{ deadline }}.
+    Ouvrez {{ link }} pour l'approuver ou la refuser.
+    {{ moderator_message }}

@@ -10,6 +10,8 @@
         if (status === "expired") return m.invitation_accept_expired();
         if (status === "accepted") return m.invitation_accept_accepted();
         if (status === "revoked") return m.invitation_accept_revoked();
+        if (status === "rejected") return m.invitation_accept_rejected();
+        if (status === "awaiting_moderation") return m.invitation_accept_awaiting();
         return m.invitation_accept_invalid_message();
     }
 
@@ -23,6 +25,10 @@
                 return m.invitation_accept_error_accepted();
             case "revoked":
                 return m.invitation_accept_revoked();
+            case "rejected":
+                return m.invitation_accept_rejected();
+            case "awaiting_moderation":
+                return m.invitation_accept_awaiting();
             case "email_mismatch":
                 return m.invitation_accept_error_email_mismatch();
             case "email_taken":
@@ -68,6 +74,11 @@
     {:else if data.invitation.status !== "pending"}
         <h1 class="text-xl font-bold mb-6 tracking-tight">{m.invitation_accept_invalid_title()}</h1>
         <p class="text-sm text-gray-700 mb-4 max-w-sm">{statusMessage(data.invitation.status)}</p>
+        {#if data.invitation.status === "rejected" && data.invitation.moderation_note}
+            <p class="text-sm text-gray-700 mb-4 max-w-sm">
+                {m.invitation_accept_rejection_note({ note: data.invitation.moderation_note })}
+            </p>
+        {/if}
         {#if data.invitation.status === "accepted"}
             <a
                 href="/login"

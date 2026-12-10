@@ -18,7 +18,7 @@ export async function GET(event) {
     if (authError) return authError;
 
     const [user] = await sql`
-        SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
+        SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, is_admin, created_at, updated_at
         FROM users WHERE id = ${event.params.id}
     `;
 
@@ -43,7 +43,7 @@ export async function PATCH(event) {
     if (!parsed.success) {
         return problem(422, parsed.issues[0].message, event.request.url);
     }
-    const { password, is_active, invitation_quota } = parsed.output;
+    const { password, is_active, is_admin, invitation_quota } = parsed.output;
     const {
         email: emailTrim,
         displayName: displayNameTrim,
@@ -91,12 +91,13 @@ export async function PATCH(event) {
             oidc_issuer   = COALESCE(${oidcIssuer || null}, oidc_issuer),
             oidc_subject  = COALESCE(${oidcSubject || null}, oidc_subject),
             is_active     = COALESCE(${is_active !== undefined ? is_active : null}, is_active),
+            is_admin      = COALESCE(${is_admin !== undefined ? is_admin : null}, is_admin),
             invitation_quota = COALESCE(
                 ${invitation_quota !== undefined ? invitation_quota : null}::int,
                 invitation_quota
             )
         WHERE id = ${event.params.id}
-        RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
+        RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, is_admin, created_at, updated_at
     `;
 
     return Response.json({

@@ -2,12 +2,13 @@ import { error, fail } from "@sveltejs/kit";
 import { email as emailSchema, pipe, safeParse, string } from "valibot";
 import { isLocale } from "#lib/paraglide/runtime.js";
 import { getAppOrigin } from "#lib/server/app-origin.js";
+import { sendInvitationEmail } from "#lib/server/email/invitation.js";
 import { isMailAvailable } from "#lib/server/email/mailer.js";
-import { isInvitationsEnabled, planGrantedQuota } from "#lib/server/invitations.js";
+import { notifyAdminOfAwaitingInvitation } from "#lib/server/invitation-moderation.js";
+import { isInvitationsEnabled, isInvitationsModerationEnabled, planGrantedQuota } from "#lib/server/invitations.js";
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";
 import { buildInvitationTree } from "./_components/invitation-tree.js";
-import { sendInvitationEmail } from "./_components/send-invitation-email.js";
 
 const emailPattern = pipe(string(), emailSchema());
 
@@ -51,6 +52,7 @@ export async function load(event) {
         })),
         tree: buildInvitationTree(data.tree_nodes),
         mailAvailable: isMailAvailable(),
+        moderationEnabled: isInvitationsModerationEnabled(),
     };
 }
 
@@ -69,6 +71,8 @@ export const actions = {
         const mode = data.get("granted_quota_mode");
         const count = data.get("granted_quota_count");
         const sendEmail = data.get("send_email") === "on";
+        const moderationEnabled = isInvitationsModerationEnabled();
+        const moderatorMessage = moderationEnabled ? (data.get("moderator_message")?.trim() ?? "") : "";
         const values = {
             firstname,
             lastname,
@@ -78,6 +82,7 @@ export const actions = {
             mode: mode || "none",
             count: count ?? "",
             sendEmail,
+            moderatorMessage,
         };
         const failSubmit = (status, errorKey) => fail(status, { errorKey, values });
 
@@ -91,6 +96,10 @@ export const actions = {
 
         if (email && !safeParse(emailPattern, email).success) {
             return failSubmit(400, "invalid_email");
+        }
+
+        if (moderatorMessage.length > 2000) {
+            return failSubmit(400, "moderator_message_too_long");
         }
 
         const granted = planGrantedQuota({ mode, count, inviterQuota: user.invitation_quota });
@@ -111,9 +120,23 @@ export const actions = {
                 _email => $4::text,
                 _phone => $5::text,
                 _locale => $6::text,
-                _granted_invitation_quota => $7::int
+                _granted_invitation_quota => $7::int,
+                _email_requested => $8::boolean,
+                _moderation_enabled => $9::boolean,
+                _moderator_message => $10::text
             ) AS data`,
-            [user.id, firstname, lastname, email || null, phone || null, locale, granted.value],
+            [
+                user.id,
+                firstname,
+                lastname,
+                email || null,
+                phone || null,
+                locale,
+                granted.value,
+                sendEmail,
+                moderationEnabled,
+                moderatorMessage,
+            ],
         );
 
         if (!row.data.ok) {
@@ -121,7 +144,29 @@ export const actions = {
             return failSubmit(failureStatus(row.data.reason), row.data.reason);
         }
 
-        const link = `${getAppOrigin()}/invitations/accept/${row.data.invitation.token}`;
+        const invitation = row.data.invitation;
+        const link = `${getAppOrigin()}/invitations/accept/${invitation.token}`;
+
+        if (!invitation.approved) {
+            const notification = await notifyAdminOfAwaitingInvitation({
+                inviterName: user.display_name,
+                firstname,
+                lastname,
+                deadline: invitation.moderation_expires_at,
+                moderatorMessage,
+            });
+
+            logger.info({ invitationId: invitation.id, notification }, "Invitation waiting for moderation");
+
+            return {
+                created: true,
+                awaitingModeration: true,
+                moderationExpiresAt: invitation.moderation_expires_at,
+                firstname,
+                emailStatus: "not_requested",
+            };
+        }
+
         let emailStatus = "not_requested";
 
         if (sendEmail && email) {
@@ -138,13 +183,10 @@ export const actions = {
                 try {
                     await sql`
                         INSERT INTO invitation_email_sends (invitation_id, recipient)
-                        VALUES (${row.data.invitation.id}::bigint, ${email})
+                        VALUES (${invitation.id}::bigint, ${email})
                     `;
                 } catch (err) {
-                    logger.error(
-                        { err, invitationId: row.data.invitation.id },
-                        "Failed to record invitation email send",
-                    );
+                    logger.error({ err, invitationId: invitation.id }, "Failed to record invitation email send");
                 }
 
                 logger.info({ email, inviter: user.id }, "Invitation email sent");
@@ -154,7 +196,7 @@ export const actions = {
             }
         }
 
-        return { created: true, link, firstname, emailStatus };
+        return { created: true, awaitingModeration: false, link, firstname, emailStatus };
     },
 
     resend: async ({ request, locals }) => {
@@ -175,7 +217,14 @@ export const actions = {
                    firstname,
                    token,
                    locale,
-                   invitation_status(accepted_at, revoked_at, expires_at) AS status
+                   invitation_status(
+                       accepted_at,
+                       revoked_at,
+                       rejected_at,
+                       approved_at,
+                       expires_at,
+                       moderation_expires_at
+                   ) AS status
             FROM invitations
             WHERE id = ${id}::bigint
               AND inviter_user_id = ${user.id}
@@ -243,6 +292,7 @@ export const actions = {
               AND inviter_user_id = ${user.id}
               AND accepted_at IS NULL
               AND revoked_at IS NULL
+              AND rejected_at IS NULL
             RETURNING id
         `;
 

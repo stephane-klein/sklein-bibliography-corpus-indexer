@@ -910,12 +910,24 @@ COMMENT ON FUNCTION get_collections_page_data(INT, INT)
 -- User invitations
 -- ─────────────────────────────────────────────────────────────────────────────
 
--- The status order is the contract: revoked wins over accepted, accepted wins
--- over expired. The quota count and the page both read this function.
+-- The status order is the contract: revoked and rejected win, then accepted,
+-- then expiry, then moderation, then pending. The page, the quota count and
+-- the acceptance all read this function. The three-argument version is dropped
+-- with CASCADE because the functions below depend on it; they are recreated in
+-- the same transaction.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS invitation_status(timestamp with time zone, timestamp with time zone, timestamp with time zone) CASCADE;
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION invitation_status(
     _accepted_at timestamp with time zone,
     _revoked_at timestamp with time zone,
-    _expires_at timestamp with time zone
+    _rejected_at timestamp with time zone,
+    _approved_at timestamp with time zone,
+    _expires_at timestamp with time zone,
+    _moderation_expires_at timestamp with time zone
 ) RETURNS text
 LANGUAGE sql
 STABLE
@@ -923,14 +935,20 @@ PARALLEL SAFE
 AS $$
     SELECT CASE
         WHEN _revoked_at IS NOT NULL THEN 'revoked'
+        WHEN _rejected_at IS NOT NULL THEN 'rejected'
         WHEN _accepted_at IS NOT NULL THEN 'accepted'
+        WHEN _approved_at IS NULL THEN
+            CASE
+                WHEN _moderation_expires_at IS NULL OR _moderation_expires_at <= now() THEN 'expired'
+                ELSE 'awaiting_moderation'
+            END
         WHEN _expires_at <= now() THEN 'expired'
         ELSE 'pending'
     END;
 $$;
 
-COMMENT ON FUNCTION invitation_status(timestamp with time zone, timestamp with time zone, timestamp with time zone)
-    IS 'Returns revoked, accepted, expired or pending for one invitation; the order is the contract used by the quota count.';
+COMMENT ON FUNCTION invitation_status(timestamp with time zone, timestamp with time zone, timestamp with time zone, timestamp with time zone, timestamp with time zone, timestamp with time zone)
+    IS 'Returns revoked, rejected, accepted, expired, awaiting_moderation or pending for one invitation; the order is the contract used by the quota count.';
 
 -- Returns the private invitations page: the inviter quota, the invitations
 -- created by the user, and the flat nodes of the user's private branch. The
@@ -952,7 +970,14 @@ AS $$
     active_counts AS (
         SELECT inviter_user_id, count(*)::int AS used
         FROM invitations
-        WHERE invitation_status(accepted_at, revoked_at, expires_at) IN ('pending', 'accepted')
+        WHERE invitation_status(
+            accepted_at,
+            revoked_at,
+            rejected_at,
+            approved_at,
+            expires_at,
+            moderation_expires_at
+        ) IN ('awaiting_moderation', 'pending', 'accepted')
         GROUP BY inviter_user_id
     ),
     email_send_history AS (
@@ -981,18 +1006,34 @@ AS $$
             i.locale,
             i.token,
             i.granted_invitation_quota,
+            i.email_requested,
             i.created_at,
             i.expires_at,
+            i.approved_at,
+            i.rejected_at,
+            i.moderation_expires_at,
+            i.moderation_note,
+            i.inviter_notified_at,
             i.accepted_at,
             i.accepted_user_id,
             i.revoked_at,
-            invitation_status(i.accepted_at, i.revoked_at, i.expires_at) AS status,
+            invitation_status(
+                i.accepted_at,
+                i.revoked_at,
+                i.rejected_at,
+                i.approved_at,
+                i.expires_at,
+                i.moderation_expires_at
+            ) AS status,
             accepted_user.display_name AS accepted_display_name,
+            accepted_user.locale AS accepted_user_locale,
             accepted_user.invitation_quota AS accepted_user_quota,
+            moderator.display_name AS moderator_display_name,
             COALESCE(ac.used, 0) AS accepted_user_used,
             es.sent_at_list AS email_sends
         FROM invitations i
         LEFT JOIN users accepted_user ON accepted_user.id = i.accepted_user_id
+        LEFT JOIN users moderator ON moderator.id = i.moderated_by_user_id
         LEFT JOIN active_counts ac ON ac.inviter_user_id = i.accepted_user_id
         LEFT JOIN email_send_history es ON es.invitation_id = i.id
         WHERE i.inviter_user_id = _user_id
@@ -1071,7 +1112,14 @@ AS $$
                 END AS label,
                 CASE
                     WHEN i.accepted_user_id IS NOT NULL THEN NULL
-                    ELSE invitation_status(i.accepted_at, i.revoked_at, i.expires_at)
+                    ELSE invitation_status(
+                        i.accepted_at,
+                        i.revoked_at,
+                        i.rejected_at,
+                        i.approved_at,
+                        i.expires_at,
+                        i.moderation_expires_at
+                    )
                 END AS status,
                 i.accepted_user_id AS user_id,
                 i.created_at AS invited_at,
@@ -1132,16 +1180,24 @@ AS $$
                 'locale', i.locale,
                 'token', i.token,
                 'granted_invitation_quota', i.granted_invitation_quota,
+                'email_requested', i.email_requested,
                 'status', i.status,
                 'created_at', to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                 'expires_at', to_char(i.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'approved_at', to_char(i.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'rejected_at', to_char(i.rejected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'moderation_expires_at', to_char(i.moderation_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'moderation_note', i.moderation_note,
+                'inviter_notified_at', to_char(i.inviter_notified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                 'accepted_at', to_char(i.accepted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                 'revoked_at', to_char(i.revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                 'accepted_display_name', i.accepted_display_name,
+                'moderator_display_name', i.moderator_display_name,
                 'email_sends', COALESCE(i.email_sends, '[]'::jsonb),
                 'accepted_user', CASE
                     WHEN i.accepted_user_id IS NULL THEN NULL
                     ELSE jsonb_build_object(
+                        'locale', i.accepted_user_locale,
                         'quota', i.accepted_user_quota,
                         'used', i.accepted_user_used,
                         'remaining', CASE
@@ -1177,9 +1233,15 @@ COMMENT ON FUNCTION get_invitations_page_data(text)
 
 -- Creates one invitation for a user. The row lock on users serializes two
 -- creations by the same user, so the quota cannot be exceeded by a race.
--- The granted quota is capped by the inviter quota: an inviter limited to N
--- cannot grant unlimited (-1) or more than N to the invited person.
+-- The granted quota is capped by the inviter quota. With moderation enabled,
+-- the invitation waits for the admin and its link validity starts at approval.
 -- Used by route: src/routes/(private)/invitations/+page.server.js
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS create_invitation(text, text, text, text, text, text, integer);
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION create_invitation(
     _inviter_user_id text,
     _firstname text,
@@ -1187,7 +1249,10 @@ CREATE OR REPLACE FUNCTION create_invitation(
     _email text,
     _phone text,
     _locale text,
-    _granted_invitation_quota integer
+    _granted_invitation_quota integer,
+    _email_requested boolean,
+    _moderation_enabled boolean,
+    _moderator_message text
 ) RETURNS jsonb
 LANGUAGE plpgsql
 AS $$
@@ -1227,7 +1292,14 @@ BEGIN
         INTO _used
         FROM invitations
         WHERE inviter_user_id = _inviter_user_id
-          AND invitation_status(accepted_at, revoked_at, expires_at) IN ('pending', 'accepted');
+          AND invitation_status(
+              accepted_at,
+              revoked_at,
+              rejected_at,
+              approved_at,
+              expires_at,
+              moderation_expires_at
+          ) IN ('awaiting_moderation', 'pending', 'accepted');
 
         IF _used >= _quota THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'quota_exhausted');
@@ -1241,7 +1313,11 @@ BEGIN
         email,
         phone,
         locale,
-        granted_invitation_quota
+        granted_invitation_quota,
+        email_requested,
+        approved_at,
+        moderation_expires_at,
+        moderator_message
     )
     VALUES (
         _inviter_user_id,
@@ -1250,7 +1326,11 @@ BEGIN
         NULLIF(BTRIM(_email), ''),
         NULLIF(BTRIM(_phone), ''),
         _locale,
-        _granted_invitation_quota
+        _granted_invitation_quota,
+        COALESCE(_email_requested, false),
+        CASE WHEN COALESCE(_moderation_enabled, false) THEN NULL ELSE now() END,
+        CASE WHEN COALESCE(_moderation_enabled, false) THEN now() + interval '15 days' ELSE NULL END,
+        NULLIF(BTRIM(_moderator_message), '')
     )
     RETURNING * INTO _invitation;
 
@@ -1259,14 +1339,16 @@ BEGIN
         'invitation', jsonb_build_object(
             'id', _invitation.id,
             'token', _invitation.token,
-            'expires_at', to_char(_invitation.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            'expires_at', to_char(_invitation.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'moderation_expires_at', to_char(_invitation.moderation_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'approved', _invitation.approved_at IS NOT NULL
         )
     );
 END;
 $$;
 
-COMMENT ON FUNCTION create_invitation(text, text, text, text, text, text, integer)
-    IS 'Creates one invitation after checking the inviter quota and the granted quota cap; returns ok=false with a stable reason when refused.';
+COMMENT ON FUNCTION create_invitation(text, text, text, text, text, text, integer, boolean, boolean, text)
+    IS 'Creates one invitation after checking the inviter quota and the granted quota cap; with moderation it waits for approval. Returns ok=false with a stable reason when refused.';
 
 -- Used by route: src/routes/(public)/invitations/accept/[token]/+page.server.js
 CREATE OR REPLACE FUNCTION get_invitation_accept_page_data(_token text)
@@ -1278,12 +1360,20 @@ AS $$
     SELECT COALESCE((
         SELECT jsonb_build_object(
             'found', true,
-            'status', invitation_status(i.accepted_at, i.revoked_at, i.expires_at),
+            'status', invitation_status(
+                i.accepted_at,
+                i.revoked_at,
+                i.rejected_at,
+                i.approved_at,
+                i.expires_at,
+                i.moderation_expires_at
+            ),
             'firstname', i.firstname,
             'lastname', i.lastname,
             'email', i.email,
             'inviter_display_name', u.display_name,
-            'granted_invitation_quota', i.granted_invitation_quota
+            'granted_invitation_quota', i.granted_invitation_quota,
+            'moderation_note', i.moderation_note
         )
         FROM invitations i
         JOIN users u ON u.id = i.inviter_user_id
@@ -1296,8 +1386,7 @@ COMMENT ON FUNCTION get_invitation_accept_page_data(text)
 
 -- Accepts one invitation: creates the account with the granted quota and the
 -- language chosen on the page, marks the invitation accepted and returns the
--- new user. The invitation row lock makes the check and the update atomic, so
--- one link creates one account.
+-- new user. Only an approved invitation in the pending state can be accepted.
 -- Used by route: src/routes/(public)/invitations/accept/[token]/+page.server.js
 CREATE OR REPLACE FUNCTION accept_invitation(
     _token text,
@@ -1325,7 +1414,14 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_token');
     END IF;
 
-    _status := invitation_status(_invitation.accepted_at, _invitation.revoked_at, _invitation.expires_at);
+    _status := invitation_status(
+        _invitation.accepted_at,
+        _invitation.revoked_at,
+        _invitation.rejected_at,
+        _invitation.approved_at,
+        _invitation.expires_at,
+        _invitation.moderation_expires_at
+    );
 
     IF _status <> 'pending' THEN
         RETURN jsonb_build_object('ok', false, 'reason', _status);
@@ -1395,3 +1491,260 @@ $$;
 
 COMMENT ON FUNCTION accept_invitation(text, text, text, text, text, text)
     IS 'Creates the invited account with the chosen language and marks the invitation accepted; returns ok=false with a stable reason when refused.';
+
+-- Admin moderation queue.
+-- Used by route: src/routes/(private)/admin/invitations/+page.server.js
+-- Used by route: src/routes/(api)/api/v1/admin/invitations/+server.js
+CREATE OR REPLACE FUNCTION get_admin_invitations_page_data(_limit integer, _offset integer)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH awaiting AS (
+        SELECT
+            i.id,
+            i.firstname,
+            i.lastname,
+            i.email,
+            i.phone,
+            i.locale,
+            i.granted_invitation_quota,
+            i.email_requested,
+            i.moderator_message,
+            i.created_at,
+            i.moderation_expires_at,
+            u.id AS inviter_user_id,
+            u.display_name AS inviter_display_name,
+            u.email AS inviter_email
+        FROM invitations i
+        JOIN users u ON u.id = i.inviter_user_id
+        WHERE invitation_status(
+            i.accepted_at,
+            i.revoked_at,
+            i.rejected_at,
+            i.approved_at,
+            i.expires_at,
+            i.moderation_expires_at
+        ) = 'awaiting_moderation'
+        ORDER BY i.created_at, i.id
+        LIMIT _limit
+        OFFSET _offset
+    ),
+    total AS (
+        SELECT count(*)::int AS n
+        FROM invitations i
+        WHERE invitation_status(
+            i.accepted_at,
+            i.revoked_at,
+            i.rejected_at,
+            i.approved_at,
+            i.expires_at,
+            i.moderation_expires_at
+        ) = 'awaiting_moderation'
+    ),
+    processed AS (
+        SELECT
+            i.id,
+            i.firstname,
+            i.lastname,
+            i.email,
+            i.phone,
+            i.locale,
+            i.granted_invitation_quota,
+            i.email_requested,
+            i.moderator_message,
+            i.created_at,
+            i.approved_at,
+            i.rejected_at,
+            i.moderation_note,
+            CASE WHEN i.rejected_at IS NOT NULL THEN 'rejected' ELSE 'approved' END AS decision,
+            u.display_name AS inviter_display_name,
+            moderator.display_name AS moderator_display_name
+        FROM invitations i
+        JOIN users u ON u.id = i.inviter_user_id
+        LEFT JOIN users moderator ON moderator.id = i.moderated_by_user_id
+        WHERE i.approved_at IS NOT NULL OR i.rejected_at IS NOT NULL
+        ORDER BY COALESCE(i.rejected_at, i.approved_at) DESC, i.id DESC
+        LIMIT _limit
+    )
+    SELECT jsonb_build_object(
+        'invitations', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'id', a.id,
+                'firstname', a.firstname,
+                'lastname', a.lastname,
+                'email', a.email,
+                'phone', a.phone,
+                'locale', a.locale,
+                'granted_invitation_quota', a.granted_invitation_quota,
+                'email_requested', a.email_requested,
+                'moderator_message', a.moderator_message,
+                'created_at', to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'moderation_expires_at', to_char(a.moderation_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'inviter_user_id', a.inviter_user_id,
+                'inviter_display_name', a.inviter_display_name,
+                'inviter_email', a.inviter_email
+            ) ORDER BY a.created_at, a.id)
+            FROM awaiting a
+        ), '[]'::jsonb),
+        'history', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'id', p.id,
+                'firstname', p.firstname,
+                'lastname', p.lastname,
+                'email', p.email,
+                'phone', p.phone,
+                'locale', p.locale,
+                'granted_invitation_quota', p.granted_invitation_quota,
+                'email_requested', p.email_requested,
+                'moderator_message', p.moderator_message,
+                'created_at', to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'approved_at', to_char(p.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'rejected_at', to_char(p.rejected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'moderation_note', p.moderation_note,
+                'decision', p.decision,
+                'inviter_display_name', p.inviter_display_name,
+                'moderator_display_name', p.moderator_display_name
+            ) ORDER BY COALESCE(p.rejected_at, p.approved_at) DESC, p.id DESC)
+            FROM processed p
+        ), '[]'::jsonb),
+        'total', (SELECT n FROM total)
+    );
+$$;
+
+COMMENT ON FUNCTION get_admin_invitations_page_data(integer, integer)
+    IS 'Returns the invitation moderation queue, the processed invitations with their moderator, and the queue total as one JSONB document.';
+
+-- Approves one waiting invitation and starts the link validity. The returned
+-- inviter fields let the caller send the approval notification. The external
+-- email effects stay in the application, after this transaction.
+-- Used by route: src/routes/(private)/admin/invitations/+page.server.js
+-- Used by route: src/routes/(api)/api/v1/admin/invitations/[id]/approve/+server.js
+CREATE OR REPLACE FUNCTION approve_invitation(_invitation_id bigint, _moderator_user_id text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    _invitation invitations%ROWTYPE;
+    _inviter users%ROWTYPE;
+    _status text;
+BEGIN
+    SELECT *
+    INTO _invitation
+    FROM invitations
+    WHERE id = _invitation_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+    END IF;
+
+    _status := invitation_status(
+        _invitation.accepted_at,
+        _invitation.revoked_at,
+        _invitation.rejected_at,
+        _invitation.approved_at,
+        _invitation.expires_at,
+        _invitation.moderation_expires_at
+    );
+
+    IF _status <> 'awaiting_moderation' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', _status);
+    END IF;
+
+    UPDATE invitations
+    SET approved_at = now(),
+        expires_at = now() + interval '15 days',
+        moderation_expires_at = NULL,
+        moderated_by_user_id = _moderator_user_id
+    WHERE id = _invitation.id
+    RETURNING * INTO _invitation;
+
+    SELECT *
+    INTO _inviter
+    FROM users
+    WHERE id = _invitation.inviter_user_id;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'invitation', jsonb_build_object(
+            'id', _invitation.id,
+            'token', _invitation.token,
+            'firstname', _invitation.firstname,
+            'lastname', _invitation.lastname,
+            'email', _invitation.email,
+            'locale', _invitation.locale,
+            'email_requested', _invitation.email_requested,
+            'expires_at', to_char(_invitation.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        ),
+        'inviter', jsonb_build_object(
+            'id', _inviter.id,
+            'email', _inviter.email,
+            'locale', _inviter.locale,
+            'display_name', _inviter.display_name
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION approve_invitation(bigint, text)
+    IS 'Approves one waiting invitation, records the moderator and starts its 15-day link validity; returns the invitation and inviter fields needed for the emails.';
+
+-- Rejects one waiting invitation. The note is shown to the inviter and the
+-- quota slot is freed.
+-- Used by route: src/routes/(private)/admin/invitations/+page.server.js
+-- Used by route: src/routes/(api)/api/v1/admin/invitations/[id]/reject/+server.js
+CREATE OR REPLACE FUNCTION reject_invitation(_invitation_id bigint, _note text, _moderator_user_id text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    _invitation invitations%ROWTYPE;
+    _status text;
+BEGIN
+    SELECT *
+    INTO _invitation
+    FROM invitations
+    WHERE id = _invitation_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+    END IF;
+
+    _status := invitation_status(
+        _invitation.accepted_at,
+        _invitation.revoked_at,
+        _invitation.rejected_at,
+        _invitation.approved_at,
+        _invitation.expires_at,
+        _invitation.moderation_expires_at
+    );
+
+    IF _status <> 'awaiting_moderation' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', _status);
+    END IF;
+
+    UPDATE invitations
+    SET rejected_at = now(),
+        moderation_note = NULLIF(BTRIM(_note), ''),
+        moderation_expires_at = NULL,
+        moderated_by_user_id = _moderator_user_id
+    WHERE id = _invitation.id
+    RETURNING * INTO _invitation;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'invitation', jsonb_build_object(
+            'id', _invitation.id,
+            'firstname', _invitation.firstname,
+            'lastname', _invitation.lastname,
+            'moderation_note', _invitation.moderation_note
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION reject_invitation(bigint, text, text)
+    IS 'Rejects one waiting invitation, records the moderator, stores the optional reason and frees its quota slot.';

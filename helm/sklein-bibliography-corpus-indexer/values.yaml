@@ -18,6 +18,11 @@ loginCode:
 invitations:
   enabled: false
 
+# Invitation moderation: new invitations wait for an admin approval.
+invitationsModeration:
+  enabled: false
+  adminEmail: ""
+
 app:
   image:
     repository: ghcr.io/stephane-klein/sklein-bibliography-corpus-indexer

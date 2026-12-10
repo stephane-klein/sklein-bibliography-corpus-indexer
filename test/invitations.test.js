@@ -4,6 +4,7 @@ import test from "node:test";
 import {
     INVITATION_QUOTA_UNLIMITED,
     isInvitationsEnabled,
+    isInvitationsModerationEnabled,
     parseInvitationQuota,
     planGrantedQuota,
 } from "../src/lib/server/invitations.js";
@@ -17,6 +18,11 @@ test("invitations open only for the literal true", () => {
     assert.equal(isInvitationsEnabled({ INVITATIONS_ENABLED: "true" }), true);
     assert.equal(isInvitationsEnabled({ INVITATIONS_ENABLED: "false" }), false);
     assert.equal(isInvitationsEnabled({ INVITATIONS_ENABLED: "1" }), false);
+});
+
+test("moderation is closed by default", () => {
+    assert.equal(isInvitationsModerationEnabled({}), false);
+    assert.equal(isInvitationsModerationEnabled({ INVITATIONS_MODERATION_ENABLED: "true" }), true);
 });
 
 test("parseInvitationQuota reads the CLI values", () => {

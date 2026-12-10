@@ -5,6 +5,8 @@
 
     function statusLabel(status) {
         if (status === "pending") return m.invitations_status_pending();
+        if (status === "awaiting_moderation") return m.invitations_status_awaiting_moderation();
+        if (status === "rejected") return m.invitations_status_rejected();
         if (status === "expired") return m.invitations_status_expired();
         if (status === "revoked") return m.invitations_status_revoked();
         return status;
@@ -163,7 +165,15 @@
         color: #b45309;
     }
 
+    .tree-note-awaiting_moderation {
+        color: #b45309;
+    }
+
     .tree-note-expired {
+        color: #b91c1c;
+    }
+
+    .tree-note-rejected {
         color: #b91c1c;
     }
 

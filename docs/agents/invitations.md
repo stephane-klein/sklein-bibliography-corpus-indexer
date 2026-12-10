@@ -1,0 +1,81 @@
+# Invitations
+
+## What it does
+
+A user with an invitation quota can create an invitation link and send it to a
+person. The person opens the link and creates an account. Public signup can stay
+closed.
+
+An optional moderation step makes a new invitation wait for an administrator
+before the link becomes usable.
+
+## Environment
+
+- `INVITATIONS_ENABLED` — opens `/invitations` and the accept route. Only the
+  literal `true` opens them.
+- `INVITATIONS_MODERATION_ENABLED` — makes new invitations wait for an
+  administrator. Only the literal `true` opens it.
+- `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` — receives the email sent
+  when an invitation enters the moderation queue.
+
+## Tables
+
+- `users.invitation_quota`: `-1` unlimited, `0` forbidden, `N > 0` N active
+  invitations.
+- `users.is_admin`: grants access to `/admin/invitations`.
+- `invitations`: one row per link. It stores the invited person, the granted
+  quota, the moderation fields and the accepted account.
+- `invitation_email_sends`: one row per invitation email handed to the SMTP
+  server.
+
+An invitation holds its quota slot while it is `awaiting_moderation`, `pending`
+or `accepted`. An `expired`, `rejected` or `revoked` invitation frees the slot.
+
+`invitation_status()` is the single source of truth for the status order. Every
+query calls it. Do not copy the order into JavaScript.
+
+## Routes
+
+- `GET /invitations` (`(private)` group) — the inviter page: quota, create
+  form, invitation list, private tree.
+- `GET /invitations/accept/<token>` (`(public)` group) — the acceptance page.
+  It works while `SIGNUP_ENABLED=false`.
+- `GET /admin/invitations` (`(private)` group) — the moderation queue. The page
+  returns 403 when `users.is_admin` is false.
+- `GET /api/v1/admin/invitations`, `POST .../<id>/approve`,
+  `POST .../<id>/reject` — the same queue through the admin token.
+
+## Stored functions
+
+`sqls/functions.sql` holds:
+
+- `invitation_status(...)` — the status contract.
+- `get_invitations_page_data(_user_id)` — one JSONB document for the inviter
+  page.
+- `create_invitation(...)` — checks the quota under a row lock, then inserts.
+- `get_invitation_accept_page_data(_token)` — the public fields of one link.
+- `accept_invitation(...)` — creates the account and marks the link accepted.
+- `get_admin_invitations_page_data(_limit, _offset)` — the moderation queue.
+- `approve_invitation(...)` and `reject_invitation(...)` — one decision each.
+
+The email effects stay in `src/lib/server/invitation-moderation.js`, after the
+database transaction. A failed email never removes an invitation.
+
+## Code map
+
+- `src/lib/server/invitations.js` — flags, quota parsing and the granted quota
+  rules.
+- `src/lib/server/invitation-moderation.js` — approval, rejection and the admin
+  notice.
+- `src/lib/server/email/invitation.js` — the three invitation emails.
+- `src/routes/(private)/invitations/` — the inviter page and its components.
+- `src/routes/(public)/invitations/accept/[token]/` — the acceptance page.
+- `src/routes/(private)/admin/invitations/` — the moderation page.
+
+## Tests
+
+- `pnpm test` runs `test/invitations.test.js`, the pure rules.
+- `pnpm test:db` runs `test/invitations/db.js`, the database behaviour.
+
+The database tests open a transaction and roll it back. They skip when
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL` is unset.

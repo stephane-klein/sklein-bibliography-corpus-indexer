@@ -51,6 +51,7 @@ const userPatchJson = annotate(stripSchemaMeta(toJsonSchema(userPatchSchema)), {
     props: {
         ...upsertAnnotations,
         is_active: { description: "Whether the account is active" },
+        is_admin: { description: "Whether the account can access /admin/invitations" },
         invitation_quota: {
             type: "integer",
             minimum: -1,
@@ -318,6 +319,118 @@ export function GET() {
                         204: { description: "Deleted (no content)" },
                         401: { $ref: "#/components/responses/Unauthorized" },
                         404: { $ref: "#/components/responses/NotFound" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
+            "/api/v1/admin/invitations": {
+                get: {
+                    summary: "List invitations waiting for moderation (admin)",
+                    security: [{ adminBearer: [] }],
+                    parameters: [
+                        { name: "page_size", in: "query", schema: { type: "integer", default: 50, maximum: 100 } },
+                        { name: "offset", in: "query", schema: { type: "integer", default: 0, minimum: 0 } },
+                    ],
+                    responses: {
+                        200: {
+                            description: "Invitation moderation queue",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "array",
+                                                items: { $ref: "#/components/schemas/AdminInvitation" },
+                                            },
+                                            total: { type: "integer" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
+            "/api/v1/admin/invitations/{id}/approve": {
+                post: {
+                    summary: "Approve one invitation (admin)",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+                    responses: {
+                        200: {
+                            description:
+                                "Invitation approved; the invitation email and creator notification are attempted",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    invitee_email_sent: { type: "boolean" },
+                                                    inviter_notified: { type: "boolean" },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
+            "/api/v1/admin/invitations/{id}/reject": {
+                post: {
+                    summary: "Reject one invitation (admin)",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+                    requestBody: {
+                        required: false,
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        note: { type: "string", description: "Optional reason shown to the inviter" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Invitation rejected",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    id: { type: "integer" },
+                                                    firstname: { type: "string" },
+                                                    lastname: { type: "string" },
+                                                    moderation_note: { type: "string", nullable: true },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
                         500: { $ref: "#/components/responses/InternalError" },
                     },
                 },
@@ -794,6 +907,7 @@ export function GET() {
                         oidc_issuer: { type: "string", nullable: true, example: "https://auth.example.com" },
                         oidc_subject: { type: "string", nullable: true, example: "johndoe" },
                         is_active: { type: "boolean", example: true },
+                        is_admin: { type: "boolean", example: false },
                         invitation_quota: {
                             type: "integer",
                             minimum: -1,
@@ -802,6 +916,24 @@ export function GET() {
                         },
                         created_at: { type: "string", format: "date-time", example: "2026-07-11T09:00:00+02:00" },
                         updated_at: { type: "string", format: "date-time", example: "2026-07-11T09:00:00+02:00" },
+                    },
+                },
+                AdminInvitation: {
+                    type: "object",
+                    properties: {
+                        id: { type: "integer", example: 42 },
+                        firstname: { type: "string", example: "Jane" },
+                        lastname: { type: "string", example: "Doe" },
+                        email: { type: "string", format: "email", nullable: true },
+                        phone: { type: "string", nullable: true },
+                        locale: { type: "string", nullable: true, example: "fr" },
+                        granted_invitation_quota: { type: "integer", example: 5 },
+                        email_requested: { type: "boolean", example: true },
+                        moderator_message: { type: "string", nullable: true },
+                        created_at: { type: "string", format: "date-time" },
+                        moderation_expires_at: { type: "string", format: "date-time" },
+                        inviter_display_name: { type: "string", example: "Alice Admin" },
+                        inviter_email: { type: "string", format: "email" },
                     },
                 },
                 AdminUserUpsert: {

@@ -99,6 +99,12 @@ spec:
               value: {{ .Values.loginCode.enabled | quote }}
             - name: INVITATIONS_ENABLED
               value: {{ .Values.invitations.enabled | quote }}
+            - name: INVITATIONS_MODERATION_ENABLED
+              value: {{ .Values.invitationsModeration.enabled | quote }}
+            {{- if .Values.invitationsModeration.adminEmail }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL
+              value: {{ .Values.invitationsModeration.adminEmail | quote }}
+            {{- end }}
             {{- if .Values.oidc.enabled }}
             - name: AUTHELIA_ISSUER
               value: {{ .Values.oidc.issuer }}

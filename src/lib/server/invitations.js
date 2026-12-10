@@ -13,6 +13,12 @@ export function isInvitationsEnabled(env = process.env) {
     return env.INVITATIONS_ENABLED === "true";
 }
 
+// Moderation is closed by default: only the literal "true" makes new
+// invitations wait for an administrator.
+export function isInvitationsModerationEnabled(env = process.env) {
+    return env.INVITATIONS_MODERATION_ENABLED === "true";
+}
+
 // Parses the create form choice. mode is "none", "limited" or "unlimited";
 // count is the raw form value used by "limited".
 export function planGrantedQuota({ mode, count, inviterQuota }) {

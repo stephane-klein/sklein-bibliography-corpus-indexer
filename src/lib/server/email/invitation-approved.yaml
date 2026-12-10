@@ -1,0 +1,16 @@
+en:
+  subject: "Invitation approved for {{ firstname }} {{ lastname }}"
+  text: |
+    Hello {{ inviter_name }},
+
+    Your invitation for {{ firstname }} {{ lastname }} has been approved.
+    The invitation link is valid until {{ expires_at }}.
+    Open {{ link }} to copy the link or resend the invitation email.
+fr:
+  subject: "Invitation validée pour {{ firstname }} {{ lastname }}"
+  text: |
+    Bonjour {{ inviter_name }},
+
+    Votre invitation pour {{ firstname }} {{ lastname }} a été validée.
+    Le lien d'invitation est valable jusqu'au {{ expires_at }}.
+    Ouvrez {{ link }} pour copier le lien ou renvoyer l'email d'invitation.

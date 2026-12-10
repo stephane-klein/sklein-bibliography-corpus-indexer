@@ -99,8 +99,8 @@ deployment playground enable them.
 
 Each user has `users.invitation_quota`: `-1` allows an unlimited number of
 active invitations, `0` forbids invitations, and `N > 0` allows `N` active
-invitations. An invitation is active while it is pending or accepted. An
-expired or revoked invitation frees its slot.
+invitations. An invitation is active while it is awaiting moderation, pending
+or accepted. An expired, rejected or revoked invitation frees its slot.
 
 The page is available only to users whose `invitation_quota` is not `0`. Open
 `/invitations` to create an invitation. The form takes a first name, a last
@@ -116,9 +116,10 @@ from the invitations list.
 Each card shows the dates of the invitation emails sent; a resend adds another
 date.
 
-The page lists every invitation with its status (`pending`, `accepted`,
-`expired`, `revoked`) and shows the private invitation tree: the inviter, the
-current account, and all descendants. Siblings are never shown.
+The page lists every invitation with its status (`awaiting_moderation`,
+`pending`, `accepted`, `expired`, `rejected`, `revoked`) and shows the private
+invitation tree: the inviter, the current account, and all descendants.
+Siblings are never shown.
 
 The invited person opens the link at `/invitations/accept/<token>`. The page
 opens in the invitation language. The form has a preferred language field,
@@ -143,6 +144,30 @@ the quota, so a GitOps reconciliation cannot reset it by accident.
 When `INVITATIONS_ENABLED` is off, `/invitations` and
 `/invitations/accept/<token>` return 404. Existing rows and rights remain in the
 database.
+
+### Invitation moderation
+
+Set `INVITATIONS_MODERATION_ENABLED=true` to make new invitations wait for an
+administrator. A waiting invitation does not work until it is approved. The
+link is then valid for 15 days. The waiting invitation must be approved within
+15 days of its creation.
+
+The admin opens `/admin/invitations`. The account needs `users.is_admin = true`.
+Set it with `PATCH /api/v1/admin/users/{id}` and `"is_admin": true`, with
+`pnpm add-user --admin`, or use the demo seed (Alice).
+
+The approval sends the invitation email when the inviter requested it, then
+notifies the creator. The queue can also be handled through
+`GET /api/v1/admin/invitations`, `POST /api/v1/admin/invitations/{id}/approve`
+and `POST /api/v1/admin/invitations/{id}/reject`.
+
+The inviter can add an optional message to the moderator. It is visible only in
+the moderation queue and the admin notification email. It never appears in the
+invitation email, the acceptance page or the inviter's own cards.
+
+Set `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` to receive an email when a
+new invitation enters the queue. The value is optional; the admin page still
+lists the queue.
 
 ### Web application environment variables
 
@@ -190,6 +215,12 @@ variable is unset or empty.
   - `INVITATIONS_ENABLED` — user invitations and the `/invitations` page. Only
     the literal `true` opens them; any other value, or an unset variable, keeps
     them closed. Default empty.
+  - `INVITATIONS_MODERATION_ENABLED` — new invitations wait for an administrator
+    on `/admin/invitations`. Only the literal `true` opens it; any other value,
+    or an unset variable, keeps it closed. Default empty.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` — receives an email when an
+    invitation enters the moderation queue. No default; the admin page still
+    lists the queue.
 - **Mail**
   - `SMTP_HOST` — SMTP host. Default empty, which disables email sending.
   - `SMTP_PORT` — SMTP port. Default `587`.

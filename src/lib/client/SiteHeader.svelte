@@ -7,6 +7,8 @@
     const signupEnabled = $derived(page.data.signupEnabled ?? false);
     const invitationsEnabled = $derived(page.data.invitationsEnabled ?? false);
     const canInvite = $derived(page.data.canInvite ?? false);
+    const isAdmin = $derived(page.data.isAdmin ?? false);
+    const pendingModerationCount = $derived(page.data.pendingModerationCount ?? 0);
 
     function isActive(href) {
         return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
@@ -45,6 +47,18 @@
                             class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
                             class:active={isActive("/invitations")}
                             aria-current={isActive("/invitations") ? "page" : undefined}>{m.nav_invitations()}</a
+                        >
+                    {/if}
+                    {#if isAdmin}
+                        |
+                        <a
+                            href="/admin/invitations"
+                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                            class:active={isActive("/admin/invitations")}
+                            aria-current={isActive("/admin/invitations") ? "page" : undefined}
+                            >{m.nav_moderation()}{#if pendingModerationCount > 0}
+                                ({pendingModerationCount})
+                            {/if}</a
                         >
                     {/if}
                     |

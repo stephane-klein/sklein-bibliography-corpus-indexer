@@ -29,5 +29,6 @@ export const userPatchSchema = object({
     oidc_issuer: optional(string()),
     oidc_subject: optional(string()),
     is_active: optional(boolean()),
+    is_admin: optional(boolean()),
     invitation_quota: optional(pipe(number(), integer(), minValue(-1))),
 });

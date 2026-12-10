@@ -373,6 +373,22 @@ $ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stepha
 
 The `invitations.enabled` value defaults to `false`. Change a user's invitation rights with `PATCH /api/v1/admin/users/{id}` or with `pnpm set-invitation-quota --email=... --quota=unlimited`.
 
+### Invitation moderation
+
+Set `invitationsModeration.enabled=true` to make new invitations wait for an administrator. The admin opens `/admin/invitations`; the account needs `users.is_admin = true`. Set it with `PATCH /api/v1/admin/users/{id}`, with `pnpm add-user --admin`, or with the demo seed.
+
+`invitationsModeration.adminEmail` receives an email when an invitation enters the queue. The approval sends the invitation email when requested and notifies the creator.
+
+```bash
+$ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stephane-klein/charts/sklein-bibliography-corpus-indexer \
+    --namespace sklein-bibliography-corpus-indexer \
+    --set invitations.enabled=true \
+    --set invitationsModeration.enabled=true \
+    --set invitationsModeration.adminEmail=admin@example.com
+```
+
+The `invitationsModeration.enabled` value defaults to `false`, and the email address is empty.
+
 ### Tech info popup
 
 The popup at the bottom of the page shows the build date and the Git commit

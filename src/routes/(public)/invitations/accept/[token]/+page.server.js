@@ -9,7 +9,7 @@ const emailPattern = pipe(string(), emailSchema());
 
 function failureStatus(reason) {
     if (reason === "email_taken" || reason === "accepted") return 409;
-    if (reason === "expired" || reason === "revoked") return 410;
+    if (reason === "expired" || reason === "revoked" || reason === "rejected") return 410;
     return 400;
 }
 

@@ -36,6 +36,8 @@ services:
       SIGNUP_ENABLED: "true"
       LOGIN_CODE_ENABLED: "true"
       INVITATIONS_ENABLED: "true"
+      INVITATIONS_MODERATION_ENABLED: "true"
+      SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL: alice@example.com
       ADDRESS_HEADER: x-forwarded-for
       AUTHELIA_ISSUER: https://auth.127.0.0.1.sslip.io
       AUTHELIA_CLIENT_ID: sklein-bibliography-corpus-indexer
