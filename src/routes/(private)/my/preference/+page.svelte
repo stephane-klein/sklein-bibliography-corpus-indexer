@@ -1,7 +1,7 @@
 <script>
     import { m } from "#lib/paraglide/messages.js";
     import { locales } from "#lib/paraglide/runtime.js";
-    import { HOME_PAGE_COLLECTIONS, HOME_PAGE_DOCUMENTS } from "#lib/shared/home-page.js";
+    import { HOME_PAGE_COLLECTIONS, HOME_PAGE_DOCUMENTS, HOME_PAGE_WELCOME } from "#lib/shared/home-page.js";
     import { localeLabels } from "#lib/shared/locale-labels.js";
 
     let { form, data } = $props();
@@ -83,6 +83,10 @@
                     name="home-page"
                     class="w-full max-w-40 px-2 py-1.5 border border-gray-300 rounded-sm text-sm text-gray-900 bg-white focus:outline-2 focus:outline-blue-600 focus:border-blue-600"
                 >
+                    <option
+                        value={HOME_PAGE_WELCOME}
+                        selected={data.user.home_page === HOME_PAGE_WELCOME}>{m.nav_welcome()}</option
+                    >
                     <option
                         value={HOME_PAGE_COLLECTIONS}
                         selected={data.user.home_page === HOME_PAGE_COLLECTIONS}>{m.nav_collections()}</option

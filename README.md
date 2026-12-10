@@ -639,7 +639,9 @@ call a virtual `vectorize('...')` function. The public documentation page is
 `/mcp/`.
 
 The endpoint authenticates with an API token. Create one in
-`/my/tokens/`, then configure the client:
+`/my/tokens/`, then configure the client. A signed-in user can also follow the
+guided setup on `/welcome/`: create the token, configure a client, and run a
+first tool call.
 
 ```json
 {

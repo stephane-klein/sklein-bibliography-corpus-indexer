@@ -28,6 +28,13 @@
             <nav>
                 {#if user}
                     <a
+                        href="/welcome"
+                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                        class:active={isActive("/welcome")}
+                        aria-current={isActive("/welcome") ? "page" : undefined}>{m.nav_welcome()}</a
+                    >
+                    |
+                    <a
                         href="/collections"
                         class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
                         class:active={isActive("/collections")}

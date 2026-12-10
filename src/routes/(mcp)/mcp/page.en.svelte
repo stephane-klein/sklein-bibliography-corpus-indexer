@@ -529,7 +529,9 @@
 
         <p class="mb-2">
             In Claude Desktop, open Settings → Connectors → Add custom connector and enter the URL
-            <code class={codeClass}>{snippets.endpoint}</code>.
+            <code class={codeClass}>{snippets.endpoint}</code>. Then add a static header
+            <code class={codeClass}>Authorization</code> with the value
+            <code class={codeClass}>Bearer &lt;your token&gt;</code>.
         </p>
     </section>
 </main>

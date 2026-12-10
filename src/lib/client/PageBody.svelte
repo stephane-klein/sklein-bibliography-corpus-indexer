@@ -310,6 +310,32 @@
         background: #6d28d9;
     }
 
+    /* Generic channel slots: a collection picks a number, the stylesheet gives
+       the colour. Keep this list in step with COLLECTION_CHANNEL_CLASSES. */
+    .page-body :global(.entry-channel-1 .dot) {
+        background: #0f766e;
+    }
+
+    .page-body :global(.entry-channel-2 .dot) {
+        background: #b45309;
+    }
+
+    .page-body :global(.entry-channel-3 .dot) {
+        background: #1d4ed8;
+    }
+
+    .page-body :global(.entry-channel-4 .dot) {
+        background: #6d28d9;
+    }
+
+    .page-body :global(.entry-channel-5 .dot) {
+        background: #be123c;
+    }
+
+    .page-body :global(.entry-channel-6 .dot) {
+        background: #475569;
+    }
+
     .page-body :global(.entry-theme-meta .e-theme) {
         color: #6d28d9;
         border-left-color: #6d28d9;
@@ -353,6 +379,47 @@
     .page-body :global(.entry-theme-religion .e-theme) {
         color: #b45309;
         border-left-color: #b45309;
+    }
+
+    /* Generic theme slots. Keep this list in step with COLLECTION_THEME_CLASSES. */
+    .page-body :global(.entry-theme-1 .e-theme) {
+        color: #0e7490;
+        border-left-color: #0e7490;
+    }
+
+    .page-body :global(.entry-theme-2 .e-theme) {
+        color: #1d4ed8;
+        border-left-color: #1d4ed8;
+    }
+
+    .page-body :global(.entry-theme-3 .e-theme) {
+        color: #b91c1c;
+        border-left-color: #b91c1c;
+    }
+
+    .page-body :global(.entry-theme-4 .e-theme) {
+        color: #475569;
+        border-left-color: #475569;
+    }
+
+    .page-body :global(.entry-theme-5 .e-theme) {
+        color: #15803d;
+        border-left-color: #15803d;
+    }
+
+    .page-body :global(.entry-theme-6 .e-theme) {
+        color: #7c3aed;
+        border-left-color: #7c3aed;
+    }
+
+    .page-body :global(.entry-theme-7 .e-theme) {
+        color: #c2410c;
+        border-left-color: #c2410c;
+    }
+
+    .page-body :global(.entry-theme-8 .e-theme) {
+        color: #a16207;
+        border-left-color: #a16207;
     }
 
     @media (max-width: 720px) {

@@ -89,15 +89,22 @@ The structure classes carry the look. Their CSS lives in `PageBody.svelte`:
 `entry-head`, `e-date`, `e-channel`, `dot`, `e-title`, `e-theme`, `e-body`,
 `table-wrap`.
 
-A channel class names the source and colours its dot: `entry-le`,
-`entry-mr-phi`, `entry-politikon`, `entry-le-precepteur`. A theme class colours
-the theme label: `entry-theme-appliquee`, `entry-theme-bonheur`,
+A channel class names the source and colours its dot. The first collection uses
+the named ones: `entry-le`, `entry-mr-phi`, `entry-politikon`,
+`entry-le-precepteur`. A new collection should prefer the numbered slots,
+`entry-channel-1` to `entry-channel-6`: the author picks a number and the
+stylesheet gives the colour, so a new source needs no code change.
+
+A theme class colours the theme label. The named themes belong to the moral
+philosophy collection: `entry-theme-appliquee`, `entry-theme-bonheur`,
 `entry-theme-critique`, `entry-theme-deonto`, `entry-theme-justice`,
 `entry-theme-meta`, `entry-theme-religion`, `entry-theme-util`,
-`entry-theme-vertu`.
+`entry-theme-vertu`. A collection built on another list uses the numbered slots,
+`entry-theme-1` to `entry-theme-8`.
 
-A new channel or a new theme needs a rule in `PageBody.svelte` first. Add the
-class to the contract in the same change.
+A new named channel or theme needs a rule in `PageBody.svelte` first. Add the
+class to the contract in the same change. The numbered slots are fixed: six
+channels, eight themes, and the colours live in `PageBody.svelte`.
 
 The utility classes come from UnoCSS. A body lives in the database, so UnoCSS
 never sees it during the build. The allowed utilities are therefore generated

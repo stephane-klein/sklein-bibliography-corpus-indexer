@@ -906,6 +906,54 @@ $$;
 COMMENT ON FUNCTION get_collections_page_data(INT, INT)
     IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds.';
 
+-- Returns the /welcome/ page as one JSONB document: the four latest collections
+-- and the user's MCP onboarding state. The collections part reuses
+-- get_collections_page_data so the welcome page and /collections/ share one
+-- order. A call counts as a confirmation only when the tool succeeded; failed
+-- attempts and a token that opened a session stay visible for the page to
+-- explain.
+CREATE OR REPLACE FUNCTION get_welcome_page_data(_user_id TEXT)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+AS $$
+    WITH tokens AS (
+        SELECT count(*)::int AS active_token_count,
+               max(t.last_used) AS last_used
+          FROM api_tokens t
+         WHERE t.user_id = _user_id
+           AND (t.expires_at IS NULL OR t.expires_at > now())
+    ),
+    latest_token AS (
+        SELECT t.name, t.created_at
+          FROM api_tokens t
+         WHERE t.user_id = _user_id
+           AND (t.expires_at IS NULL OR t.expires_at > now())
+         ORDER BY t.created_at DESC, t.id DESC
+         LIMIT 1
+    ),
+    calls AS (
+        SELECT count(*)::int AS call_count,
+               count(*) FILTER (WHERE l.success)::int AS success_count
+          FROM mcp_access_log l
+         WHERE l.user_id = _user_id
+    )
+    SELECT jsonb_build_object(
+        'collections', get_collections_page_data(_page => 1, _page_size => 4)->'collections',
+        'mcp', jsonb_build_object(
+            'active_token_count', (SELECT active_token_count FROM tokens),
+            'latest_token_name', (SELECT name FROM latest_token),
+            'latest_token_created_at', (SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM latest_token),
+            'token_last_used', (SELECT to_char(last_used AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM tokens),
+            'call_count', (SELECT call_count FROM calls),
+            'success_count', (SELECT success_count FROM calls)
+        )
+    );
+$$;
+
+COMMENT ON FUNCTION get_welcome_page_data(TEXT)
+    IS 'Returns the /welcome/ page as one JSONB document: the four latest collections and the MCP onboarding state (tokens, attempts and successful calls).';
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- User invitations
 -- ─────────────────────────────────────────────────────────────────────────────

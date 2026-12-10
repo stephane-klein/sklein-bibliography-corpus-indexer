@@ -35,6 +35,20 @@ for the whole inventory. Do not use client-specific vocabulary such as
 - The application uses `trailingSlash = "always"`. The endpoint URL is
   `/mcp/readonly/`.
 
+## Onboarding page
+
+`/welcome/` is the default home page for new accounts. It shows the four latest
+collections and guides the user through creating a token, configuring an MCP
+client, and running a first tool call. The page reads
+`get_welcome_page_data(_user_id)` and takes the confirmation from
+`mcp_access_log`.
+
+The root URL `/` sends a signed-in user to `/welcome/` while the user has no
+successful call in `mcp_access_log`. A failed attempt keeps the user on the
+onboarding page, where the page shows the failure. After the first successful
+call, `/` opens the page chosen in Preferences. The Welcome choice is also
+available there. The route lives in `src/routes/(private)/welcome/`.
+
 ## Sessions
 
 `src/routes/(mcp)/mcp/readonly/+server.js` keeps a process-local `Map` of MCP

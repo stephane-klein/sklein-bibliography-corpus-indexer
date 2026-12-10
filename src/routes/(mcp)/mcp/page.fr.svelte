@@ -539,7 +539,9 @@
 
         <p class="mb-2">
             Dans Claude Desktop, ouvrez Settings → Connectors → Add custom connector et saisissez l'URL
-            <code class={codeClass}>{snippets.endpoint}</code>.
+            <code class={codeClass}>{snippets.endpoint}</code>. Ajoutez ensuite un en-tête statique
+            <code class={codeClass}>Authorization</code> avec la valeur
+            <code class={codeClass}>Bearer &lt;votre jeton&gt;</code>.
         </p>
     </section>
 </main>
