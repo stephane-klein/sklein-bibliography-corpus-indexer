@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
+import { runDeleteCollection } from "./delete-collection.js";
 import { runGenerateEmbeddings } from "./generate-embeddings.js";
 import { runGenerateSidecars } from "./generate-sidecars.js";
 import { runImportBooks } from "./import-books.js";
@@ -221,6 +222,19 @@ const cli = yargs(hideBin(process.argv))
         handle((argv) =>
             runImportCollections({
                 path: argv.path,
+                url: argv.url,
+                token: argv.token,
+                dryRun: argv.dryRun,
+            }),
+        ),
+    )
+    .command(
+        "delete-collection <nanoid>",
+        "Delete one collection page by its nanoid",
+        (yargs) => yargs.option("dry-run", dryRun),
+        handle((argv) =>
+            runDeleteCollection({
+                nanoid: argv.nanoid,
                 url: argv.url,
                 token: argv.token,
                 dryRun: argv.dryRun,

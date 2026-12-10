@@ -5,7 +5,7 @@ to scope a RAG search. The page lives at `/collections/<nanoid>/<slug>/`. The
 `nanoid` is the stable reference; the `slug` is a readable segment that can
 change.
 
-The admin CLI imports collections. There is no browser editor yet.
+The admin CLI imports and deletes collections. There is no browser editor yet.
 
 ## Tables
 
@@ -148,6 +148,27 @@ list with the payload set. The collection nanoid is immutable once created; a
 config that carries the nanoid can rename the slug without creating a new
 collection.
 
+## CLI deletion
+
+`delete-collection <nanoid>` deletes one page. The nanoid is global, so the
+command needs no path and no owner email. It sends one delete target to
+`PUT /api/v1/admin/collections/sync` and prints the number of deleted pages. The
+`collection_items` rows cascade with the collection. The command never touches
+the local `collections/` directory.
+
+```sh
+$ sklein-bibliography-corpus-indexer delete-collection 0obqvfa4xy --dry-run
+$ sklein-bibliography-corpus-indexer delete-collection 0obqvfa4xy
+```
+
+The command exits with `1` when no collection matched the nanoid, so a typo does
+not look like a success. The endpoint itself stays idempotent: a delete target
+that matches nothing reports `deleted: 0`.
+
+A delete target may also carry an owner email and a slug. The owner email is
+required with a slug, because a slug is unique per owner. A nanoid target checks
+the owner only when the target carries an email too.
+
 ## MCP
 
 `semanticSearch` accepts `collection_nanoid`, `collection_slug` or
@@ -180,5 +201,7 @@ the sync endpoint and stored in the collection config.
 - `test/collection-url.test.js` covers the three reference forms.
 - `packages/cli/test/import-collections.test.js` covers the config, the body
   limit, the link extraction, the body contract warnings and the class check.
+- `packages/cli/test/delete-collection.test.js` covers the delete request, the
+  dry-run flag, the invalid nanoid and the not-found error.
 
 Run `pnpm check`, `pnpm test`, `pnpm build` and `pnpm migrate` twice.

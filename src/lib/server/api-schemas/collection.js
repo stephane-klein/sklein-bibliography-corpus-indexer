@@ -36,8 +36,10 @@ export const collectionUpsertSchema = pipe(
     check((value) => new Set(value.items).size === value.items.length, "items must not contain duplicates"),
 );
 
+// A nanoid is global, so it identifies the collection alone. A slug is unique
+// per owner, so it needs the owner email to stay unambiguous.
 const collectionDeleteObject = object({
-    owner_email: email,
+    owner_email: optional(email),
     slug: optional(slug),
     nanoid: optional(nanoid),
 });
@@ -47,6 +49,10 @@ export const collectionDeleteSchema = pipe(
     check(
         (value) => (typeof value.slug === "string") !== (typeof value.nanoid === "string"),
         "must have exactly one of slug or nanoid",
+    ),
+    check(
+        (value) => typeof value.slug !== "string" || typeof value.owner_email === "string",
+        "owner_email is required with slug",
     ),
 );
 

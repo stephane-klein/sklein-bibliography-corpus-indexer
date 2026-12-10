@@ -579,7 +579,7 @@ export function GET() {
                 put: {
                     summary: "Upsert or delete user collections (admin, idempotent)",
                     description:
-                        "Upserts collections by owner email and slug, or by nanoid. The body is a semantic HTML fragment imported by the CLI. The item list is replaced by the payload set. A collection is deleted only when it appears in the delete array. The nanoid is immutable once created.",
+                        "Upserts collections by owner email and slug, or by nanoid. The body is a semantic HTML fragment imported by the CLI. The item list is replaced by the payload set. A collection is deleted only when it appears in the delete array. A delete target names the collection by nanoid alone, or by owner email and slug. The nanoid is immutable once created.",
                     security: [{ adminBearer: [] }],
                     requestBody: {
                         required: true,

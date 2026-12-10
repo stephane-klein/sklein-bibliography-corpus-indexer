@@ -12,8 +12,9 @@ The commands live in `packages/cli`, published on npm as
 - `import-single-documents`
 - `import-books`
 
-`import-collections` imports collection pages; see
-[Import collections](#import-collections).
+`import-collections` imports collection pages, and `delete-collection` removes
+one; see [Import collections](#import-collections) and
+[Delete a collection](#delete-a-collection).
 
 They are no longer scripts under `src/`. The package owns the former
 `src/lib/server/` modules `book-loader.js`, `book-tree.js`,
@@ -28,9 +29,10 @@ Rules:
   In a shell without mise, use `pnpm exec sklein-bibliography-corpus-indexer`.
   There are no mise tasks for these commands.
 - `<path>` is required for every command except `reindex-bm25`, which targets the
-  whole database. The path is resolved against the current directory. It must
-  land inside a directory named `contents`, found by walking up from the path.
-  `--contents-dir` overrides the search. Do not reintroduce a default path.
+  whole database, and `delete-collection`, which takes a nanoid. The path is
+  resolved against the current directory. It must land inside a directory named
+  `contents`, found by walking up from the path. `--contents-dir` overrides the
+  search. Do not reintroduce a default path.
   `import-collections` is the exception: it takes a path to a `collections/`
   directory and does not read `contents/`.
 - The anchor for `manifest.source_file` and `markdown_source_file` is the
@@ -87,6 +89,25 @@ link does not match a corpus nanoid; a dead link does not stop the import.
 The command sends one batch to `PUT /api/v1/admin/collections/sync` and prints
 the collection URL of each imported page. The endpoint upserts by owner email and
 slug, or by nanoid, and replaces the item list with the payload set.
+
+## Delete a collection
+
+`delete-collection <nanoid>` deletes one collection page. The nanoid is the
+stable reference printed by `import-collections`, for example `0obqvfa4xy`. The
+command takes no path and never edits the local `collections/` directory.
+
+```sh
+$ sklein-bibliography-corpus-indexer delete-collection 0obqvfa4xy --dry-run
+$ sklein-bibliography-corpus-indexer delete-collection 0obqvfa4xy
+```
+
+`--dry-run` reports the delete without writing. The command sends one target in
+the `delete` array of `PUT /api/v1/admin/collections/sync`. The collection items
+cascade with the page.
+
+The command exits with `1` when no collection matched the nanoid, so a typo does
+not pass for a success. The endpoint is idempotent and reports `deleted: 0` in
+that case.
 
 Architecture decision: see
 [`docs/decisions/2026-11_002-cli-package.md`](../decisions/2026-11_002-cli-package.md).

@@ -29,6 +29,8 @@ index:
 | `reindex-bm25`            | Rebuilds the BM25 index used by document search                                         | yes              |
 | `import-single-documents` | Imports standalone documents and their chunk embeddings                                 | yes              |
 | `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
+| `import-collections`      | Imports collection pages and their document list                                        | yes              |
+| `delete-collection`       | Deletes one collection page by its nanoid                                               | yes              |
 
 A typical run is `generate-sidecars`, `generate-embeddings`, then one of the two
 import commands. On an existing corpus, run `assign-nanoids` once before
@@ -36,6 +38,10 @@ import commands. On an existing corpus, run `assign-nanoids` once before
 from version 0.1.x, run `migrate-corpus` once before the others. The import
 commands rebuild the BM25 index automatically after a change; `reindex-bm25`
 forces that rebuild when it did not run.
+
+`import-collections` and `delete-collection` manage collection pages. They work
+outside the `contents/` tree; see [`import-collections`](#import-collections-path)
+and [`delete-collection`](#delete-collection-nanoid).
 
 ## Requirements
 
@@ -68,10 +74,10 @@ Run `sklein-bibliography-corpus-indexer --help` to list the commands.
 
 ## The path argument
 
-Every subcommand except `reindex-bm25` takes a required `<path>`. The path is
-resolved against the current directory, and it must point inside a directory
-named `contents`. The CLI walks up from the path to find that directory, so the
-same path works from any subdirectory of the corpus.
+Every subcommand except `reindex-bm25` and `delete-collection` takes a required
+`<path>`. The path is resolved against the current directory, and it must point
+inside a directory named `contents`. The CLI walks up from the path to find that
+directory, so the same path works from any subdirectory of the corpus.
 
 ```sh
 # From the corpus root: the path is contents/ itself
@@ -98,6 +104,8 @@ Each command applies its own rule:
 | `reindex-bm25`            | no path                                                                                          |
 | `import-books`            | `books/`, or `contents/` which means `books/`                                                    |
 | `import-single-documents` | anything inside `contents/` except `books/`, or `contents/` which means `single-document-texts/` |
+| `import-collections`      | a `collections/` directory or one collection directory                                           |
+| `delete-collection`       | no path; the command takes a nanoid                                                              |
 
 `import-single-documents` refuses a path under `books/`, because importing a
 book as flat documents would create slugs and `markdown_source_file` values that
@@ -211,8 +219,8 @@ Prefer the environment variable in scripts. A token passed with `--token` appear
 in the shell history and in the output of `ps`.
 
 `generate-sidecars` accepts `--url` and `--token` and ignores them, because it
-never calls the webapp. `reindex-bm25` uses only `--url` and `--token`; it takes
-no path and ignores `--contents-dir`.
+never calls the webapp. `reindex-bm25` and `delete-collection` use only `--url`
+and `--token`; they take no path and ignore `--contents-dir`.
 
 ## Command reference
 
@@ -441,6 +449,24 @@ $ sklein-bibliography-corpus-indexer import-collections ./collections/democratie
 
 The command sends one batch to `PUT /api/v1/admin/collections/sync` and prints
 the URL of each collection page.
+
+### `delete-collection <nanoid>`
+
+Deletes one collection page by its nanoid. The nanoid is the stable reference
+printed by `import-collections`, for example `0obqvfa4xy`. The command takes no
+path and never edits the local `collections/` directory. The collection items
+cascade with the page.
+
+```sh
+$ sklein-bibliography-corpus-indexer delete-collection 0obqvfa4xy --dry-run
+$ sklein-bibliography-corpus-indexer delete-collection 0obqvfa4xy
+```
+
+`--dry-run` reports the delete without writing. The command sends one target in
+the `delete` array of `PUT /api/v1/admin/collections/sync`.
+
+The command exits with `1` when no collection matched the nanoid, so a typo does
+not pass for a success. The endpoint stays idempotent and reports `deleted: 0`.
 
 ## Output and exit codes
 

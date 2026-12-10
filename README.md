@@ -474,10 +474,13 @@ collections/
 ```bash
 $ sklein-bibliography-corpus-indexer import-collections collections --dry-run
 $ sklein-bibliography-corpus-indexer import-collections collections
+$ sklein-bibliography-corpus-indexer delete-collection <nanoid> --dry-run
+$ sklein-bibliography-corpus-indexer delete-collection <nanoid>
 ```
 
 The command prints the page URL, for example
-`https://example.com/collections/<nanoid>/democratie/`. The body is a semantic
+`https://example.com/collections/<nanoid>/democratie/`. The `delete-collection`
+command removes one page by the nanoid it printed. The body is a semantic
 HTML fragment with no image, inline style, iframe or script. The application CSP
 blocks scripts and framing. The `/collections/` page lists every collection with
 its owner and item count.

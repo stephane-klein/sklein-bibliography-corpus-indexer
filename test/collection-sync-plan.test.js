@@ -143,6 +143,43 @@ test("deletes an existing collection", () => {
     assert.deepEqual(plan.summary, { created: 0, updated: 0, deleted: 1, itemsAdded: 0, itemsRemoved: 0 });
 });
 
+test("deletes a collection by nanoid without an owner email", () => {
+    const plan = planCollectionSync({
+        upsertItems: [],
+        deleteTargets: [{ nanoid: "aaaaaaaaaa", ownerUserId: null }],
+        existingCollections: [existingCollection()],
+        existingItems: [],
+    });
+
+    assert.deepEqual(plan.collectionDeletes, [{ id: 1 }]);
+    assert.deepEqual(plan.summary, { created: 0, updated: 0, deleted: 1, itemsAdded: 0, itemsRemoved: 0 });
+});
+
+test("keeps the owner check when a nanoid delete target carries an owner email", () => {
+    assert.throws(
+        () =>
+            planCollectionSync({
+                upsertItems: [],
+                deleteTargets: [{ owner_email: "other@example.com", ownerUserId: "user-2", nanoid: "aaaaaaaaaa" }],
+                existingCollections: [existingCollection()],
+                existingItems: [],
+            }),
+        (error) => error instanceof SyncError && error.status === 409,
+    );
+});
+
+test("ignores an unknown nanoid in the delete list", () => {
+    const plan = planCollectionSync({
+        upsertItems: [],
+        deleteTargets: [{ nanoid: "bbbbbbbbbb", ownerUserId: null }],
+        existingCollections: [existingCollection()],
+        existingItems: [],
+    });
+
+    assert.deepEqual(plan.collectionDeletes, []);
+    assert.equal(plan.summary.deleted, 0);
+});
+
 test("rejects a collection present in both upsert and delete", () => {
     assert.throws(
         () =>
@@ -233,4 +270,28 @@ test("accepts a valid body and applies the defaults", () => {
     assert.deepEqual(validated.upsert[0].items, []);
     assert.deepEqual(validated.delete, []);
     assert.equal(validated.dryRun, false);
+});
+
+test("accepts a delete target identified by nanoid alone", () => {
+    const validated = validateCollectionSync({ delete: [{ nanoid: "aaaaaaaaaa" }] });
+
+    assert.deepEqual(validated.delete, [{ nanoid: "aaaaaaaaaa" }]);
+});
+
+test("accepts a delete target with an owner email and a nanoid", () => {
+    const validated = validateCollectionSync({
+        delete: [{ owner_email: "owner@example.com", nanoid: "aaaaaaaaaa" }],
+    });
+
+    assert.deepEqual(validated.delete, [{ owner_email: "owner@example.com", nanoid: "aaaaaaaaaa" }]);
+});
+
+test("rejects a delete target with a slug and no owner email", () => {
+    assert.throws(
+        () => validateCollectionSync({ delete: [{ slug: "democratie" }] }),
+        (error) =>
+            error instanceof SyncError &&
+            error.status === 422 &&
+            /owner_email is required with slug/.test(error.detail),
+    );
 });

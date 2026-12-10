@@ -19,8 +19,14 @@ export async function PUT(event) {
     try {
         const { upsert, delete: deleteTargets, dryRun } = validateCollectionSync(await event.request.json());
 
-        const emails = [...new Set([...upsert, ...deleteTargets].map((item) => item.owner_email))];
-        const users = await sql`SELECT id, email FROM users WHERE email IN ${sql(emails)}`;
+        const emails = [
+            ...new Set(
+                [...upsert, ...deleteTargets]
+                    .map((item) => item.owner_email)
+                    .filter((email) => typeof email === "string"),
+            ),
+        ];
+        const users = emails.length === 0 ? [] : await sql`SELECT id, email FROM users WHERE email IN ${sql(emails)}`;
         const userIdByEmail = new Map(users.map((row) => [row.email, row.id]));
         const missing = emails.filter((email) => !userIdByEmail.has(email));
 
@@ -59,14 +65,27 @@ export async function PUT(event) {
         });
         const targets = deleteTargets.map((item) => ({
             ...item,
-            ownerUserId: userIdByEmail.get(item.owner_email),
+            ownerUserId: item.owner_email === undefined ? null : userIdByEmail.get(item.owner_email),
         }));
-        const ownerIds = [...new Set([...upsertItems, ...targets].map((item) => item.ownerUserId))];
-        const existingCollections = await sql`
-            SELECT id, owner_user_id, slug, nanoid
-              FROM collections
-             WHERE owner_user_id IN ${sql(ownerIds)}
-        `;
+        const ownerIds = [
+            ...new Set(
+                [...upsertItems, ...targets]
+                    .map((item) => item.ownerUserId)
+                    .filter((ownerUserId) => ownerUserId !== null),
+            ),
+        ];
+        const deleteNanoids = targets.flatMap((item) => (item.nanoid === undefined ? [] : [item.nanoid]));
+        // A nanoid target carries no owner, so its row is loaded by nanoid. The
+        // ANY form accepts an empty array, which happens when one side is unused.
+        const existingCollections =
+            ownerIds.length === 0 && deleteNanoids.length === 0
+                ? []
+                : await sql`
+                      SELECT id, owner_user_id, slug, nanoid
+                        FROM collections
+                       WHERE owner_user_id = ANY(${ownerIds}::text[])
+                          OR nanoid::text = ANY(${deleteNanoids}::text[])
+                  `;
         const collectionIds = existingCollections.map((row) => row.id);
         const existingItems =
             collectionIds.length === 0

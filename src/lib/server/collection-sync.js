@@ -179,7 +179,9 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
             continue;
         }
 
-        if (existing.owner_user_id !== target.ownerUserId) {
+        // A nanoid identifies the collection alone. The owner is only compared
+        // when the target carries one, because a slug is resolved through it.
+        if (target.ownerUserId != null && existing.owner_user_id !== target.ownerUserId) {
             throw new SyncError(409, `collection ${target.nanoid ?? target.slug} belongs to another owner`);
         }
 
