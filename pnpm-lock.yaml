@@ -17,6 +17,9 @@ importers:
       '@aws-sdk/lib-storage':
         specifier: ~3.1185.0
         version: 3.1185.0(@aws-sdk/client-s3@3.1185.0)
+      '@floating-ui/dom':
+        specifier: ~1.8.0
+        version: 1.8.0
       '@modelcontextprotocol/sdk':
         specifier: ~1.30.1
         version: 1.30.1(supports-color@7.2.0)(zod@4.6.7)
@@ -77,6 +80,9 @@ importers:
       svelecte:
         specifier: ~5.4.0
         version: 5.4.0(svelte@5.57.3)
+      svelte-floating-attach:
+        specifier: ~1.0.7
+        version: 1.0.7(@floating-ui/dom@1.8.0)(svelte@5.57.3)
       valibot:
         specifier: ~1.5.0
         version: 1.5.0
@@ -511,6 +517,15 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@floating-ui/core@1.8.0':
+    resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
+
+  '@floating-ui/dom@1.8.0':
+    resolution: {integrity: sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg==}
+
+  '@floating-ui/utils@0.2.12':
+    resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
   '@hono/node-server@2.1.6':
     resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}
@@ -2887,6 +2902,12 @@ packages:
       svelte:
         optional: true
 
+  svelte-floating-attach@1.0.7:
+    resolution: {integrity: sha512-cTHqWUsYSOz5eahfYn1GVXcE9HzkOpYk2UOAvdJPQa9i9q1jfwbhgkh5NWe8Bg1HFrGI3w5np43riuDty96GhQ==}
+    peerDependencies:
+      '@floating-ui/dom': ^1.6.0
+      svelte: ^5.29.0
+
   svelte@5.57.3:
     resolution: {integrity: sha512-5mAftM3SoDV9X0zdF386F9p2pv8iKOwi/KfBS1XnBAkVCKFzVOLHUoa8iGWAt4buoicLmyWVRpuuD5wplXOQsg==}
     engines: {node: '>=18'}
@@ -3581,6 +3602,17 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@floating-ui/core@1.8.0':
+    dependencies:
+      '@floating-ui/utils': 0.2.12
+
+  '@floating-ui/dom@1.8.0':
+    dependencies:
+      '@floating-ui/core': 1.8.0
+      '@floating-ui/utils': 0.2.12
+
+  '@floating-ui/utils@0.2.12': {}
 
   '@hono/node-server@2.1.6(hono@4.13.17)':
     dependencies:
@@ -5861,6 +5893,11 @@ snapshots:
       postcss-selector-parser: 7.1.7
       semver: 7.8.5
     optionalDependencies:
+      svelte: 5.57.3
+
+  svelte-floating-attach@1.0.7(@floating-ui/dom@1.8.0)(svelte@5.57.3):
+    dependencies:
+      '@floating-ui/dom': 1.8.0
       svelte: 5.57.3
 
   svelte@5.57.3:

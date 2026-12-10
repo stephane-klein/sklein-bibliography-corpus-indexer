@@ -460,6 +460,8 @@
   "collection_nanoid_copied": "copied",
   "collection_nanoid_copy_failed": "copy failed",
   "collection_nanoid_copy_label": "Copy the collection identifier",
+  "collection_nanoid_help": "Give this code to the AI agent to search only in this collection.",
+  "collection_nanoid_help_label": "Show help about this collection code",
   "nav_invitations": "Invitations",
   "invitations_title": "Invitations",
   "invitations_quota_unlimited": "You can create unlimited invitations.",
