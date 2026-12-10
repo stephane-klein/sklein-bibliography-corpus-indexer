@@ -249,7 +249,7 @@ export async function PUT(event) {
             await applyUserSync(tx, plan);
 
             const users = await tx`
-                SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
+                SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
                 FROM users ORDER BY created_at, id
             `;
 

@@ -1,0 +1,22 @@
+en:
+  subject: "{{ inviter_name }} invited you to join Sklein Bibliography Corpus Indexer"
+  text: |
+    Hello {{ firstname }},
+
+    {{ inviter_name }} invited you to join Sklein Bibliography Corpus Indexer.
+    Open this link to create your account:
+    {{ link }}
+
+    This link expires in {{ expires_in_days }} days.
+    If you did not expect this invitation, you can ignore this email.
+fr:
+  subject: "{{ inviter_name }} vous invite à rejoindre Sklein Bibliography Corpus Indexer"
+  text: |
+    Bonjour {{ firstname }},
+
+    {{ inviter_name }} vous invite à rejoindre Sklein Bibliography Corpus Indexer.
+    Ouvrez ce lien pour créer votre compte :
+    {{ link }}
+
+    Ce lien expire dans {{ expires_in_days }} jours.
+    Si vous n'attendiez pas cette invitation, vous pouvez ignorer cet e-mail.

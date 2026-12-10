@@ -48,7 +48,16 @@ const userUpsertJson = annotate(stripSchemaMeta(toJsonSchema(userFieldsSchema)),
 const userCreateJson = { ...userUpsertJson, required: [] };
 const userPatchJson = annotate(stripSchemaMeta(toJsonSchema(userPatchSchema)), {
     required: [],
-    props: { ...upsertAnnotations, is_active: { description: "Whether the account is active" } },
+    props: {
+        ...upsertAnnotations,
+        is_active: { description: "Whether the account is active" },
+        invitation_quota: {
+            type: "integer",
+            minimum: -1,
+            description: "Active invitations allowed: -1 unlimited, 0 forbidden, N invitations",
+            example: 5,
+        },
+    },
 });
 
 // The sync payload accepts the same fields as the single-user upsert plus a
@@ -785,6 +794,12 @@ export function GET() {
                         oidc_issuer: { type: "string", nullable: true, example: "https://auth.example.com" },
                         oidc_subject: { type: "string", nullable: true, example: "johndoe" },
                         is_active: { type: "boolean", example: true },
+                        invitation_quota: {
+                            type: "integer",
+                            minimum: -1,
+                            example: 5,
+                            description: "Active invitations allowed: -1 unlimited, 0 forbidden, N invitations",
+                        },
                         created_at: { type: "string", format: "date-time", example: "2026-07-11T09:00:00+02:00" },
                         updated_at: { type: "string", format: "date-time", example: "2026-07-11T09:00:00+02:00" },
                     },

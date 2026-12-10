@@ -5,6 +5,7 @@ import { paraglideMiddleware } from "#lib/paraglide/server.js";
 import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth/index.js";
 import { logger } from "#lib/server/logger.js";
 import { renderDuration } from "#lib/server/metrics.js";
+import { sql } from "#lib/server/pg.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
 import { runWithMetrics as runWithS3Metrics, summarize as summarizeS3Metrics } from "#lib/server/s3-metrics.js";
 import { installShutdown } from "#lib/server/lifecycle.js";
@@ -83,6 +84,33 @@ async function authHandle({ event, resolve }) {
     return response;
 }
 
+// The invitation link opens in the language chosen by the inviter. The form
+// then offers a preferred language field, preset to that value, for the account.
+// The paraglide middleware runs after this handler, so it renders the current
+// request in the invitation language.
+async function acceptInvitationLocaleHandle({ event, resolve }) {
+    if (!event.url.pathname.startsWith("/invitations/accept/")) {
+        return resolve(event);
+    }
+
+    const token = event.params.token;
+    if (!token) {
+        return resolve(event);
+    }
+
+    const [invitation] = await sql`
+        SELECT locale FROM invitations WHERE token = ${token}
+    `;
+    const locale = toLocale(invitation?.locale);
+
+    if (locale) {
+        event.locals.effectiveLocale = locale;
+        event.cookies.set(LOCALE_COOKIE, locale, COOKIE_OPTS);
+    }
+
+    return resolve(event);
+}
+
 const paraglideHandle = ({ event, resolve }) =>
     paraglideMiddleware(event.request, ({ request, locale }) => {
         event.request = request;
@@ -149,7 +177,13 @@ async function requestHandler({ event, resolve }) {
     return response;
 }
 
-export const handle = sequence(requestHandler, metricsHandle, authHandle, paraglideHandle);
+export const handle = sequence(
+    requestHandler,
+    metricsHandle,
+    authHandle,
+    acceptInvitationLocaleHandle,
+    paraglideHandle,
+);
 
 export function handleError({ kind, error, event }) {
     const status = kind === "framework" ? error.status : undefined;

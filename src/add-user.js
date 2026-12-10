@@ -2,6 +2,7 @@
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { hashPassword, generateId } from "./lib/server/auth/index.js";
+import { parseInvitationQuota } from "./lib/server/invitations.js";
 import { logger } from "./lib/server/logger.js";
 import { sql, waitForDb } from "./lib/server/pg.js";
 
@@ -33,6 +34,11 @@ const argv = yargs(hideBin(process.argv))
         type: "string",
         description: "OIDC subject identifier",
     })
+    .option("invitation-quota", {
+        type: "string",
+        default: "0",
+        description: "Active invitations the user may have: a number, or 'unlimited' (default 0)",
+    })
     .check((argv) => {
         if (argv["oidc-issuer"] && !argv["oidc-subject"]) {
             throw new Error("--oidc-subject is required when --oidc-issuer is provided");
@@ -45,6 +51,13 @@ const argv = yargs(hideBin(process.argv))
         return true;
     })
     .parse();
+
+const invitationQuota = parseInvitationQuota(argv["invitation-quota"]);
+
+if (!invitationQuota.ok) {
+    logger.error({ value: argv["invitation-quota"] }, "Invalid invitation quota: use a number or 'unlimited'");
+    process.exit(1);
+}
 
 await waitForDb();
 
@@ -72,8 +85,8 @@ const displayName = argv["display-name"] || argv.email;
 
 logger.info({ email: argv.email, displayName }, "Creating user…");
 
-await sql`INSERT INTO users (id, email, display_name, password_hash, oidc_issuer, oidc_subject)
-          VALUES (${id}, ${argv.email}, ${displayName}, ${passwordHash}, ${(argv["oidc-issuer"] || "").replace(/\/$/, "") || null}, ${argv["oidc-subject"] || null})`;
+await sql`INSERT INTO users (id, email, display_name, password_hash, oidc_issuer, oidc_subject, invitation_quota)
+          VALUES (${id}, ${argv.email}, ${displayName}, ${passwordHash}, ${(argv["oidc-issuer"] || "").replace(/\/$/, "") || null}, ${argv["oidc-subject"] || null}, ${invitationQuota.value})`;
 
 logger.info({ id, email: argv.email }, "User created");
 

@@ -13,6 +13,11 @@ signup:
 loginCode:
   enabled: false
 
+# User invitation page (/invitations) and invitation links. Off by default.
+# Per-user invitation rights are stored in users.invitation_quota.
+invitations:
+  enabled: false
+
 app:
   image:
     repository: ghcr.io/stephane-klein/sklein-bibliography-corpus-indexer

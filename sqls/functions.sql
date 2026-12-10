@@ -905,3 +905,493 @@ $$;
 
 COMMENT ON FUNCTION get_collections_page_data(INT, INT)
     IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds.';
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- User invitations
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- The status order is the contract: revoked wins over accepted, accepted wins
+-- over expired. The quota count and the page both read this function.
+CREATE OR REPLACE FUNCTION invitation_status(
+    _accepted_at timestamp with time zone,
+    _revoked_at timestamp with time zone,
+    _expires_at timestamp with time zone
+) RETURNS text
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    SELECT CASE
+        WHEN _revoked_at IS NOT NULL THEN 'revoked'
+        WHEN _accepted_at IS NOT NULL THEN 'accepted'
+        WHEN _expires_at <= now() THEN 'expired'
+        ELSE 'pending'
+    END;
+$$;
+
+COMMENT ON FUNCTION invitation_status(timestamp with time zone, timestamp with time zone, timestamp with time zone)
+    IS 'Returns revoked, accepted, expired or pending for one invitation; the order is the contract used by the quota count.';
+
+-- Returns the private invitations page: the inviter quota, the invitations
+-- created by the user, and the flat nodes of the user's private branch. The
+-- branch starts at the parent (displayed only as a label) and recurses from
+-- the current user. A sibling of the current user is never returned.
+-- Used by route: src/routes/(private)/invitations/+page.server.js
+CREATE OR REPLACE FUNCTION get_invitations_page_data(_user_id text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH RECURSIVE
+    me AS (
+        SELECT id, display_name, invitation_quota
+        FROM users
+        WHERE id = _user_id
+    ),
+    active_counts AS (
+        SELECT inviter_user_id, count(*)::int AS used
+        FROM invitations
+        WHERE invitation_status(accepted_at, revoked_at, expires_at) IN ('pending', 'accepted')
+        GROUP BY inviter_user_id
+    ),
+    email_send_history AS (
+        SELECT invitation_id,
+               jsonb_agg(
+                   to_char(sent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                   ORDER BY sent_at DESC
+               ) AS sent_at_list
+        FROM invitation_email_sends
+        GROUP BY invitation_id
+    ),
+    parent AS (
+        SELECT i.inviter_user_id AS id, u.display_name, u.invitation_quota
+        FROM invitations i
+        JOIN users u ON u.id = i.inviter_user_id
+        WHERE i.accepted_user_id = _user_id
+        LIMIT 1
+    ),
+    invitations_list AS (
+        SELECT
+            i.id,
+            i.firstname,
+            i.lastname,
+            i.email,
+            i.phone,
+            i.locale,
+            i.token,
+            i.granted_invitation_quota,
+            i.created_at,
+            i.expires_at,
+            i.accepted_at,
+            i.accepted_user_id,
+            i.revoked_at,
+            invitation_status(i.accepted_at, i.revoked_at, i.expires_at) AS status,
+            accepted_user.display_name AS accepted_display_name,
+            accepted_user.invitation_quota AS accepted_user_quota,
+            COALESCE(ac.used, 0) AS accepted_user_used,
+            es.sent_at_list AS email_sends
+        FROM invitations i
+        LEFT JOIN users accepted_user ON accepted_user.id = i.accepted_user_id
+        LEFT JOIN active_counts ac ON ac.inviter_user_id = i.accepted_user_id
+        LEFT JOIN email_send_history es ON es.invitation_id = i.id
+        WHERE i.inviter_user_id = _user_id
+    ),
+    seeds AS (
+        SELECT
+            'user:' || parent.id AS node_key,
+            NULL::text AS parent_key,
+            'parent'::text AS kind,
+            parent.display_name AS label,
+            NULL::text AS status,
+            NULL::text AS user_id,
+            NULL::timestamptz AS invited_at,
+            parent.invitation_quota AS quota,
+            COALESCE(ac.used, 0) AS used,
+            CASE
+                WHEN parent.invitation_quota = -1 THEN NULL
+                ELSE GREATEST(parent.invitation_quota - COALESCE(ac.used, 0), 0)
+            END AS remaining,
+            parent.invitation_quota = -1 AS unlimited,
+            ARRAY['0']::text[] AS path
+        FROM parent
+        LEFT JOIN active_counts ac ON ac.inviter_user_id = parent.id
+        UNION ALL
+        SELECT
+            'user:' || me.id,
+            CASE WHEN parent.id IS NULL THEN NULL ELSE 'user:' || parent.id END,
+            'me',
+            me.display_name,
+            NULL::text,
+            me.id,
+            NULL::timestamptz,
+            me.invitation_quota,
+            COALESCE(ac.used, 0),
+            CASE
+                WHEN me.invitation_quota = -1 THEN NULL
+                ELSE GREATEST(me.invitation_quota - COALESCE(ac.used, 0), 0)
+            END,
+            me.invitation_quota = -1,
+            CASE WHEN parent.id IS NULL THEN ARRAY['1']::text[] ELSE ARRAY['0', '1']::text[] END
+        FROM me
+        LEFT JOIN parent ON TRUE
+        LEFT JOIN active_counts ac ON ac.inviter_user_id = me.id
+    ),
+    tree AS (
+        SELECT * FROM seeds
+        UNION ALL
+        SELECT
+            child.node_key,
+            child.parent_key,
+            child.kind,
+            child.label,
+            child.status,
+            child.user_id,
+            child.invited_at,
+            child.quota,
+            child.used,
+            child.remaining,
+            child.unlimited,
+            t.path || child.sort_key
+        FROM tree t
+        CROSS JOIN LATERAL (
+            SELECT
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN 'user:' || i.accepted_user_id
+                    ELSE 'invitation:' || i.id
+                END AS node_key,
+                t.node_key AS parent_key,
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN 'user'
+                    ELSE 'invitation'
+                END AS kind,
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN accepted_user.display_name
+                    ELSE i.firstname || ' ' || i.lastname
+                END AS label,
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN NULL
+                    ELSE invitation_status(i.accepted_at, i.revoked_at, i.expires_at)
+                END AS status,
+                i.accepted_user_id AS user_id,
+                i.created_at AS invited_at,
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN accepted_user.invitation_quota
+                    ELSE i.granted_invitation_quota
+                END AS quota,
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN COALESCE(ac.used, 0)
+                    ELSE NULL
+                END AS used,
+                CASE
+                    WHEN i.accepted_user_id IS NULL THEN NULL
+                    WHEN accepted_user.invitation_quota = -1 THEN NULL
+                    ELSE GREATEST(accepted_user.invitation_quota - COALESCE(ac.used, 0), 0)
+                END AS remaining,
+                CASE
+                    WHEN i.accepted_user_id IS NOT NULL THEN accepted_user.invitation_quota = -1
+                    ELSE i.granted_invitation_quota = -1
+                END AS unlimited,
+                ARRAY[
+                    to_char(i.created_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS'),
+                    lpad(i.id::text, 20, '0')
+                ]::text[] AS sort_key
+            FROM invitations i
+            LEFT JOIN users accepted_user ON accepted_user.id = i.accepted_user_id
+            LEFT JOIN active_counts ac ON ac.inviter_user_id = i.accepted_user_id
+            WHERE i.inviter_user_id = t.user_id
+        ) child
+    )
+    SELECT jsonb_build_object(
+        'me', (
+            SELECT jsonb_build_object(
+                'id', me.id,
+                'display_name', me.display_name,
+                'quota', me.invitation_quota,
+                'used', COALESCE(ac.used, 0),
+                'remaining', CASE
+                    WHEN me.invitation_quota = -1 THEN NULL
+                    ELSE GREATEST(me.invitation_quota - COALESCE(ac.used, 0), 0)
+                END,
+                'unlimited', me.invitation_quota = -1
+            )
+            FROM me
+            LEFT JOIN active_counts ac ON ac.inviter_user_id = me.id
+        ),
+        'parent', (
+            SELECT jsonb_build_object('id', parent.id, 'display_name', parent.display_name)
+            FROM parent
+        ),
+        'invitations', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'id', i.id,
+                'firstname', i.firstname,
+                'lastname', i.lastname,
+                'email', i.email,
+                'phone', i.phone,
+                'locale', i.locale,
+                'token', i.token,
+                'granted_invitation_quota', i.granted_invitation_quota,
+                'status', i.status,
+                'created_at', to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'expires_at', to_char(i.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'accepted_at', to_char(i.accepted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'revoked_at', to_char(i.revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'accepted_display_name', i.accepted_display_name,
+                'email_sends', COALESCE(i.email_sends, '[]'::jsonb),
+                'accepted_user', CASE
+                    WHEN i.accepted_user_id IS NULL THEN NULL
+                    ELSE jsonb_build_object(
+                        'quota', i.accepted_user_quota,
+                        'used', i.accepted_user_used,
+                        'remaining', CASE
+                            WHEN i.accepted_user_quota = -1 THEN NULL
+                            ELSE GREATEST(i.accepted_user_quota - i.accepted_user_used, 0)
+                        END,
+                        'unlimited', i.accepted_user_quota = -1
+                    )
+                END
+            ) ORDER BY i.created_at DESC, i.id DESC)
+            FROM invitations_list i
+        ), '[]'::jsonb),
+        'tree_nodes', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'node_key', t.node_key,
+                'parent_key', t.parent_key,
+                'kind', t.kind,
+                'label', t.label,
+                'status', t.status,
+                'invited_at', to_char(t.invited_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'quota', t.quota,
+                'used', t.used,
+                'remaining', t.remaining,
+                'unlimited', t.unlimited
+            ) ORDER BY t.path)
+            FROM tree t
+        ), '[]'::jsonb)
+    );
+$$;
+
+COMMENT ON FUNCTION get_invitations_page_data(text)
+    IS 'Returns the quota, the invitations created by one user and the flat nodes of that user private branch as one JSONB document.';
+
+-- Creates one invitation for a user. The row lock on users serializes two
+-- creations by the same user, so the quota cannot be exceeded by a race.
+-- The granted quota is capped by the inviter quota: an inviter limited to N
+-- cannot grant unlimited (-1) or more than N to the invited person.
+-- Used by route: src/routes/(private)/invitations/+page.server.js
+CREATE OR REPLACE FUNCTION create_invitation(
+    _inviter_user_id text,
+    _firstname text,
+    _lastname text,
+    _email text,
+    _phone text,
+    _locale text,
+    _granted_invitation_quota integer
+) RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    _quota integer;
+    _used integer;
+    _invitation invitations%ROWTYPE;
+BEGIN
+    SELECT invitation_quota
+    INTO _quota
+    FROM users
+    WHERE id = _inviter_user_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'inviter_not_found');
+    END IF;
+
+    IF _firstname IS NULL
+       OR _lastname IS NULL
+       OR BTRIM(_firstname) = ''
+       OR BTRIM(_lastname) = '' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'name_required');
+    END IF;
+
+    IF _granted_invitation_quota IS NULL OR _granted_invitation_quota < -1 THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'invalid_quota');
+    END IF;
+
+    IF _quota <> -1
+       AND (_granted_invitation_quota = -1 OR _granted_invitation_quota > _quota) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'grant_exceeds_quota');
+    END IF;
+
+    IF _quota <> -1 THEN
+        SELECT count(*)::int
+        INTO _used
+        FROM invitations
+        WHERE inviter_user_id = _inviter_user_id
+          AND invitation_status(accepted_at, revoked_at, expires_at) IN ('pending', 'accepted');
+
+        IF _used >= _quota THEN
+            RETURN jsonb_build_object('ok', false, 'reason', 'quota_exhausted');
+        END IF;
+    END IF;
+
+    INSERT INTO invitations (
+        inviter_user_id,
+        firstname,
+        lastname,
+        email,
+        phone,
+        locale,
+        granted_invitation_quota
+    )
+    VALUES (
+        _inviter_user_id,
+        BTRIM(_firstname),
+        BTRIM(_lastname),
+        NULLIF(BTRIM(_email), ''),
+        NULLIF(BTRIM(_phone), ''),
+        _locale,
+        _granted_invitation_quota
+    )
+    RETURNING * INTO _invitation;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'invitation', jsonb_build_object(
+            'id', _invitation.id,
+            'token', _invitation.token,
+            'expires_at', to_char(_invitation.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION create_invitation(text, text, text, text, text, text, integer)
+    IS 'Creates one invitation after checking the inviter quota and the granted quota cap; returns ok=false with a stable reason when refused.';
+
+-- Used by route: src/routes/(public)/invitations/accept/[token]/+page.server.js
+CREATE OR REPLACE FUNCTION get_invitation_accept_page_data(_token text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    SELECT COALESCE((
+        SELECT jsonb_build_object(
+            'found', true,
+            'status', invitation_status(i.accepted_at, i.revoked_at, i.expires_at),
+            'firstname', i.firstname,
+            'lastname', i.lastname,
+            'email', i.email,
+            'inviter_display_name', u.display_name,
+            'granted_invitation_quota', i.granted_invitation_quota
+        )
+        FROM invitations i
+        JOIN users u ON u.id = i.inviter_user_id
+        WHERE i.token = _token
+    ), jsonb_build_object('found', false));
+$$;
+
+COMMENT ON FUNCTION get_invitation_accept_page_data(text)
+    IS 'Returns the public fields of one invitation by token, or found=false, as one JSONB document.';
+
+-- Accepts one invitation: creates the account with the granted quota and the
+-- language chosen on the page, marks the invitation accepted and returns the
+-- new user. The invitation row lock makes the check and the update atomic, so
+-- one link creates one account.
+-- Used by route: src/routes/(public)/invitations/accept/[token]/+page.server.js
+CREATE OR REPLACE FUNCTION accept_invitation(
+    _token text,
+    _user_id text,
+    _email text,
+    _display_name text,
+    _password_hash text,
+    _locale text
+) RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    _invitation invitations%ROWTYPE;
+    _status text;
+    _account_email text;
+    _account_display_name text;
+BEGIN
+    SELECT *
+    INTO _invitation
+    FROM invitations
+    WHERE token = _token
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'invalid_token');
+    END IF;
+
+    _status := invitation_status(_invitation.accepted_at, _invitation.revoked_at, _invitation.expires_at);
+
+    IF _status <> 'pending' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', _status);
+    END IF;
+
+    _account_email := BTRIM(_email);
+    _account_display_name := BTRIM(_display_name);
+
+    IF _invitation.email IS NOT NULL
+       AND lower(_account_email) <> lower(_invitation.email) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'email_mismatch');
+    END IF;
+
+    IF _invitation.email IS NOT NULL THEN
+        _account_email := _invitation.email;
+    END IF;
+
+    IF _account_email IS NULL OR _account_email = '' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'email_required');
+    END IF;
+
+    IF _account_display_name IS NULL OR _account_display_name = '' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'display_name_required');
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(_account_email)) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'email_taken');
+    END IF;
+
+    BEGIN
+        INSERT INTO users (
+            id,
+            email,
+            display_name,
+            password_hash,
+            locale,
+            invitation_quota
+        )
+        VALUES (
+            _user_id,
+            _account_email,
+            _account_display_name,
+            _password_hash,
+            _locale,
+            _invitation.granted_invitation_quota
+        );
+    EXCEPTION WHEN unique_violation THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'email_taken');
+    END;
+
+    UPDATE invitations
+    SET accepted_at = now(),
+        accepted_user_id = _user_id
+    WHERE id = _invitation.id;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'user', jsonb_build_object(
+            'id', _user_id,
+            'email', _account_email,
+            'display_name', _account_display_name,
+            'locale', _locale
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION accept_invitation(text, text, text, text, text, text)
+    IS 'Creates the invited account with the chosen language and marks the invitation accepted; returns ok=false with a stable reason when refused.';

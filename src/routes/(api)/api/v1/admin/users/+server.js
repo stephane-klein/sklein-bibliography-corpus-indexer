@@ -15,14 +15,14 @@ export async function GET(event) {
 
     const users = cursorParam
         ? await sql`
-              SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
+              SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
               FROM users
               WHERE (created_at, id) > (${JSON.parse(Buffer.from(cursorParam, "base64").toString()).created_at}, ${JSON.parse(Buffer.from(cursorParam, "base64").toString()).id})
               ORDER BY created_at, id
               LIMIT ${pageSize + 1}
           `
         : await sql`
-              SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
+              SELECT id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
               FROM users
               ORDER BY created_at, id
               LIMIT ${pageSize + 1}
@@ -93,7 +93,7 @@ export async function POST(event) {
         INSERT INTO users (id, email, display_name, password_hash, oidc_issuer, oidc_subject)
         VALUES (${id}, ${emailTrim || null}, ${displayName}, ${passwordHash},
                 ${oidcIssuer || null}, ${oidcSubject || null})
-        RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
+        RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
     `;
 
     return Response.json(
@@ -157,7 +157,7 @@ export async function PUT(event) {
             INSERT INTO users (id, email, display_name, password_hash, oidc_issuer, oidc_subject)
             VALUES (${id}, ${email}, ${displayName}, ${passwordHash},
                     ${oidcIssuer || null}, ${oidcSubject || null})
-            RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
+            RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
         `;
     } else {
         [user] = await sql`
@@ -167,7 +167,7 @@ export async function PUT(event) {
                 oidc_issuer   = ${oidcIssuer || null},
                 oidc_subject  = ${oidcSubject || null}
             WHERE email = ${email}
-            RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, created_at, updated_at
+            RETURNING id, email, display_name, oidc_issuer, oidc_subject, is_active, invitation_quota, created_at, updated_at
         `;
     }
 

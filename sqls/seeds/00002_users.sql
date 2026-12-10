@@ -1,13 +1,15 @@
 -- Development only: demo account advertised in README.md.
-INSERT INTO users (id, email, display_name, password_hash)
+-- Alice can invite without limit so /invitations works on a fresh database.
+INSERT INTO users (id, email, display_name, password_hash, invitation_quota)
 VALUES (
        'demo-alice',
        'alice@example.com',
        'Alice Admin',
         -- Hash generated with: pnpm hash-password --password=password123
-       '$argon2id$v=19$m=19456,t=2,p=1$KlukUlRCFfykfEyMKpdA4g$+zLFSTnpz9OXyXGwmfydrWvxa0D2iFd4hYp0Zc5V/hQ'
+       '$argon2id$v=19$m=19456,t=2,p=1$KlukUlRCFfykfEyMKpdA4g$+zLFSTnpz9OXyXGwmfydrWvxa0D2iFd4hYp0Zc5V/hQ',
+       -1
 )
-  ON CONFLICT (email) DO NOTHING;
+  ON CONFLICT (email) DO UPDATE SET invitation_quota = EXCLUDED.invitation_quota;
 
 INSERT INTO api_tokens (id, user_id, name, token_hash, expires_at)
 (

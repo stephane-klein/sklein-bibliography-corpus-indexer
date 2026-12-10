@@ -1,0 +1,330 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { generateId } from "../../src/lib/server/auth/index.js";
+
+const hasDatabase = Boolean(process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL);
+const { sql } = hasDatabase ? await import("../../src/lib/server/pg.js") : { sql: null };
+
+class Rollback extends Error {}
+
+async function withRollback(callback) {
+    if (!hasDatabase) return;
+
+    try {
+        await sql.begin(async (tx) => {
+            await callback(tx);
+            throw new Rollback();
+        });
+    } catch (error) {
+        if (!(error instanceof Rollback)) throw error;
+    }
+}
+
+async function createUser(
+    tx,
+    { id = generateId(), email = `${id}@example.com`, displayName = "Test User", quota = 0 },
+) {
+    await tx`
+        INSERT INTO users (id, email, display_name, invitation_quota)
+        VALUES (${id}, ${email}, ${displayName}, ${quota})
+    `;
+    return id;
+}
+
+async function createInvitation(
+    tx,
+    inviterId,
+    { firstname = "Jane", lastname = "Doe", email = null, locale = null, granted = 0 } = {},
+) {
+    const [row] = await tx.unsafe(
+        `SELECT create_invitation(
+            _inviter_user_id => $1::text,
+            _firstname => $2::text,
+            _lastname => $3::text,
+            _email => $4::text,
+            _phone => $5::text,
+            _locale => $6::text,
+            _granted_invitation_quota => $7::int
+        ) AS data`,
+        [inviterId, firstname, lastname, email, null, locale, granted],
+    );
+    return row.data;
+}
+
+async function acceptInvitation(
+    tx,
+    token,
+    { email, displayName = "Invited User", userId = generateId(), locale = "en" } = {},
+) {
+    const [row] = await tx.unsafe(
+        `SELECT accept_invitation(
+            _token => $1::text,
+            _user_id => $2::text,
+            _email => $3::text,
+            _display_name => $4::text,
+            _password_hash => $5::text,
+            _locale => $6::text
+        ) AS data`,
+        [token, userId, email, displayName, null, locale],
+    );
+    return { data: row.data, userId };
+}
+
+test.after(async () => {
+    await sql?.end({ timeout: 5 });
+});
+
+test(
+    "the quota counts pending and accepted invitations, not expired or revoked ones",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const inviterId = await createUser(tx, { quota: 1 });
+
+            const first = await createInvitation(tx, inviterId);
+            assert.equal(first.ok, true);
+
+            const second = await createInvitation(tx, inviterId);
+            assert.equal(second.reason, "quota_exhausted");
+
+            await tx`UPDATE invitations SET revoked_at = now() WHERE id = ${first.invitation.id}::bigint`;
+
+            const third = await createInvitation(tx, inviterId);
+            assert.equal(third.ok, true);
+
+            await tx`UPDATE invitations SET expires_at = now() - interval '1 day' WHERE id = ${third.invitation.id}::bigint`;
+
+            const fourth = await createInvitation(tx, inviterId);
+            assert.equal(fourth.ok, true);
+
+            const acceptedUserId = await createUser(tx, {});
+            await tx`
+            UPDATE invitations
+            SET accepted_at = now(),
+                accepted_user_id = ${acceptedUserId}
+            WHERE id = ${fourth.invitation.id}::bigint
+        `;
+
+            const fifth = await createInvitation(tx, inviterId);
+            assert.equal(fifth.reason, "quota_exhausted");
+        });
+    },
+);
+
+test("a limited inviter cannot grant more than its own quota", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 2 });
+
+        assert.equal((await createInvitation(tx, inviterId, { granted: 3 })).reason, "grant_exceeds_quota");
+        assert.equal((await createInvitation(tx, inviterId, { granted: -1 })).reason, "grant_exceeds_quota");
+        assert.equal((await createInvitation(tx, inviterId, { granted: 2 })).ok, true);
+        assert.equal((await createInvitation(tx, inviterId, { granted: 0, firstname: "  " })).reason, "name_required");
+    });
+});
+
+test("an unlimited inviter can grant unlimited", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: -1 });
+        const result = await createInvitation(tx, inviterId, { granted: -1 });
+
+        assert.equal(result.ok, true);
+    });
+});
+
+test("accepting an invitation creates the account with the granted quota once", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        const invitation = await createInvitation(tx, inviterId, { email: "bob@example.com", granted: 2 });
+
+        const mismatch = await acceptInvitation(tx, invitation.invitation.token, { email: "eve@example.com" });
+        assert.equal(mismatch.data.reason, "email_mismatch");
+
+        const accepted = await acceptInvitation(tx, invitation.invitation.token, { email: "bob@example.com" });
+        assert.equal(accepted.data.ok, true);
+
+        const [user] = await tx`
+            SELECT email, invitation_quota
+            FROM users
+            WHERE id = ${accepted.userId}
+        `;
+        assert.equal(user.email, "bob@example.com");
+        assert.equal(user.invitation_quota, 2);
+
+        const again = await acceptInvitation(tx, invitation.invitation.token, { email: "bob@example.com" });
+        assert.equal(again.data.reason, "accepted");
+    });
+});
+
+test("the preselected invitation language becomes the account language", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        const invitation = await createInvitation(tx, inviterId, { email: "lang@example.com", locale: "fr" });
+
+        const accepted = await acceptInvitation(tx, invitation.invitation.token, {
+            email: "lang@example.com",
+            locale: "fr",
+        });
+        assert.equal(accepted.data.ok, true);
+        assert.equal(accepted.data.user.locale, "fr");
+
+        const [user] = await tx`SELECT locale FROM users WHERE id = ${accepted.userId}`;
+        assert.equal(user.locale, "fr");
+    });
+});
+
+test("the accepted account uses the language chosen on the page", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        const invitation = await createInvitation(tx, inviterId, {
+            email: "lang-choice@example.com",
+            locale: "fr",
+        });
+
+        const accepted = await acceptInvitation(tx, invitation.invitation.token, {
+            email: "lang-choice@example.com",
+            locale: "en",
+        });
+        assert.equal(accepted.data.ok, true);
+        assert.equal(accepted.data.user.locale, "en");
+
+        const [user] = await tx`SELECT locale FROM users WHERE id = ${accepted.userId}`;
+        assert.equal(user.locale, "en");
+    });
+});
+
+test("the page data returns every invitation email send date", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        const invitation = await createInvitation(tx, inviterId, { email: "send@example.com" });
+
+        await tx`
+            INSERT INTO invitation_email_sends (invitation_id, recipient, sent_at)
+            VALUES (${invitation.invitation.id}::bigint, 'send@example.com', now() - interval '1 day')
+        `;
+        await tx`
+            INSERT INTO invitation_email_sends (invitation_id, recipient)
+            VALUES (${invitation.invitation.id}::bigint, 'send@example.com')
+        `;
+
+        const [row] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [inviterId]);
+        const data = row.data;
+
+        assert.equal(data.invitations[0].email_sends.length, 2);
+        assert.ok(data.invitations[0].email_sends[0] > data.invitations[0].email_sends[1]);
+    });
+});
+
+test("expired and revoked invitations cannot be accepted", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+
+        const expired = await createInvitation(tx, inviterId);
+        await tx`UPDATE invitations SET expires_at = now() - interval '1 day' WHERE id = ${expired.invitation.id}::bigint`;
+        assert.equal(
+            (await acceptInvitation(tx, expired.invitation.token, { email: "expired@example.com" })).data.reason,
+            "expired",
+        );
+
+        const revoked = await createInvitation(tx, inviterId);
+        await tx`UPDATE invitations SET revoked_at = now() WHERE id = ${revoked.invitation.id}::bigint`;
+        assert.equal(
+            (await acceptInvitation(tx, revoked.invitation.token, { email: "revoked@example.com" })).data.reason,
+            "revoked",
+        );
+    });
+});
+
+test("an existing account blocks the invitation acceptance", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        await createUser(tx, { email: "taken@example.com" });
+        const invitation = await createInvitation(tx, inviterId, { email: "taken@example.com" });
+
+        const result = await acceptInvitation(tx, invitation.invitation.token, { email: "taken@example.com" });
+        assert.equal(result.data.reason, "email_taken");
+    });
+});
+
+test("a new invitation is valid for 15 days by default", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 5 });
+        const invitation = await createInvitation(tx, inviterId);
+
+        const [row] = await tx`
+            SELECT extract(epoch FROM (expires_at - created_at))::int AS seconds
+            FROM invitations
+            WHERE id = ${invitation.invitation.id}::bigint
+        `;
+        assert.equal(row.seconds, 15 * 24 * 60 * 60);
+    });
+});
+
+test(
+    "the private tree contains the parent and the current branch, never a sibling",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const parentId = await createUser(tx, { displayName: "Parent User", quota: -1 });
+            const aId = await createUser(tx, { displayName: "A User", quota: 5 });
+            const bId = await createUser(tx, { displayName: "B User", quota: 0 });
+            const cId = await createUser(tx, { displayName: "C User", quota: 0 });
+
+            await tx`
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id)
+            VALUES (${parentId}, 'A', 'User', now(), ${aId})
+        `;
+            await tx`
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id)
+            VALUES (${parentId}, 'B', 'User', now(), ${bId})
+        `;
+            await tx`
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, accepted_at, accepted_user_id)
+            VALUES (${aId}, 'C', 'User', now(), ${cId})
+        `;
+            await tx`
+            INSERT INTO invitations (inviter_user_id, firstname, lastname, locale)
+            VALUES (${aId}, 'D', 'User', 'fr')
+        `;
+
+            const [row] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [aId]);
+            const data = row.data;
+
+            assert.equal(data.parent.id, parentId);
+            assert.equal(data.me.id, aId);
+            assert.equal(data.me.used, 2);
+
+            const meNode = data.tree_nodes.find((node) => node.kind === "me");
+            assert.equal(meNode.quota, 5);
+            assert.equal(meNode.used, 2);
+            assert.equal(meNode.remaining, 3);
+            assert.equal(meNode.unlimited, false);
+
+            const parentNode = data.tree_nodes.find((node) => node.kind === "parent");
+            assert.equal(parentNode.used, 2);
+            assert.equal(parentNode.remaining, null);
+            assert.equal(parentNode.unlimited, true);
+
+            const acceptedInvitation = data.invitations.find((invitation) => invitation.firstname === "C");
+            assert.deepEqual(acceptedInvitation.accepted_user, {
+                quota: 0,
+                used: 0,
+                remaining: 0,
+                unlimited: false,
+            });
+
+            const pendingInvitation = data.invitations.find((invitation) => invitation.firstname === "D");
+            assert.equal(pendingInvitation.accepted_user, null);
+
+            const labels = data.tree_nodes.map((node) => node.label);
+            assert.deepEqual(labels, ["Parent User", "A User", "C User", "D User"]);
+            assert.deepEqual(
+                data.tree_nodes.map((node) => node.kind),
+                ["parent", "me", "user", "invitation"],
+            );
+            assert.equal(data.tree_nodes.at(-1).status, "pending");
+            assert.equal(labels.includes("B User"), false);
+            assert.equal(data.invitations.find((invitation) => invitation.firstname === "D").locale, "fr");
+        });
+    },
+);

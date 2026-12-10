@@ -1,4 +1,4 @@
-import { boolean, email, minLength, object, optional, pipe, string } from "valibot";
+import { boolean, email, integer, minLength, minValue, number, object, optional, pipe, string } from "valibot";
 import { apiTokenSyncSchema } from "#lib/server/api-schemas/api-token.js";
 
 // Field-format rules shared by the admin user create/upsert endpoints and by the
@@ -29,4 +29,5 @@ export const userPatchSchema = object({
     oidc_issuer: optional(string()),
     oidc_subject: optional(string()),
     is_active: optional(boolean()),
+    invitation_quota: optional(pipe(number(), integer(), minValue(-1))),
 });

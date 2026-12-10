@@ -91,6 +91,59 @@ with `login_attempts.action = 'login_code'`.
 Local development enables the code through `.envrc`. The Helm chart exposes
 `loginCode.enabled`, which defaults to `false`.
 
+### Invitations
+
+Invitations are off by default. Set `INVITATIONS_ENABLED=true` to open
+`/invitations` and to accept invitation links. The local `.envrc` and the
+deployment playground enable them.
+
+Each user has `users.invitation_quota`: `-1` allows an unlimited number of
+active invitations, `0` forbids invitations, and `N > 0` allows `N` active
+invitations. An invitation is active while it is pending or accepted. An
+expired or revoked invitation frees its slot.
+
+The page is available only to users whose `invitation_quota` is not `0`. Open
+`/invitations` to create an invitation. The form takes a first name, a last
+name, an optional email, an optional phone, and the language of the invited
+account. The phone number is stored for information only; no SMS is sent. The
+inviter also chooses the invitation rights of the invited person: none, a
+limited number, or unlimited. The granted number cannot exceed the inviter's own
+quota. The invitation email uses the chosen language, and the accepted account
+starts in it. The link is valid for 15 days. When the form has an email, the
+inviter can send the link by email; the link can also be copied from the page or
+from the invitations list.
+
+Each card shows the dates of the invitation emails sent; a resend adds another
+date.
+
+The page lists every invitation with its status (`pending`, `accepted`,
+`expired`, `revoked`) and shows the private invitation tree: the inviter, the
+current account, and all descendants. Siblings are never shown.
+
+The invited person opens the link at `/invitations/accept/<token>`. The page
+opens in the invitation language. The form has a preferred language field,
+preset to that language; the chosen language is saved in the new account's
+preferences. The email comes from the invitation, or the person enters it when
+the invitation has none. The password is optional: without a password, the
+person signs in with a magic link sent by email. Accepting an invitation works
+even when `SIGNUP_ENABLED=false`.
+
+Manage invitation rights:
+
+```bash
+$ pnpm add-user --email=user@example.com --invitation-quota=unlimited
+$ pnpm set-invitation-quota --email=user@example.com --quota=5
+$ pnpm set-invitation-quota --email=user@example.com --quota=0
+```
+
+The admin API also accepts `invitation_quota` in `PATCH /api/v1/admin/users/{id}`
+(`-1` means unlimited). The user upsert (`PUT`) and the bulk sync do not change
+the quota, so a GitOps reconciliation cannot reset it by accident.
+
+When `INVITATIONS_ENABLED` is off, `/invitations` and
+`/invitations/accept/<token>` return 404. Existing rows and rights remain in the
+database.
+
 ### Web application environment variables
 
 The web application reads these variables at runtime. The defaults apply when a
@@ -123,8 +176,8 @@ variable is unset or empty.
     settings for Authelia. No default; sign-in stays disabled when one of them is
     missing.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN` — public origin of the site. It
-    builds the OIDC callback URL and the citation URLs returned by the MCP
-    server. Default `http://localhost:5173`.
+    builds the OIDC callback URL, the invitation links and the citation URLs
+    returned by the MCP server. Default `http://localhost:5173`.
   - `LOGIN_MAX_ATTEMPTS` — failed sign-in attempts allowed per IP address and
     per email address. Default `5`.
   - `LOGIN_WINDOW_MS` — window of the sign-in throttle, in milliseconds. Default
@@ -134,6 +187,9 @@ variable is unset or empty.
   - `LOGIN_CODE_ENABLED` — adds a 6-digit code to the sign-in email. Only the
     literal `true` opens it; any other value, or an unset variable, keeps it
     closed. Default empty.
+  - `INVITATIONS_ENABLED` — user invitations and the `/invitations` page. Only
+    the literal `true` opens them; any other value, or an unset variable, keeps
+    them closed. Default empty.
 - **Mail**
   - `SMTP_HOST` — SMTP host. Default empty, which disables email sending.
   - `SMTP_PORT` — SMTP port. Default `587`.

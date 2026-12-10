@@ -1,5 +1,5 @@
 // The public origin of the application. It builds the absolute links sent by
-// email (password reset, magic login) and the OIDC redirect URI.
+// email (password reset, magic login, invitations) and the OIDC redirect URI.
 //
 // Never derive it from a request header: a client controls `Origin`, so a link
 // built from it would send the token to the client's host.

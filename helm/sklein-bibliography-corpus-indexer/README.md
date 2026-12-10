@@ -359,6 +359,20 @@ $ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stepha
 
 The `loginCode.enabled` value defaults to `false`.
 
+### Invitations
+
+The invitation page is off by default. Set `invitations.enabled=true` to expose `/invitations` and to accept invitation links. The page appears only for users whose `invitation_quota` is not `0`.
+
+Open it with:
+
+```bash
+$ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stephane-klein/charts/sklein-bibliography-corpus-indexer \
+    --namespace sklein-bibliography-corpus-indexer \
+    --set invitations.enabled=true
+```
+
+The `invitations.enabled` value defaults to `false`. Change a user's invitation rights with `PATCH /api/v1/admin/users/{id}` or with `pnpm set-invitation-quota --email=... --quota=unlimited`.
+
 ### Tech info popup
 
 The popup at the bottom of the page shows the build date and the Git commit

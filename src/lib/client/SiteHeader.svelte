@@ -5,6 +5,8 @@
     let { user, extra } = $props();
 
     const signupEnabled = $derived(page.data.signupEnabled ?? false);
+    const invitationsEnabled = $derived(page.data.invitationsEnabled ?? false);
+    const canInvite = $derived(page.data.canInvite ?? false);
 
     function isActive(href) {
         return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
@@ -36,6 +38,15 @@
                         class:active={isActive("/documents")}
                         aria-current={isActive("/documents") ? "page" : undefined}>{m.nav_documents()}</a
                     >
+                    {#if invitationsEnabled && canInvite}
+                        |
+                        <a
+                            href="/invitations"
+                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                            class:active={isActive("/invitations")}
+                            aria-current={isActive("/invitations") ? "page" : undefined}>{m.nav_invitations()}</a
+                        >
+                    {/if}
                     |
                     <a
                         href="/my/profile"
