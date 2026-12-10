@@ -62,7 +62,7 @@ export const actions = {
         await startUserSession(cookies, { id: user.userId, locale: user.locale });
         forgetLoginCodeEmail(cookies);
 
-        throw redirect(302, "/documents");
+        throw redirect(302, "/");
     },
 
     resend: async ({ cookies, getClientAddress }) => {

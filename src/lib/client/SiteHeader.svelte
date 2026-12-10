@@ -18,7 +18,7 @@
 <header class="border-b border-gray-300 bg-white">
     <div class="page px-5 py-2 flex flex-wrap items-center justify-between gap-3">
         <a
-            href={user ? "/documents" : "/"}
+            href="/"
             class="font-bold text-base no-underline">{m.app_name()}</a
         >
         <div class="flex flex-wrap items-center gap-x-5 gap-y-1">

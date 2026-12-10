@@ -285,6 +285,7 @@ CREATE TABLE users (
     oidc_issuer     TEXT,
     oidc_subject    TEXT,
     locale          TEXT,
+    home_page       TEXT                     NOT NULL DEFAULT 'collections',
     is_active       BOOLEAN                  NOT NULL DEFAULT TRUE,
     invitation_quota INTEGER                 NOT NULL DEFAULT 0,
     is_admin        BOOLEAN                  NOT NULL DEFAULT FALSE,
@@ -292,11 +293,15 @@ CREATE TABLE users (
     updated_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 
     CONSTRAINT users_locale_check CHECK (locale IS NULL OR locale IN ('en', 'fr')),
+    CONSTRAINT users_home_page_check CHECK (home_page IN ('collections', 'documents')),
     CONSTRAINT users_invitation_quota_check CHECK (invitation_quota >= -1)
 );
 
 COMMENT ON COLUMN users.locale IS
     'Language saved from /my/preference; NULL means no preference, so pages and emails fall back to the base locale (en).';
+
+COMMENT ON COLUMN users.home_page IS
+    'Page opened when a signed-in user visits /; defaults to collections.';
 
 COMMENT ON COLUMN users.invitation_quota IS
     'Invitations this user may have active: -1 = unlimited, 0 = not allowed, N > 0 = N active invitations. An active invitation is awaiting moderation, pending or accepted; expired and revoked invitations do not count.';
@@ -306,6 +311,9 @@ COMMENT ON COLUMN users.is_admin IS
 
 COMMENT ON CONSTRAINT users_locale_check ON users IS
     'Only the locales the application can render; NULL means no preference and falls back to the base locale.';
+
+COMMENT ON CONSTRAINT users_home_page_check ON users IS
+    'Only the pages the application can open as a home page.';
 
 CREATE UNIQUE INDEX idx_users_oidc ON users (oidc_issuer, oidc_subject)
     WHERE oidc_issuer IS NOT NULL AND oidc_subject IS NOT NULL;

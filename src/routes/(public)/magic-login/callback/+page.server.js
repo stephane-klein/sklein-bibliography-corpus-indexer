@@ -32,5 +32,5 @@ export async function load({ url, cookies }) {
 
     forgetLoginCodeEmail(cookies);
 
-    throw redirect(302, "/documents");
+    throw redirect(302, "/");
 }

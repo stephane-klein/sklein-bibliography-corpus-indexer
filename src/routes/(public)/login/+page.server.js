@@ -63,7 +63,7 @@ export const actions = {
         await clearLoginAttempts({ ip, email });
         await startUserSession(cookies, user);
 
-        throw redirect(302, "/documents");
+        throw redirect(302, "/");
     },
 
     sendSignInEmail: async ({ request, cookies, getClientAddress }) => {
