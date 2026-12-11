@@ -41,6 +41,9 @@
         display: flex;
         align-items: center;
         gap: 0.75rem;
+        /* PageBody already leaves 0.6rem under the title; this restores the
+           1.5rem gap the page header uses. */
+        padding-top: 0.9rem;
         padding-bottom: 1rem;
         border-bottom: 1px solid #e5e7eb;
     }
@@ -60,7 +63,9 @@
         letter-spacing: 0.02em;
     }
 
-    .page-byline-name {
+    /* The page prose sets a bottom margin on every paragraph. The parent
+       selector outranks it, so the byline keeps its own rhythm. */
+    .page-byline .page-byline-name {
         margin: 0;
         font-size: 1rem;
         font-weight: 600;
@@ -68,7 +73,7 @@
         color: #111827;
     }
 
-    .page-byline-meta {
+    .page-byline .page-byline-meta {
         margin: 0.15rem 0 0;
         font-size: 0.8125rem;
         line-height: 1.4;
