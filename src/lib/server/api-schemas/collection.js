@@ -28,6 +28,7 @@ const collectionUpsertObject = object({
     nanoid: optional(nanoid),
     title,
     body_html: optional(string(), ""),
+    body_js: optional(string(), ""),
     items: optional(array(itemReference), []),
 });
 

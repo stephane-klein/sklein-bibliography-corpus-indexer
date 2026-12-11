@@ -4,9 +4,11 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-test("the packaged skill matches the agent skill", async () => {
-    const agentSkill = await read("../.agents/skills/collection-body/SKILL.md");
-    const packagedSkill = await read("../packages/cli/skills/collection-body/SKILL.md");
+test("the packaged skills match the agent skills", async () => {
+    for (const name of ["collection-body", "collection-script"]) {
+        const agentSkill = await read(`../.agents/skills/${name}/SKILL.md`);
+        const packagedSkill = await read(`../packages/cli/skills/${name}/SKILL.md`);
 
-    assert.equal(packagedSkill, agentSkill);
+        assert.equal(packagedSkill, agentSkill, name);
+    }
 });

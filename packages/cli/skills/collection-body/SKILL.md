@@ -25,7 +25,7 @@ An item is a node slug or a node nanoid; `body.html` is the body.
 - A `<style>` block is allowed only inside `@scope (.page-body) { ... }`.
 - Keep the file under 262144 bytes.
 - Link a document with `/documents/<nanoid>/`, using a nanoid from the corpus.
-- The classes below are a library; a class outside it must be defined in your block.
+- The classes below are a library; a class outside it must be defined in your block. For buttons and filters, add `script.js` and read the `collection-script` skill.
 
 ## Colours
 

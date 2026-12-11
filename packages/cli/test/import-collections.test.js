@@ -179,6 +179,49 @@ test("accepts a body that uses the contract", async () => {
     });
 });
 
+test("reads an optional script.js", async () => {
+    await withFixture(async (root) => {
+        const directory = await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            "<p>Body</p>",
+        );
+        await writeFile(join(directory, "script.js"), 'document.title = "x";', "utf8");
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.bodyJs, 'document.title = "x";');
+    });
+});
+
+test("defaults script.js to an empty string", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(root, "democratie", "title: Démocratie\nowner_email: owner@example.com\n", "<p>Body</p>");
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.bodyJs, "");
+    });
+});
+
+test("rejects a script over the limit", async () => {
+    await withFixture(async (root) => {
+        const directory = await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            "<p>Body</p>",
+        );
+        await writeFile(join(directory, "script.js"), "a".repeat(65537), "utf8");
+
+        await assert.rejects(
+            () => loadCollections(join(root, "collections")),
+            /script\.js must not exceed 65536 bytes/,
+        );
+    });
+});
+
 test("extracts document nanoids from body links", () => {
     const body = `
         <a href="/documents/aaaaaaaaaa/">A</a>

@@ -337,6 +337,8 @@ CREATE TABLE collections (
     title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
     body_html     TEXT NOT NULL DEFAULT ''
         CHECK (octet_length(body_html) <= 262144),
+    body_js       TEXT NOT NULL DEFAULT ''
+        CHECK (octet_length(body_js) <= 65536),
     UNIQUE (owner_user_id, slug)
 );
 
@@ -348,6 +350,8 @@ COMMENT ON COLUMN collections.slug IS
     'Human-readable segment, unique per owner.';
 COMMENT ON COLUMN collections.body_html IS
     'HTML body imported by the admin CLI; stored as-is and rendered under the application CSP.';
+COMMENT ON COLUMN collections.body_js IS
+    'Optional script served at /collections/<nanoid>/script.js; empty when the page has no interaction.';
 
 CREATE INDEX idx_collections_owner_title ON collections (owner_user_id, title);
 

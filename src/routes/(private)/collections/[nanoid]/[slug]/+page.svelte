@@ -4,6 +4,23 @@
     import CollectionIdentity from "../_components/CollectionIdentity.svelte";
 
     let { data } = $props();
+
+    // The body is injected HTML, so its script cannot be a <script> element in
+    // the markup. Load the collection script once the body is in the DOM, and
+    // swap it when the reader opens another collection.
+    $effect(() => {
+        if (!data.collection.has_script) {
+            return;
+        }
+
+        const script = document.createElement("script");
+        script.src = `/collections/${data.collection.nanoid}/script.js`;
+        document.body.append(script);
+
+        return () => {
+            script.remove();
+        };
+    });
 </script>
 
 <svelte:head>

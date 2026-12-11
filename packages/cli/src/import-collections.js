@@ -9,6 +9,7 @@ import { parseNanoid } from "./nanoid.js";
 
 const SYNC_ENDPOINT = "/api/v1/admin/collections/sync";
 const MAX_BODY_BYTES = 262144;
+const MAX_SCRIPT_BYTES = 65536;
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const DOCUMENT_LINK_PATTERN = /\/documents\/([0-9a-z]{10})(?=[/#?]|$)/g;
 const STYLE_BLOCK_PATTERN = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
@@ -38,6 +39,7 @@ export async function runImportCollections({ path, url, token, dryRun }) {
             ...(collection.nanoid === null ? {} : { nanoid: collection.nanoid }),
             title: collection.title,
             body_html: collection.bodyHtml,
+            body_js: collection.bodyJs,
             items: collection.items,
         })),
         dry_run: dryRun,
@@ -137,6 +139,7 @@ async function readCollection(directory) {
     const nanoid = parseNanoid(config.nanoid, `${label}/config.yaml`);
     const items = itemList(config.items, label);
     const bodyHtml = await readBody(join(directory, "body.html"), label);
+    const bodyJs = await readScript(join(directory, "script.js"), label);
     const styleError = styleScopeError(bodyHtml);
 
     if (styleError !== null) {
@@ -163,7 +166,7 @@ async function readCollection(directory) {
         throw new Error(`${label}: slug must be lowercase letters, digits and hyphens`);
     }
 
-    return { directory, label, slug, title, ownerEmail, nanoid, bodyHtml, items };
+    return { directory, label, slug, title, ownerEmail, nanoid, bodyHtml, bodyJs, items };
 }
 
 async function readConfig(path, label) {
@@ -248,6 +251,26 @@ async function readBody(path, label) {
     }
 
     return body;
+}
+
+async function readScript(path, label) {
+    let script;
+
+    try {
+        script = await readFile(path, "utf8");
+    } catch (error) {
+        if (error.code === "ENOENT") {
+            return "";
+        }
+
+        throw error;
+    }
+
+    if (Buffer.byteLength(script, "utf8") > MAX_SCRIPT_BYTES) {
+        throw new Error(`${label}: script.js must not exceed ${MAX_SCRIPT_BYTES} bytes`);
+    }
+
+    return script;
 }
 
 async function fetchNanoidMappingOrNull(api) {

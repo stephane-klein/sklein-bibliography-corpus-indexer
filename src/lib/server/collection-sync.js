@@ -7,6 +7,7 @@ const SCOPED_STYLE_PATTERN = /^\s*@scope\s*\(\s*\.page-body\s*\)\s*\{/;
 const MAX_BATCH_SIZE = 1000;
 const MAX_ITEMS_PER_COLLECTION = 500;
 const MAX_BODY_BYTES = 262144;
+const MAX_SCRIPT_BYTES = 65536;
 
 export class SyncError extends Error {
     constructor(status, detail) {
@@ -42,6 +43,10 @@ export function validateCollectionSync(body) {
     for (const item of upsert) {
         if (Buffer.byteLength(item.body_html, "utf8") > MAX_BODY_BYTES) {
             throw new SyncError(422, `body_html of ${item.slug} must not exceed ${MAX_BODY_BYTES} bytes`);
+        }
+
+        if (Buffer.byteLength(item.body_js, "utf8") > MAX_SCRIPT_BYTES) {
+            throw new SyncError(422, `body_js of ${item.slug} must not exceed ${MAX_SCRIPT_BYTES} bytes`);
         }
 
         for (const match of item.body_html.matchAll(STYLE_BLOCK_PATTERN)) {
@@ -140,6 +145,7 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                 slug: item.slug,
                 title: item.title,
                 bodyHtml: item.body_html,
+                bodyJs: item.body_js,
             });
 
             const desired = new Set(item.items);
@@ -164,6 +170,7 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                 nanoid: item.nanoid ?? null,
                 title: item.title,
                 bodyHtml: item.body_html,
+                bodyJs: item.body_js,
             });
 
             for (const nodeNanoid of new Set(item.items)) {

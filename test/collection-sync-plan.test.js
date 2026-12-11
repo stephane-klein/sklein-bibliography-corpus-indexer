@@ -260,6 +260,38 @@ test("accepts a body that uses the contract", () => {
     assert.equal(upsert.length, 1);
 });
 
+test("accepts a body_js", () => {
+    const { upsert } = validateCollectionSync({
+        upsert: [
+            {
+                owner_email: "owner@example.com",
+                slug: "democratie",
+                title: "Démocratie",
+                body_js: 'document.querySelector(".page-body").hidden = false;',
+            },
+        ],
+    });
+
+    assert.equal(upsert[0].body_js, 'document.querySelector(".page-body").hidden = false;');
+});
+
+test("rejects a body_js over the byte limit", () => {
+    assert.throws(
+        () =>
+            validateCollectionSync({
+                upsert: [
+                    {
+                        owner_email: "owner@example.com",
+                        slug: "democratie",
+                        title: "Démocratie",
+                        body_js: "a".repeat(65537),
+                    },
+                ],
+            }),
+        (error) => error instanceof SyncError && error.status === 422 && /body_js/.test(error.detail),
+    );
+});
+
 test("rejects duplicate items in one collection", () => {
     assert.throws(
         () =>

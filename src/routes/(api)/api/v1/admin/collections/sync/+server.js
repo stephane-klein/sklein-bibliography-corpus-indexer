@@ -138,7 +138,8 @@ export async function PUT(event) {
                     UPDATE collections
                        SET slug = ${row.slug},
                            title = ${row.title},
-                           body_html = ${row.bodyHtml}
+                           body_html = ${row.bodyHtml},
+                           body_js = ${row.bodyJs}
                      WHERE id = ${row.id}
                 `,
                 ),
@@ -149,14 +150,16 @@ export async function PUT(event) {
                         slug,
                         nanoid,
                         title,
-                        body_html
+                        body_html,
+                        body_js
                     )
                     VALUES (
                         ${row.ownerUserId},
                         ${row.slug},
                         COALESCE(${row.nanoid}, generate_nanoid(10)),
                         ${row.title},
-                        ${row.bodyHtml}
+                        ${row.bodyHtml},
+                        ${row.bodyJs}
                     )
                     RETURNING id, nanoid, slug
                 `,

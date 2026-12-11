@@ -770,6 +770,7 @@ AS $$
             c.slug,
             c.title,
             c.body_html,
+            (c.body_js <> '') AS has_script,
             to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
             to_char(c.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at,
             u.display_name AS owner_display_name
@@ -812,6 +813,7 @@ AS $$
                 'slug', c.slug,
                 'title', c.title,
                 'body_html', c.body_html,
+                'has_script', c.has_script,
                 'created_at', c.created_at,
                 'updated_at', c.updated_at,
                 'owner_display_name', c.owner_display_name

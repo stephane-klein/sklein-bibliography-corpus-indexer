@@ -9,9 +9,10 @@ The admin CLI imports and deletes collections. There is no browser editor yet.
 
 ## Tables
 
-`collections` holds the owner, the slug, the nanoid, the title and `body_html`.
-The table is logged user data. `body_html` is limited to 262144 bytes by a
-`CHECK`. A declared trigger maintains `updated_at`.
+`collections` holds the owner, the slug, the nanoid, the title, `body_html` and
+`body_js`. The table is logged user data. `body_html` is limited to 262144 bytes
+and `body_js` to 65536 bytes by a `CHECK`. A declared trigger maintains
+`updated_at`.
 
 `collection_items` holds one row per book or document the page presents. It
 stores the content node `nanoid`, not its slug and not its internal id: a slug
@@ -77,6 +78,14 @@ for the Markdown instance pages. The collection body adds no resource.
 The day a browser editor or a non-admin writer appears, add a sanitizer. The
 current trust model assumes the admin CLI is the only writer.
 
+A page that needs buttons or filters gets an optional `script.js` next to
+`body.html`. The column `body_js` stores it; `GET /collections/<nanoid>/script.js/`
+serves it as JavaScript to an authenticated user. The page appends a `<script>`
+element once the body is in the DOM, so the body itself stays free of inline
+scripts and `script-src 'self'` allows the file. The script is admin-authored and
+runs with the reader's session; the contract asks it to stay inside
+`.page-body` and to make no network call.
+
 `import-collections` warns when the body contains one of the forbidden
 constructs. It also warns when a `/documents/<nanoid>/` link does not match a
 corpus nanoid. A dead link does not stop the import.
@@ -116,9 +125,10 @@ compares the generated file with the module and fails when it is stale.
 
 ## CLI import
 
-The command reads a `collections/<slug>/` directory with a `config.yaml` and a
-`body.html`. The config holds `title`, `owner_email`, an optional `slug`, an
-optional collection `nanoid` and an optional `items` list. An item is a content
+The command reads a `collections/<slug>/` directory with a `config.yaml`, a
+`body.html` and an optional `script.js`. The config holds `title`,
+`owner_email`, an optional `slug`, an optional collection `nanoid` and an
+optional `items` list. An item is a content
 node slug or a content node nanoid; the endpoint resolves it to the nanoid it
 stores. A bare value that matches both is read as a nanoid, so the result does
 not depend on the corpus. An unknown reference and two references to the same
@@ -182,8 +192,8 @@ the sync endpoint and stored in the collection config.
   the utility library check.
 - `test/collection-body-classes.test.js` covers the class reader and compares
   the application copy of the library with the CLI copy.
-- `test/collection-body-skill.test.js` compares the packaged skill with the
-  agent skill; `print-collection-skill` prints the packaged one.
+- `test/collection-body-skill.test.js` compares the packaged skills with the
+  agent skills; `print-collection-skill` prints one of them.
 - `test/collection-items.test.js` covers the slug or nanoid resolution of the
   item references.
 - `test/collection-url.test.js` covers the three reference forms.

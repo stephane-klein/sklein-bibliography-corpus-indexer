@@ -31,7 +31,7 @@ index:
 | `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
 | `import-collections`      | Imports collection pages and their document list                                        | yes              |
 | `delete-collection`       | Deletes one collection page by its nanoid                                               | yes              |
-| `print-collection-skill`  | Prints the skill that explains how to write a collection body                           | no               |
+| `print-collection-skill`  | Prints a collection skill: `body` (default) or `script`                                 | no               |
 
 A typical run is `generate-sidecars`, `generate-embeddings`, then one of the two
 import commands. On an existing corpus, run `assign-nanoids` once before
@@ -414,7 +414,8 @@ collection directory; it does not need to be inside `contents/`.
 collections/
 └── democratie/
     ├── config.yaml
-    └── body.html
+    ├── body.html
+    └── script.js # optional interactions
 ```
 
 `config.yaml`:
@@ -469,14 +470,16 @@ the `delete` array of `PUT /api/v1/admin/collections/sync`.
 The command exits with `1` when no collection matched the nanoid, so a typo does
 not pass for a success. The endpoint stays idempotent and reports `deleted: 0`.
 
-### `print-collection-skill`
+### `print-collection-skill [body|script]`
 
-Prints the skill that explains how to write a collection body, with its list of
-allowed utility classes. The output is the Markdown file as-is, so a redirect
-gives a usable skill file:
+Prints one of the two collection skills. `body` explains how to write the page
+body and its utility classes; `script` explains how to add buttons and filters
+in `script.js`. The default is `body`. The output is the Markdown file as-is, so
+a redirect gives a usable skill file:
 
 ```sh
 $ sklein-bibliography-corpus-indexer print-collection-skill > collection-body.md
+$ sklein-bibliography-corpus-indexer print-collection-skill script > collection-script.md
 ```
 
 The command needs no webapp, no token and no path. It writes nothing else on
