@@ -8,7 +8,9 @@ import { DOCUMENTS_PAGE_SIZE_DEFAULT } from "#lib/shared/documents-page-size.js"
 
 const PAGE_SIZE = DOCUMENTS_PAGE_SIZE_DEFAULT;
 const CANDIDATE_LIMIT = 200;
-const RRF_K = 60;
+// The RRF constant is part of the search contract: the readOnlySqlQuery prompt
+// documents the same value, so keep one source of truth.
+export const RRF_K = 60;
 const QUERY_TIMEOUT_MS = 3_000;
 const BEST_CHUNK_CHARS = 400;
 

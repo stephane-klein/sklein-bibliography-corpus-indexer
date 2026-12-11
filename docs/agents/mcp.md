@@ -14,9 +14,9 @@ configured MCP server. A namespace can therefore show one tool out of two,
 labelled `(2 tools, 1 shown)`.
 
 Keep the first line self-sufficient: name the access paths (BM25, `vectorize()`,
-`semanticSearch`) and stay near 200 characters. A capability moved below the
-first newline is invisible to such a client, and a reader takes the visible line
-for the whole inventory. Do not use client-specific vocabulary such as
+`RRF`, `semanticSearch`) and stay near 200 characters. A capability moved below
+the first newline is invisible to such a client, and a reader takes the visible
+line for the whole inventory. Do not use client-specific vocabulary such as
 `search(...)`, which only exists in OpenCode Code Mode.
 
 ## Authentication and routing
@@ -180,6 +180,22 @@ If the embedding provider is unavailable, `searchDocuments()` falls back to
 BM25 and the tool returns `semantic_error` in its payload. The call still
 succeeds and is logged as successful.
 
+## Custom hybrid queries with RRF
+
+`semanticSearch` fuses a fixed BM25 query and a fixed vector query. When that
+tool does not expose the filter you need, the `readOnlySqlQuery` description
+shows how to build both rankings and fuse them in SQL:
+
+- BM25 ranks `hierarchical_content_nodes`; vectors rank `content_chunks`.
+- Group the chunks by `content_node_id`, keep the best chunk per node, then rank
+  the nodes.
+- Fuse with `1/(RRF_K + rank)` on each list, using the same `RRF_K` as
+  `fuseRrf()` in `src/lib/server/document-search.js`.
+
+The example keeps source nodes only (`derivative_kind IS NULL`) and applies that
+filter to both CTEs. A filter on one side only makes the two lists cover
+different sets.
+
 ## The `readDocument` tool
 
 `readDocument` reads one content node as Markdown, in pages, by `nanoid`. It uses
@@ -291,8 +307,12 @@ The `readOnlySqlQuery` description teaches the LLM the access paths: no `LIKE`
 over `content_chunks.content`, chunk reads by `content_node_id` and
 `chunk_index`, the two trigram expressions for title and author filters,
 `LIMIT`, the 10 s `statement_timeout`, `EXPLAIN (ANALYZE, BUFFERS)` and the
-`jit` flag. Keep those examples aligned with the indexes in `sqls/schema.sql`
-when an index changes.
+`jit` flag. It also documents Reciprocal Rank Fusion for a custom hybrid query:
+the formula `1/(RRF_K + rank)` on each ranking, the same `RRF_K` as `fuseRrf()`,
+and the rule that BM25 ranks `hierarchical_content_nodes` while vectors rank
+`content_chunks`, so the two lists meet on `content_chunks.content_node_id`.
+Keep those examples aligned with the indexes in `sqls/schema.sql` when an index
+changes.
 
 The tool accepts an optional `jit` boolean:
 

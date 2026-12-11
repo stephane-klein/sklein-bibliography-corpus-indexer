@@ -1,7 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-import { DOCUMENT_KINDS, searchDocuments } from "#lib/server/document-search.js";
+import { DOCUMENT_KINDS, RRF_K, searchDocuments } from "#lib/server/document-search.js";
 import { getEmbeddingInfo } from "#lib/server/embedding.js";
 import { logger } from "#lib/server/logger.js";
 import { recordMcpAccess } from "#lib/server/mcp-access-log.js";
@@ -121,7 +121,7 @@ export async function createMcpReadonlyServer({ context }) {
                 name: TOOL_NAME,
                 description:
                     "Read-only SQL over the bibliography corpus (documents, chunks, source links). " +
-                    "BM25 keyword search, semantic search with vectorize('text') and pgvector <=>; " +
+                    "BM25 keyword search, vector search with vectorize('text')/<=>, and RRF; " +
                     "semanticSearch fuses both.\n" +
                     "Derived documents: derivative_kind is NULL for a source, or summary, analysis, " +
                     "translation, etc.; content_node_sources links them to their sources; metadata " +
@@ -178,7 +178,8 @@ export async function createMcpReadonlyServer({ context }) {
                     "  - Only one SELECT, WITH ... SELECT or EXPLAIN SELECT statement is allowed per call.\n" +
                     "  - Use purpose to say why the query is run; it is recorded in the access log.\n" +
                     performanceTips() +
-                    vectorSearchSection(embeddingInfo),
+                    vectorSearchSection(embeddingInfo) +
+                    rankFusionSection(embeddingInfo),
                 inputSchema: {
                     type: "object",
                     properties: {
@@ -1275,6 +1276,86 @@ function vectorSearchSection(info) {
         " AND c.embedding_strategy = 'standard'\n" +
         "   ORDER BY distance\n" +
         "   LIMIT 10;"
+    );
+}
+
+// The prompt teaches RRF with the same constant as fuseRrf(). BM25 ranks nodes,
+// vectors rank chunks, so the example joins the two lists on the node id.
+function rankFusionSection(info) {
+    if (!info) {
+        return "";
+    }
+
+    return (
+        "\nRank fusion (RRF):\n" +
+        "  - semanticSearch already fuses BM25 and vectors with Reciprocal Rank Fusion.\n" +
+        "    Use it when its filters fit. For a filter it does not offer, run both ranking\n" +
+        "    lists yourself and fuse them:\n" +
+        `      score = 1/(${RRF_K} + bm25_rank) + 1/(${RRF_K} + vector_rank)\n` +
+        "    Ranks start at 1. A node missing from one list contributes 0 for that list.\n" +
+        `    ${RRF_K} is the constant semanticSearch uses; keep it when you compare results.\n` +
+        "  - BM25 ranks hierarchical_content_nodes; vectors rank content_chunks. The two\n" +
+        "    lists meet on content_chunks.content_node_id. Keep the best chunk per node\n" +
+        "    before ranking the nodes. Do not fuse content_chunks.id with node ids.\n" +
+        "  - Apply the same filter to both CTEs, or the two lists cover different sets.\n" +
+        "  - The example keeps 50 candidates per list; raise both LIMITs when you need more.\n" +
+        "Example (hybrid search with RRF, sources only):\n" +
+        `  WITH bm25 AS (
+      SELECT n.id,
+             row_number() OVER (ORDER BY pdb.score(n.id) DESC, n.id) AS rank
+        FROM hierarchical_content_nodes n
+       WHERE n.derivative_kind IS NULL
+         AND (n.content_fr @@@ pdb.parse('condorcet', lenient => true)
+              OR n.content_en @@@ pdb.parse('condorcet', lenient => true))
+       ORDER BY pdb.score(n.id) DESC, n.id
+       LIMIT 50
+  ),
+  chunks AS (
+      SELECT c.content_node_id AS id,
+             c.chunk_index,
+             c.embedding <=> vectorize('le principe de condorcet') AS distance
+        FROM content_chunks c
+        JOIN hierarchical_content_nodes n ON n.id = c.content_node_id
+       WHERE n.derivative_kind IS NULL
+         AND c.embedding IS NOT NULL
+         AND c.embedding_model = '${info.model}'
+         AND c.embedding_strategy = 'standard'
+       ORDER BY distance
+       LIMIT 50
+  ),
+  best_chunks AS (
+      SELECT DISTINCT ON (id) id, chunk_index, distance
+        FROM chunks
+       ORDER BY id, distance
+  ),
+  vector AS (
+      SELECT id, chunk_index, distance,
+             row_number() OVER (ORDER BY distance) AS rank
+        FROM best_chunks
+  ),
+  fused AS (
+      SELECT coalesce(b.id, v.id) AS id,
+             coalesce(1.0 / (${RRF_K} + b.rank), 0)
+               + coalesce(1.0 / (${RRF_K} + v.rank), 0) AS rrf,
+             b.rank AS bm25_rank,
+             v.rank AS vector_rank,
+             v.chunk_index,
+             v.distance
+        FROM bm25 b
+        FULL OUTER JOIN vector v ON v.id = b.id
+  )
+  SELECT f.id AS content_node_id,
+         n.nanoid,
+         n.title,
+         f.bm25_rank,
+         f.vector_rank,
+         f.chunk_index,
+         f.distance,
+         f.rrf
+    FROM fused f
+    JOIN hierarchical_content_nodes n ON n.id = f.id
+   ORDER BY f.rrf DESC, f.id
+   LIMIT 10;`
     );
 }
 
