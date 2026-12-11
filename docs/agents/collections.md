@@ -59,7 +59,14 @@ one, the load redirects to `/collections/<nanoid>/<slug>/`.
 
 The body is a semantic HTML fragment: headings, paragraphs, lists, blockquotes,
 links, tables, code, emphasis, `hr`, `sup` and `sub`. It contains no image, no
-inline style, no `<style>`, no iframe, no form and no script.
+inline style, no iframe, no form and no script.
+
+A body may carry its own CSS in a `<style>` block, because no utility library
+covers every layout. Every block must be wrapped in `@scope (.page-body) { ... }`,
+and the import refuses a block without that wrapper. `@scope` keeps the
+selectors inside the article, so a stray `h2` or `header` cannot restyle the
+site chrome. The block can still use any property, media query or custom
+property.
 
 The body comes from the admin CLI, so no sanitizer runs. The CSP is the guard:
 `script-src 'self'` with nonces, `object-src 'none'`, `base-uri 'none'`,
@@ -76,10 +83,10 @@ corpus nanoid. A dead link does not stop the import.
 
 ## Utility library
 
-A body carries class names, and nothing scopes them: an unknown class renders
-with no style and no error. The import closes that hole. Every class in the body
-must appear in `src/lib/shared/collection-body-classes.js`, and an unknown class
-stops the import with the list of offending names.
+A body carries class names, and nothing scopes them: a class outside the library
+renders with no style unless the body defines it. The library lives in
+`src/lib/shared/collection-body-classes.js`; a class outside it does not stop the
+import, it warns, because the body may define it in its scoped style block.
 
 The library is a small set of Tailwind-style utilities. No class names a
 collection, an author, a channel or a theme. The body says what an element is
@@ -118,8 +125,8 @@ not depend on the corpus. An unknown reference and two references to the same
 node both fail with `422`.
 
 The command sends one batch to `PUT /api/v1/admin/collections/sync`. It refuses
-a body that uses a class outside the [utility library](#utility-library), before
-it calls the API. The endpoint applies the same check, so another client cannot
+a `<style>` block that is not wrapped in `@scope (.page-body) { ... }`, before it
+calls the API. The endpoint applies the same check, so another client cannot
 skip it.
 
 The endpoint upserts by owner email and slug, or by nanoid. It replaces the item

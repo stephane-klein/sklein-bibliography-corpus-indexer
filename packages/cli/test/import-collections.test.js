@@ -121,19 +121,46 @@ test("rejects a malformed slug", async () => {
     });
 });
 
-test("rejects a body using classes outside the contract", async () => {
+test("accepts a body whose classes are not in the library", async () => {
     await withFixture(async (root) => {
         await writeCollection(
             root,
             "democratie",
             "title: Démocratie\nowner_email: owner@example.com\n",
-            '<p class="rounded-lg shadow-xl">Body</p>',
+            '<style>@scope (.page-body) { .prose { color: red } }</style><p class="prose">Body</p>',
         );
 
-        await assert.rejects(
-            () => loadCollections(join(root, "collections")),
-            /body\.html uses classes outside the contract: rounded-lg, shadow-xl/,
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.slug, "democratie");
+    });
+});
+
+test("rejects a style block that is not wrapped in @scope", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            "<style>p { color: red }</style><p>Body</p>",
         );
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /not wrapped in @scope \(\.page-body\)/);
+    });
+});
+
+test("accepts a style block wrapped in @scope", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\n",
+            "<style>@scope (.page-body) { p { color: red } }</style><p>Body</p>",
+        );
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.slug, "democratie");
     });
 });
 
@@ -167,9 +194,5 @@ test("warns about body constructs the CSP blocks", () => {
     assert.deepEqual(bodyContractWarnings("<p>Clean</p>"), []);
     assert.deepEqual(bodyContractWarnings('<img src="/x.png"><script>x()</script>'), ["img", "script"]);
     assert.deepEqual(bodyContractWarnings('<p style="color:red">X</p>'), ["style attribute"]);
-    assert.deepEqual(bodyContractWarnings("<style>p{}</style><iframe></iframe><form></form>"), [
-        "style tag",
-        "iframe",
-        "form",
-    ]);
+    assert.deepEqual(bodyContractWarnings("<style>p{}</style><iframe></iframe><form></form>"), ["iframe", "form"]);
 });

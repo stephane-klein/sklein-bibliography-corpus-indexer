@@ -1,6 +1,8 @@
 import { safeParse } from "valibot";
 import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
-import { unknownCollectionBodyClasses } from "#lib/shared/collection-body-classes.js";
+
+const STYLE_BLOCK_PATTERN = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+const SCOPED_STYLE_PATTERN = /^\s*@scope\s*\(\s*\.page-body\s*\)\s*\{/;
 
 const MAX_BATCH_SIZE = 1000;
 const MAX_ITEMS_PER_COLLECTION = 500;
@@ -42,13 +44,13 @@ export function validateCollectionSync(body) {
             throw new SyncError(422, `body_html of ${item.slug} must not exceed ${MAX_BODY_BYTES} bytes`);
         }
 
-        const unknownClasses = unknownCollectionBodyClasses(item.body_html);
-
-        if (unknownClasses.length > 0) {
-            throw new SyncError(
-                422,
-                `body_html of ${item.slug} uses classes outside the contract: ${unknownClasses.join(", ")}`,
-            );
+        for (const match of item.body_html.matchAll(STYLE_BLOCK_PATTERN)) {
+            if (!SCOPED_STYLE_PATTERN.test(match[1])) {
+                throw new SyncError(
+                    422,
+                    `body_html of ${item.slug} has a <style> block that is not wrapped in @scope (.page-body) { ... }`,
+                );
+            }
         }
 
         if (item.items.length > MAX_ITEMS_PER_COLLECTION) {

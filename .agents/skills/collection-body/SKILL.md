@@ -5,8 +5,7 @@ description: Write the HTML body of a collection page with the allowed utility c
 
 # collection-body
 
-A collection presents a selection of books and documents and scopes a RAG search.
-You write `collections/<slug>/config.yaml` and `body.html`; an operator imports them.
+A collection presents a selection of books and documents and scopes a RAG search. You write `collections/<slug>/config.yaml` and `body.html`; an operator imports them.
 
 ## Config
 
@@ -22,16 +21,15 @@ An item is a node slug or a node nanoid; `body.html` is the body.
 ## Hard rules
 
 - Use semantic HTML: headings, paragraphs, lists, blockquotes, links, tables.
-- Never write `<script>`, `<style>`, a `style` attribute, `<iframe>` or `<form>`.
+- Never write `<script>`, a `style` attribute, `<iframe>` or `<form>`.
+- A `<style>` block is allowed only inside `@scope (.page-body) { ... }`.
 - Keep the file under 262144 bytes.
 - Link a document with `/documents/<nanoid>/`, using a nanoid from the corpus.
-- Use only the classes below. An unknown class stops the import.
+- The classes below are a library; a class outside it must be defined in your block.
 
 ## Colours
 
-Twenty colours with the Tailwind names: `slate`, `gray`, `zinc`, `red`, `orange`,
-`amber`, `yellow`, `lime`, `green`, `emerald`, `teal`, `cyan`, `sky`, `blue`, `indigo`,
-`violet`, `purple`, `fuchsia`, `pink`, `rose`.
+Twenty colours with the Tailwind names: `slate`, `gray`, `zinc`, `red`, `orange`, `amber`, `yellow`, `lime`, `green`, `emerald`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `violet`, `purple`, `fuchsia`, `pink`, `rose`.
 
 Each gives `text-<c>-700`, `bg-<c>-50`, `bg-<c>-100`, `bg-<c>-600`, `border-<c>-200` and `border-<c>-600`: use `bg-<c>-600` for a dot.
 
@@ -56,14 +54,26 @@ Neutrals: `bg-white`, `text-white`, `text-gray-500`, `text-gray-900`, `border-gr
 - `!m-0`, `!mb-6` and `!text-3xl` override the page typography. Use them on a
   heading or a paragraph that must keep its spacing or size.
 
-## Page recipe
+## Custom CSS
 
-One intro paragraph. One section per year: a level-2 heading with the year and a
-count, then one article per entry. Inside an entry, a grid row with the date, the
-source and its dot, the title as a link, and the theme with a coloured left border;
-the summary goes under the row.
+When the library does not cover a layout, add a `<style>` block at the start of
+the body. Wrap the whole block in `@scope (.page-body)`, otherwise the import
+stops.
+
+```text
+<style>
+@scope (.page-body) { .entry-row { grid-template-columns: 7rem auto minmax(0, 1fr) 12rem; } }
+</style>
+```
+
+Use the class in the body as usual. Any property, media query or variable is allowed.
 
 ## Dummy example
+
+One intro paragraph, then one section per year: a level-2 heading with the year
+and a count, then one article per entry. The row holds the date, the source with
+its dot, the title as a link, and the theme with a coloured left border; the
+summary goes under the row.
 
 ```text
 <p class="!mb-6 leading-relaxed text-gray-700">Example collection: three transcripts, from 2001 to 2003.</p>

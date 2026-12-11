@@ -210,7 +210,22 @@ test("rejects a body over the byte limit", () => {
     );
 });
 
-test("rejects a body using classes outside the contract", () => {
+test("accepts a body whose classes are not in the utility library", () => {
+    const { upsert } = validateCollectionSync({
+        upsert: [
+            {
+                owner_email: "owner@example.com",
+                slug: "democratie",
+                title: "Démocratie",
+                body_html: '<style>@scope (.page-body) { .prose { color: red } }</style><p class="prose">Body</p>',
+            },
+        ],
+    });
+
+    assert.equal(upsert.length, 1);
+});
+
+test("rejects a style block that is not wrapped in @scope", () => {
     assert.throws(
         () =>
             validateCollectionSync({
@@ -219,11 +234,14 @@ test("rejects a body using classes outside the contract", () => {
                         owner_email: "owner@example.com",
                         slug: "democratie",
                         title: "Démocratie",
-                        body_html: '<p class="rounded-lg shadow-xl">Body</p>',
+                        body_html: "<style>p { color: red }</style><p>Body</p>",
                     },
                 ],
             }),
-        (error) => error instanceof SyncError && error.status === 422 && /rounded-lg, shadow-xl/.test(error.detail),
+        (error) =>
+            error instanceof SyncError &&
+            error.status === 422 &&
+            /not wrapped in @scope \(\.page-body\)/.test(error.detail),
     );
 });
 

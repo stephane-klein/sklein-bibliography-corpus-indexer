@@ -11,9 +11,11 @@ const SYNC_ENDPOINT = "/api/v1/admin/collections/sync";
 const MAX_BODY_BYTES = 262144;
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const DOCUMENT_LINK_PATTERN = /\/documents\/([0-9a-z]{10})(?=[/#?]|$)/g;
+const STYLE_BLOCK_PATTERN = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+const SCOPED_STYLE_PATTERN = /^\s*@scope\s*\(\s*\.page-body\s*\)\s*\{/;
+
 const BODY_CONSTRUCTS = [
     { name: "img", pattern: /<img\b/i },
-    { name: "style tag", pattern: /<style\b/i },
     { name: "style attribute", pattern: /\sstyle\s*=/i },
     { name: "iframe", pattern: /<iframe\b/i },
     { name: "form", pattern: /<form\b/i },
@@ -83,6 +85,19 @@ export function bodyContractWarnings(html) {
     return BODY_CONSTRUCTS.filter(({ pattern }) => pattern.test(html)).map(({ name }) => name);
 }
 
+// A body may carry its own CSS, but every block must stay inside the article.
+// The rule is enforced here so an accidental `h2` selector cannot restyle the
+// site chrome.
+export function styleScopeError(html) {
+    for (const match of html.matchAll(STYLE_BLOCK_PATTERN)) {
+        if (!SCOPED_STYLE_PATTERN.test(match[1])) {
+            return "body.html has a <style> block that is not wrapped in @scope (.page-body) { ... }";
+        }
+    }
+
+    return null;
+}
+
 async function collectionDirectories(root) {
     const rootInfo = await stat(root).catch(() => null);
 
@@ -122,13 +137,10 @@ async function readCollection(directory) {
     const nanoid = parseNanoid(config.nanoid, `${label}/config.yaml`);
     const items = itemList(config.items, label);
     const bodyHtml = await readBody(join(directory, "body.html"), label);
-    const unknownClasses = unknownCollectionBodyClasses(bodyHtml);
+    const styleError = styleScopeError(bodyHtml);
 
-    if (unknownClasses.length > 0) {
-        throw new Error(
-            `${label}: body.html uses classes outside the contract: ${unknownClasses.join(", ")}. ` +
-                "See docs/agents/collections.md for the allowed list.",
-        );
+    if (styleError !== null) {
+        throw new Error(`${label}: ${styleError}`);
     }
 
     if (title.length === 0) {
@@ -265,6 +277,15 @@ function checkCollection(collection, mapping) {
         logger.warn(
             { slug: collection.slug, construct },
             "body.html contains a construct the CSP blocks; the body contract is semantic HTML only",
+        );
+    }
+
+    const unknownClasses = unknownCollectionBodyClasses(collection.bodyHtml);
+
+    if (unknownClasses.length > 0) {
+        logger.warn(
+            { slug: collection.slug, classes: unknownClasses },
+            "body.html uses classes outside the utility library; the style block must define them",
         );
     }
 }
