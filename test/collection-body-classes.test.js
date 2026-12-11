@@ -6,9 +6,15 @@ import {
     COLLECTION_COLOR_NAMES,
     COLLECTION_UTILITY_CLASSES,
     collectionBodyClasses,
+    styleDefinedClasses,
     unknownCollectionBodyClasses,
 } from "../src/lib/shared/collection-body-classes.js";
 import * as cliLibrary from "../packages/cli/src/collection-body-classes.js";
+
+const BODY_WITH_DEFINED_CLASS =
+    '<style>@scope (.page-body) { .filter-btn:hover { color: red } }</style><p class="filter-btn">x</p>';
+const BODY_WITH_UNDEFINED_CLASS =
+    '<style>@scope (.page-body) { .other { color: red } }</style><p class="filter-btn">x</p>';
 
 test("the CLI copy of the utility library matches the application copy", () => {
     assert.deepEqual(cliLibrary.COLLECTION_COLOR_NAMES, COLLECTION_COLOR_NAMES);
@@ -56,4 +62,23 @@ test("reports unknown classes sorted, and accepts the library", () => {
         "entry",
         "hover:shadow-lg",
     ]);
+});
+
+test("reads the class selectors of a style block", () => {
+    const html =
+        '<style>@scope (.page-body) { .entry-row, .filter-btn:hover { color: red } }</style><p class="mt-2">x</p>';
+
+    // page-body comes from the @scope prelude, not from a class selector.
+    assert.deepEqual([...styleDefinedClasses(html)].sort(), ["entry-row", "filter-btn", "page-body"]);
+});
+
+test("accepts a class defined in the scoped style block", () => {
+    assert.deepEqual(unknownCollectionBodyClasses(BODY_WITH_DEFINED_CLASS), []);
+    assert.deepEqual(unknownCollectionBodyClasses(BODY_WITH_UNDEFINED_CLASS), ["filter-btn"]);
+});
+
+test("the CLI copy reads the style block like the application copy", () => {
+    for (const html of [BODY_WITH_DEFINED_CLASS, BODY_WITH_UNDEFINED_CLASS]) {
+        assert.deepEqual(cliLibrary.unknownCollectionBodyClasses(html), unknownCollectionBodyClasses(html));
+    }
 });

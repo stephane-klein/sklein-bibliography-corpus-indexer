@@ -308,7 +308,7 @@ function checkCollection(collection, mapping) {
     if (unknownClasses.length > 0) {
         logger.warn(
             { slug: collection.slug, classes: unknownClasses },
-            "body.html uses classes outside the utility library; the style block must define them",
+            "body.html uses classes that the utility library does not contain and the style block does not define",
         );
     }
 }

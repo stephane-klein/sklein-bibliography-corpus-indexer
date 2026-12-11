@@ -94,8 +94,10 @@ corpus nanoid. A dead link does not stop the import.
 
 A body carries class names, and nothing scopes them: a class outside the library
 renders with no style unless the body defines it. The library lives in
-`src/lib/shared/collection-body-classes.js`; a class outside it does not stop the
-import, it warns, because the body may define it in its scoped style block.
+`src/lib/shared/collection-body-classes.js`. A class outside it does not stop the
+import. The import reads the class selectors of the scoped style block and
+accepts them; it warns only for a class that is neither in the library nor in
+that block.
 
 The library is a small set of Tailwind-style utilities. No class names a
 collection, an author, a channel or a theme. The body says what an element is
@@ -190,8 +192,9 @@ the sync endpoint and stored in the collection config.
 
 - `test/collection-sync-plan.test.js` covers the pure sync decisions, including
   the utility library check.
-- `test/collection-body-classes.test.js` covers the class reader and compares
-  the application copy of the library with the CLI copy.
+- `test/collection-body-classes.test.js` covers the class reader, the style
+  block reader and compares the application copy of the library with the CLI
+  copy.
 - `test/collection-body-skill.test.js` compares the packaged skills with the
   agent skills; `print-collection-skill` prints one of them.
 - `test/collection-items.test.js` covers the slug or nanoid resolution of the

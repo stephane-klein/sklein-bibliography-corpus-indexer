@@ -130,6 +130,8 @@ export const COLLECTION_UTILITY_CLASSES = [
 export const COLLECTION_BODY_CLASSES = new Set(COLLECTION_UTILITY_CLASSES);
 
 const CLASS_ATTRIBUTE_PATTERN = /class\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const STYLE_BLOCK_PATTERN = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+const CLASS_SELECTOR_PATTERN = /\.(-?[A-Za-z_][A-Za-z0-9_-]*)/g;
 
 export function collectionBodyClasses(html) {
     const found = new Set();
@@ -145,6 +147,18 @@ export function collectionBodyClasses(html) {
     return found;
 }
 
+// A body may define its own classes in the scoped style block. Read the class
+// selectors there, so the check reports only a class that nothing defines.
+export function styleDefinedClasses(html) {
+    const blocks = [...html.matchAll(STYLE_BLOCK_PATTERN)].map((match) => match[1]);
+
+    return new Set(blocks.flatMap((block) => [...block.matchAll(CLASS_SELECTOR_PATTERN)].map((match) => match[1])));
+}
+
 export function unknownCollectionBodyClasses(html) {
-    return [...collectionBodyClasses(html)].filter((name) => !COLLECTION_BODY_CLASSES.has(name)).sort();
+    const defined = styleDefinedClasses(html);
+
+    return [...collectionBodyClasses(html)]
+        .filter((name) => !COLLECTION_BODY_CLASSES.has(name) && !defined.has(name))
+        .sort();
 }

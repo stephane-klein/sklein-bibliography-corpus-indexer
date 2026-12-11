@@ -86,8 +86,10 @@ nanoid. `body.html` is required and limited to 262144 bytes.
 
 The body is a semantic HTML fragment: no image, no inline style, no iframe, no
 form and no script. The command warns when the file contains one of those
-constructs. It also extracts the `/documents/<nanoid>/` links and warns when a
-link does not match a corpus nanoid; a dead link does not stop the import.
+constructs. It also warns for a class that is neither in the utility library nor
+defined in the scoped `<style>` block. It extracts the `/documents/<nanoid>/`
+links and warns when a link does not match a corpus nanoid; a dead link does not
+stop the import.
 
 The command sends one batch to `PUT /api/v1/admin/collections/sync` and prints
 the collection URL of each imported page. The endpoint upserts by owner email and
