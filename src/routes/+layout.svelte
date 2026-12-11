@@ -68,23 +68,20 @@
 
     <footer class="border-t border-gray-300 bg-white">
         <div class="page px-5 py-3 text-xs text-gray-500 flex items-center justify-between">
-            <nav class="flex flex-wrap items-center gap-1">
+            <nav class="flex flex-wrap items-center gap-2">
                 <a
                     href="/mcp"
                     class="text-gray-500 no-underline hover:underline">{m.footer_mcp()}</a
                 >
-                |
                 <a
                     href="/opds"
                     class="text-gray-500 no-underline hover:underline">{m.footer_opds()}</a
                 >
-                |
                 <a
                     href="/api/reference"
                     class="text-gray-500 no-underline hover:underline">{m.footer_api()}</a
                 >
                 {#each data.footerPages ?? [] as page (page.slug)}
-                    |
                     <a
                         href={`/${page.slug}/`}
                         class="text-gray-500 no-underline hover:underline">{page.title}</a
@@ -93,7 +90,7 @@
             </nav>
 
             {#if !isInvitationAccept}
-                <nav class="flex text-sm">
+                <nav class="flex items-center gap-2">
                     {#each locales as locale (locale)}
                         {#if locale === getLocale()}
                             <strong>{localeLabels[locale]}</strong>
@@ -104,8 +101,6 @@
                                 class="bg-transparent border-none cursor-pointer p-0 font-inherit text-inherit hover:underline"
                                 >{localeLabels[locale]}</button
                             >
-                        {/if}
-                        {#if locale !== locales[locales.length - 1]}<span class="ml-0.5"> |</span>
                         {/if}
                     {/each}
                 </nav>

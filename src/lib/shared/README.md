@@ -14,5 +14,5 @@ Layout rules (see AGENTS.md):
 - client-only Svelte components → `src/lib/client/` (`#lib/client/...`)
 - `src/lib/backend/` is forbidden
 
-This directory is currently empty of modules; it exists so new pure modules have
-an obvious home.
+`nav.js` holds the active-link test and the link classes used by the site header
+and the private section bars.

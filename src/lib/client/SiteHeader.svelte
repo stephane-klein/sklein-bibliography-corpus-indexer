@@ -1,6 +1,7 @@
 <script>
     import { m } from "#lib/paraglide/messages.js";
     import { page } from "$app/state";
+    import { isCurrentPath, navLinkClass } from "#lib/shared/nav.js";
 
     let { user, extra } = $props();
 
@@ -8,127 +9,74 @@
     const invitationsEnabled = $derived(page.data.invitationsEnabled ?? false);
     const canInvite = $derived(page.data.canInvite ?? false);
     const isAdmin = $derived(page.data.isAdmin ?? false);
-    const pendingModerationCount = $derived(page.data.pendingModerationCount ?? 0);
 
-    function isActive(href) {
-        return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
-    }
+    const isCurrent = (href) => isCurrentPath(page.url.pathname, href);
 </script>
 
 <header class="border-b border-gray-300 bg-white">
-    <div class="page px-5 py-2 flex flex-wrap items-center justify-between gap-3">
+    <div
+        class="page px-5 py-2 flex flex-col items-start gap-y-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-x-6"
+    >
         <a
             href="/"
-            class="font-bold text-base no-underline">{m.app_name()}</a
+            class="font-bold text-base no-underline whitespace-nowrap shrink-0">{m.app_name()}</a
         >
         <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
             {#if extra}
                 {@render extra()}
             {/if}
-            <nav>
+            <nav
+                aria-label={m.nav_main()}
+                class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm"
+            >
                 {#if user}
                     <a
                         href="/welcome"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/welcome")}
-                        aria-current={isActive("/welcome") ? "page" : undefined}>{m.nav_welcome()}</a
+                        aria-current={isCurrent("/welcome") ? "page" : undefined}
+                        class={navLinkClass(isCurrent("/welcome"))}>{m.nav_welcome()}</a
                     >
-                    |
                     <a
                         href="/collections"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/collections")}
-                        aria-current={isActive("/collections") ? "page" : undefined}>{m.nav_collections()}</a
+                        aria-current={isCurrent("/collections") ? "page" : undefined}
+                        class={navLinkClass(isCurrent("/collections"))}>{m.nav_collections()}</a
                     >
-                    |
                     <a
                         href="/documents"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/documents")}
-                        aria-current={isActive("/documents") ? "page" : undefined}>{m.nav_documents()}</a
+                        aria-current={isCurrent("/documents") ? "page" : undefined}
+                        class={navLinkClass(isCurrent("/documents"))}>{m.nav_documents()}</a
                     >
                     {#if invitationsEnabled && canInvite}
-                        |
                         <a
                             href="/invitations"
-                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                            class:active={isActive("/invitations")}
-                            aria-current={isActive("/invitations") ? "page" : undefined}>{m.nav_invitations()}</a
-                        >
-                    {/if}
-                    {#if page.data.consentsEnabled}
-                        |
-                        <a
-                            href="/my/consents"
-                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                            class:active={isActive("/my/consents")}
-                            aria-current={isActive("/my/consents") ? "page" : undefined}>{m.nav_consents()}</a
+                            aria-current={isCurrent("/invitations") ? "page" : undefined}
+                            class={navLinkClass(isCurrent("/invitations"))}>{m.nav_invitations()}</a
                         >
                     {/if}
                     {#if isAdmin}
-                        |
                         <a
                             href="/admin/users"
-                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                            class:active={isActive("/admin/users")}
-                            aria-current={isActive("/admin/users") ? "page" : undefined}>{m.nav_users()}</a
-                        >
-                        |
-                        <a
-                            href="/admin/invitations"
-                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                            class:active={isActive("/admin/invitations")}
-                            aria-current={isActive("/admin/invitations") ? "page" : undefined}
-                            >{m.nav_moderation()}{#if pendingModerationCount > 0}
-                                ({pendingModerationCount})
-                            {/if}</a
+                            aria-current={isCurrent("/admin") ? "true" : undefined}
+                            class={navLinkClass(isCurrent("/admin"))}>{m.nav_admin()}</a
                         >
                     {/if}
-                    |
                     <a
                         href="/my/profile"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/my/profile")}
-                        aria-current={isActive("/my/profile") ? "page" : undefined}>{m.nav_profile()}</a
+                        aria-current={isCurrent("/my") ? "true" : undefined}
+                        class={navLinkClass(isCurrent("/my"))}>{m.nav_account()}</a
                     >
-                    |
-                    <a
-                        href="/my/preference"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/my/preference")}
-                        aria-current={isActive("/my/preference") ? "page" : undefined}>{m.nav_preferences()}</a
-                    >
-                    |
-                    <a
-                        href="/my/tokens"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/my/tokens")}
-                        aria-current={isActive("/my/tokens") ? "page" : undefined}>{m.nav_tokens()}</a
-                    >
-                    |
-                    <a
-                        href="/mcp/log/"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        class:active={isActive("/mcp/log")}
-                        aria-current={isActive("/mcp/log") ? "page" : undefined}>{m.nav_mcp_log()}</a
-                    >
-                    |
                     <a
                         href="/logout"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                        >{m.nav_sign_out()}</a
+                        class={navLinkClass(false)}>{m.nav_sign_out()}</a
                     >
                 {:else}
                     <a
                         href="/login"
-                        class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline">{m.sign_in()}</a
+                        class={navLinkClass(false)}>{m.sign_in()}</a
                     >
                     {#if signupEnabled}
-                        |
                         <a
                             href="/signup"
-                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                            >{m.create_account()}</a
+                            class={navLinkClass(false)}>{m.create_account()}</a
                         >
                     {/if}
                 {/if}
@@ -136,15 +84,3 @@
         </div>
     </div>
 </header>
-
-<style>
-    nav a.active {
-        color: #111827;
-        font-weight: 600;
-    }
-
-    nav a.active:hover {
-        color: #111827;
-        text-decoration: none;
-    }
-</style>
