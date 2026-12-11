@@ -4,6 +4,9 @@ lang: en
 visibility: public
 footer: true
 order: 10
+author: Stéphane Klein
+published_at: 2026-12-08
+reading_minutes: 2
 ---
 
 ## This instance

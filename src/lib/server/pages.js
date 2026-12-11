@@ -21,12 +21,27 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 let cache = null;
 let loadPromise = null;
 
+// A day is a calendar day, not a timestamp. The check rejects a well-formed
+// value such as 2026-02-31, which Date.parse would silently roll over.
+const calendarDay = v.pipe(
+    v.string(),
+    v.regex(/^\d{4}-\d{2}-\d{2}$/u),
+    v.check((value) => {
+        const date = new Date(`${value}T00:00:00Z`);
+
+        return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+    }, "Invalid calendar day"),
+);
+
 const PageFrontmatterSchema = v.object({
     title: v.pipe(v.string(), v.trim(), v.minLength(1)),
     lang: v.picklist(locales),
     visibility: v.picklist(["public", "authenticated"]),
     footer: v.optional(v.boolean(), false),
     order: v.optional(v.pipe(v.number(), v.integer()), 0),
+    author: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
+    published_at: v.optional(calendarDay),
+    reading_minutes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
 });
 
 export function isPageSlug(slug) {
@@ -78,6 +93,9 @@ export function parsePageSource(key, source) {
         visibility: result.output.visibility,
         footer: result.output.footer,
         order: result.output.order,
+        author: result.output.author ?? null,
+        publishedAt: result.output.published_at ?? null,
+        readingMinutes: result.output.reading_minutes ?? null,
         body: match[2],
     };
 }

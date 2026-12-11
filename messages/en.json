@@ -18,6 +18,8 @@
   "pages_login_required_title": "Sign-in required",
   "pages_login_required_message": "This page is available to signed-in users only.",
   "pages_login_cta": "Sign in",
+  "page_published_on": "Published on {date}",
+  "page_reading_time": "{minutes} min read",
   "login_title": "Sign in",
   "login_email_label": "Email",
   "login_password_label": "Password",

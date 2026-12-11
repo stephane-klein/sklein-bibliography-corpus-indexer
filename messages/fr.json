@@ -18,6 +18,8 @@
   "pages_login_required_title": "Connexion requise",
   "pages_login_required_message": "Cette page est réservée aux utilisateurs connectés.",
   "pages_login_cta": "Se connecter",
+  "page_published_on": "Publié le {date}",
+  "page_reading_time": "{minutes} min de lecture",
   "login_title": "Connexion",
   "login_email_label": "E-mail",
   "login_password_label": "Mot de passe",

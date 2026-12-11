@@ -15,13 +15,16 @@ application reads the bucket on each request; the browser never reaches RustFS.
 
 Every file starts with YAML frontmatter:
 
-| Field        | Required | Meaning                                             |
-| ------------ | -------- | --------------------------------------------------- |
-| `title`      | yes      | Page title and footer label                         |
-| `lang`       | yes      | `en` or `fr`; it must match the key folder          |
-| `visibility` | yes      | `public` or `authenticated`                         |
-| `footer`     | no       | `true` adds the page to the footer, default `false` |
-| `order`      | no       | Footer order, lowest first, default `0`             |
+| Field             | Required | Meaning                                                              |
+| ----------------- | -------- | -------------------------------------------------------------------- |
+| `title`           | yes      | Page title and footer label                                          |
+| `lang`            | yes      | `en` or `fr`; it must match the key folder                           |
+| `visibility`      | yes      | `public` or `authenticated`                                          |
+| `footer`          | no       | `true` adds the page to the footer, default `false`                  |
+| `order`           | no       | Footer order, lowest first, default `0`                              |
+| `author`          | no       | Author name shown in the page header                                 |
+| `published_at`    | no       | Publication day, `YYYY-MM-DD`; shown only when present               |
+| `reading_minutes` | no       | Reading time in minutes, integer of at least `1`; shown when present |
 
 Example:
 
@@ -32,10 +35,17 @@ lang: fr
 visibility: public
 footer: true
 order: 10
+author: Stéphane Klein
+published_at: 2026-12-08
+reading_minutes: 4
 ---
 
 Texte de la page.
 ```
+
+The page header shows the author, an avatar with the author's initials, then the
+publication day and the reading time when the frontmatter provides them. A page
+without `author` shows no header.
 
 An invalid file is logged and skipped. The route then returns 404.
 

@@ -71,6 +71,51 @@ Body.
     assert.equal(parsed.visibility, "authenticated");
 });
 
+test("parsePageSource reads the optional author, date and reading time", () => {
+    const source = `---
+title: À propos
+lang: fr
+visibility: public
+author: Stéphane Klein
+published_at: 2026-12-08
+reading_minutes: 4
+---
+
+Texte de la page.
+`;
+    const parsed = parsePageSource("fr/a-propos.md", source);
+
+    assert.equal(parsed.author, "Stéphane Klein");
+    assert.equal(parsed.publishedAt, "2026-12-08");
+    assert.equal(parsed.readingMinutes, 4);
+});
+
+test("parsePageSource leaves the optional author fields null", () => {
+    const source = `---
+title: About
+lang: en
+visibility: public
+---
+
+Body.
+`;
+    const parsed = parsePageSource("en/about.md", source);
+
+    assert.equal(parsed.author, null);
+    assert.equal(parsed.publishedAt, null);
+    assert.equal(parsed.readingMinutes, null);
+});
+
+test("parsePageSource rejects an empty author, an invalid day or a bad reading time", () => {
+    const pageWith = (field) => `---\ntitle: About\nlang: en\nvisibility: public\n${field}\n---\n\nBody.\n`;
+
+    assert.equal(parsePageSource("en/about.md", pageWith('author: ""')), null);
+    assert.equal(parsePageSource("en/about.md", pageWith("published_at: 2026-02-31")), null);
+    assert.equal(parsePageSource("en/about.md", pageWith("published_at: 2026-12-08T10:00:00Z")), null);
+    assert.equal(parsePageSource("en/about.md", pageWith("reading_minutes: 0")), null);
+    assert.equal(parsePageSource("en/about.md", pageWith('reading_minutes: "4"')), null);
+});
+
 test("parsePageSource rejects an invalid frontmatter", () => {
     assert.equal(parsePageSource("fr/a-propos.md", "Texte sans frontmatter."), null);
     assert.equal(parsePageSource("fr/a-propos.md", "---\ntitle: À propos\nlang: en\nvisibility: public\n---\n"), null);
