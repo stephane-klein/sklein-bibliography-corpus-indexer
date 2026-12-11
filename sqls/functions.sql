@@ -1281,6 +1281,78 @@ $$;
 COMMENT ON FUNCTION get_invitations_page_data(text)
     IS 'Returns the quota, the invitations created by one user and the flat nodes of that user private branch as one JSONB document.';
 
+-- Returns the admin users page: the users matching the search, their current
+-- quota and their active invitation count. The count uses the same status list
+-- as create_invitation, so the moderator sees why a user cannot invite more.
+-- Used by route: src/routes/(private)/admin/users/+page.server.js
+CREATE OR REPLACE FUNCTION get_admin_users_page_data(
+    _search text,
+    _limit integer,
+    _offset integer
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH active_counts AS (
+        SELECT inviter_user_id, count(*)::int AS used
+        FROM invitations
+        WHERE invitation_status(
+            accepted_at,
+            revoked_at,
+            rejected_at,
+            approved_at,
+            expires_at,
+            moderation_expires_at
+        ) IN ('awaiting_moderation', 'pending', 'accepted')
+        GROUP BY inviter_user_id
+    ),
+    filtered AS (
+        SELECT
+            u.id,
+            u.email,
+            u.display_name,
+            u.is_active,
+            u.is_admin,
+            u.invitation_quota,
+            COALESCE(ac.used, 0) AS active_invitation_count
+        FROM users u
+        LEFT JOIN active_counts ac ON ac.inviter_user_id = u.id
+        WHERE _search IS NULL
+           OR _search = ''
+           OR u.email ILIKE '%' || _search || '%'
+           OR u.display_name ILIKE '%' || _search || '%'
+    ),
+    page AS (
+        SELECT *
+        FROM filtered
+        ORDER BY email
+        LIMIT _limit
+        OFFSET _offset
+    ),
+    total AS (
+        SELECT count(*)::int AS n FROM filtered
+    )
+    SELECT jsonb_build_object(
+        'users', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'id', id,
+                'email', email,
+                'display_name', display_name,
+                'is_active', is_active,
+                'is_admin', is_admin,
+                'invitation_quota', invitation_quota,
+                'active_invitation_count', active_invitation_count
+            ) ORDER BY email)
+            FROM page
+        ), '[]'::jsonb),
+        'total', (SELECT n FROM total)
+    );
+$$;
+
+COMMENT ON FUNCTION get_admin_users_page_data(text, integer, integer)
+    IS 'Returns the users matching _search (up to _limit rows from _offset) with their current quota and active invitation count, plus the total row count, as one JSONB document.';
+
 -- Creates one invitation for a user. The row lock on users serializes two
 -- creations by the same user, so the quota cannot be exceeded by a race.
 -- The granted quota is capped by the inviter quota. With moderation enabled,

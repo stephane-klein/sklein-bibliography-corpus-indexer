@@ -514,3 +514,62 @@ test(
         });
     },
 );
+
+test("get_admin_users_page_data returns quotas and active invitation counts", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const adminId = await createUser(tx, {
+            email: "admin-users-page-admin@example.com",
+            displayName: "Page Admin",
+            quota: -1,
+            isAdmin: true,
+        });
+        const inviterId = await createUser(tx, {
+            email: "admin-users-page-inviter@example.com",
+            displayName: "Page Inviter",
+            quota: 2,
+        });
+        const otherId = await createUser(tx, {
+            email: "admin-users-page-other@example.com",
+            displayName: "Page Other",
+            quota: 0,
+        });
+
+        await createInvitation(tx, inviterId, { firstname: "Active", lastname: "One" });
+        const expired = await createInvitation(tx, inviterId, { firstname: "Expired", lastname: "One" });
+        await tx`UPDATE invitations SET expires_at = now() - interval '1 day' WHERE id = ${expired.invitation.id}::bigint`;
+
+        const [row] = await tx.unsafe(
+            `SELECT get_admin_users_page_data(_search => $1::text, _limit => $2::int, _offset => $3::int) AS data`,
+            ["admin-users-page", 10, 0],
+        );
+
+        assert.equal(row.data.total, 3);
+        assert.equal(row.data.users.length, 3);
+
+        const admin = row.data.users.find((user) => user.id === adminId);
+        assert.equal(admin.invitation_quota, -1);
+        assert.equal(admin.is_admin, true);
+        assert.equal(admin.active_invitation_count, 0);
+
+        const inviter = row.data.users.find((user) => user.id === inviterId);
+        assert.equal(inviter.invitation_quota, 2);
+        assert.equal(inviter.active_invitation_count, 1);
+
+        const [searchRow] = await tx.unsafe(
+            `SELECT get_admin_users_page_data(_search => $1::text, _limit => $2::int, _offset => $3::int) AS data`,
+            ["Page Other", 10, 0],
+        );
+
+        assert.equal(searchRow.data.total, 1);
+        assert.equal(searchRow.data.users[0].id, otherId);
+        assert.equal(searchRow.data.users[0].invitation_quota, 0);
+
+        const [pageRow] = await tx.unsafe(
+            `SELECT get_admin_users_page_data(_search => $1::text, _limit => $2::int, _offset => $3::int) AS data`,
+            ["admin-users-page", 2, 0],
+        );
+
+        assert.equal(pageRow.data.total, 3);
+        assert.equal(pageRow.data.users.length, 2);
+    });
+});

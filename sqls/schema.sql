@@ -307,7 +307,7 @@ COMMENT ON COLUMN users.invitation_quota IS
     'Invitations this user may have active: -1 = unlimited, 0 = not allowed, N > 0 = N active invitations. An active invitation is awaiting moderation, pending or accepted; expired and revoked invitations do not count.';
 
 COMMENT ON COLUMN users.is_admin IS
-    'Grants access to the moderation page /admin/invitations. An administrator''s own invitations are approved at creation. Set through the admin API, the add-user CLI or the demo seed.';
+    'Grants access to the moderation pages /admin/invitations and /admin/users, including invitation quota changes. An administrator''s own invitations are approved at creation. Set through the admin API, the add-user CLI or the demo seed.';
 
 COMMENT ON CONSTRAINT users_locale_check ON users IS
     'Only the locales the application can render; NULL means no preference and falls back to the base locale.';

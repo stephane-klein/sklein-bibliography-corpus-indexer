@@ -19,18 +19,16 @@ export function isInvitationsModerationEnabled(env = process.env) {
     return env.INVITATIONS_MODERATION_ENABLED === "true";
 }
 
-// Parses the create form choice. mode is "none", "limited" or "unlimited";
-// count is the raw form value used by "limited".
-export function planGrantedQuota({ mode, count, inviterQuota }) {
+// Parses a quota form choice without applying a cap. mode is "none",
+// "limited" or "unlimited"; count is the raw form value used by "limited".
+// The invitation form caps the result with the inviter quota; the admin quota
+// page sets the value directly.
+export function planQuotaValue({ mode, count }) {
     if (mode === "none") {
         return { ok: true, value: 0 };
     }
 
     if (mode === "unlimited") {
-        if (inviterQuota !== INVITATION_QUOTA_UNLIMITED) {
-            return { ok: false, reason: "grant_exceeds_quota" };
-        }
-
         return { ok: true, value: INVITATION_QUOTA_UNLIMITED };
     }
 
@@ -45,14 +43,44 @@ export function planGrantedQuota({ mode, count, inviterQuota }) {
             return { ok: false, reason: "invalid_quota" };
         }
 
-        if (inviterQuota !== INVITATION_QUOTA_UNLIMITED && value > inviterQuota) {
-            return { ok: false, reason: "grant_exceeds_quota" };
-        }
-
         return { ok: true, value };
     }
 
     return { ok: false, reason: "invalid_quota" };
+}
+
+// Parses the create form choice and applies the inviter quota cap. A grant of
+// unlimited is allowed only when the inviter is unlimited too.
+export function planGrantedQuota({ mode, count, inviterQuota }) {
+    const plan = planQuotaValue({ mode, count });
+
+    if (!plan.ok) {
+        return plan;
+    }
+
+    if (mode === "none") {
+        return plan;
+    }
+
+    if (mode === "unlimited") {
+        if (inviterQuota !== INVITATION_QUOTA_UNLIMITED) {
+            return { ok: false, reason: "grant_exceeds_quota" };
+        }
+
+        return plan;
+    }
+
+    if (inviterQuota !== INVITATION_QUOTA_UNLIMITED && plan.value > inviterQuota) {
+        return { ok: false, reason: "grant_exceeds_quota" };
+    }
+
+    return plan;
+}
+
+// A user must not change their own invitation quota. The server applies this
+// decision before the write; the interface only hides the form.
+export function canChangeInvitationQuota({ actorId, targetId }) {
+    return Boolean(actorId) && Boolean(targetId) && actorId !== targetId;
 }
 
 // Parses the CLI value: "0", "5" or "unlimited". An empty value means 0.

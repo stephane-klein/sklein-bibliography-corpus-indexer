@@ -10,6 +10,9 @@ An optional moderation step makes a new invitation wait for an administrator
 before the link becomes usable. An invitation created by an administrator is
 approved at creation: its link works immediately and it never enters the queue.
 
+A moderator can change another user's invitation quota on `/admin/users`. A
+moderator cannot change their own quota.
+
 ## Environment
 
 - `INVITATIONS_ENABLED` — opens `/invitations` and the accept route. Only the
@@ -23,8 +26,9 @@ approved at creation: its link works immediately and it never enters the queue.
 
 - `users.invitation_quota`: `-1` unlimited, `0` forbidden, `N > 0` N active
   invitations.
-- `users.is_admin`: grants access to `/admin/invitations`; the own invitations
-  of an administrator are approved at creation.
+- `users.is_admin`: grants access to `/admin/invitations` and `/admin/users`,
+  including invitation quota changes; the own invitations of an administrator
+  are approved at creation.
 - `invitations`: one row per link. It stores the invited person, the granted
   quota, the moderation fields and the accepted account.
 - `invitation_email_sends`: one row per invitation email handed to the SMTP
@@ -45,6 +49,9 @@ query calls it. Do not copy the order into JavaScript.
 - `GET /admin/invitations` (`(private)` group) — the moderation queue, which
   lists only the invitations that wait for a decision. The page returns 403
   when `users.is_admin` is false.
+- `GET /admin/users` (`(private)` group) — search a user and change their
+  invitation quota. The page returns 403 for a non-admin. The action refuses a
+  change of the admin's own quota.
 - `GET /api/v1/admin/invitations`, `POST .../<id>/approve`,
   `POST .../<id>/reject` — the same queue through the admin token.
 
@@ -61,6 +68,8 @@ query calls it. Do not copy the order into JavaScript.
 - `get_invitation_accept_page_data(_token)` — the public fields of one link.
 - `accept_invitation(...)` — creates the account and marks the link accepted.
 - `get_admin_invitations_page_data(_limit, _offset)` — the moderation queue.
+- `get_admin_users_page_data(_search, _limit, _offset)` — the admin users page:
+  quotas and active invitation counts.
 - `approve_invitation(...)` and `reject_invitation(...)` — one decision each.
 
 The email effects stay in `src/lib/server/invitation-moderation.js`, after the
@@ -68,14 +77,15 @@ database transaction. A failed email never removes an invitation.
 
 ## Code map
 
-- `src/lib/server/invitations.js` — flags, quota parsing and the granted quota
-  rules.
+- `src/lib/server/invitations.js` — flags, quota parsing, the granted quota
+  rules and the self-change rule.
 - `src/lib/server/invitation-moderation.js` — approval, rejection and the admin
   notice.
 - `src/lib/server/email/invitation.js` — the three invitation emails.
 - `src/routes/(private)/invitations/` — the inviter page and its components.
 - `src/routes/(public)/invitations/accept/[token]/` — the acceptance page.
 - `src/routes/(private)/admin/invitations/` — the moderation page.
+- `src/routes/(private)/admin/users/` — the quota page and its editor.
 
 ## Tests
 

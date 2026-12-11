@@ -51,7 +51,10 @@ const userPatchJson = annotate(stripSchemaMeta(toJsonSchema(userPatchSchema)), {
     props: {
         ...upsertAnnotations,
         is_active: { description: "Whether the account is active" },
-        is_admin: { description: "Whether the account can access /admin/invitations" },
+        is_admin: {
+            description:
+                "Whether the account can moderate invitations and change invitation quotas (/admin/invitations and /admin/users)",
+        },
         invitation_quota: {
             type: "integer",
             minimum: -1,

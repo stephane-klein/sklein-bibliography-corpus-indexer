@@ -141,6 +141,12 @@ The admin API also accepts `invitation_quota` in `PATCH /api/v1/admin/users/{id}
 (`-1` means unlimited). The user upsert (`PUT`) and the bulk sync do not change
 the quota, so a GitOps reconciliation cannot reset it by accident.
 
+A moderator (`users.is_admin = true`) can change another user's quota on
+`/admin/users`. The page shows the current quota and the number of active
+invitations. A moderator cannot change their own quota: use the CLI or the admin
+API instead. Lowering a quota below the number of active invitations does not
+revoke the active invitations; it blocks new invitations until the count drops.
+
 When `INVITATIONS_ENABLED` is off, `/invitations` and
 `/invitations/accept/<token>` return 404. Existing rows and rights remain in the
 database.

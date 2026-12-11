@@ -59,6 +59,13 @@
                     {#if isAdmin}
                         |
                         <a
+                            href="/admin/users"
+                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                            class:active={isActive("/admin/users")}
+                            aria-current={isActive("/admin/users") ? "page" : undefined}>{m.nav_users()}</a
+                        >
+                        |
+                        <a
                             href="/admin/invitations"
                             class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
                             class:active={isActive("/admin/invitations")}
