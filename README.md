@@ -66,7 +66,10 @@ emails it sends: run `pitchfork proxy status` to get its URL.
 ### Signup
 
 Public signup is closed by default. The `/signup` page shows a message and the
-"Create account" links are hidden. Set `SIGNUP_ENABLED=true` to open it.
+"Create account" links are hidden. Set `SIGNUP_ENABLED=true` to open it. A new
+account opens a session and lands on `/consent/welcome` before the site when the
+consent feature is configured. The screen stays mandatory until the account
+completes it.
 
 Local development enables signup through `.envrc`, which mise and direnv load.
 The Helm chart exposes `signup.enabled`, which defaults to `false`.
@@ -127,7 +130,9 @@ preset to that language; the chosen language is saved in the new account's
 preferences. The email comes from the invitation, or the person enters it when
 the invitation has none. The password is optional: without a password, the
 person signs in with a magic link sent by email. Accepting an invitation works
-even when `SIGNUP_ENABLED=false`.
+even when `SIGNUP_ENABLED=false`. After acceptance, the account opens a session
+and lands on `/consent/welcome` before the site when the consent feature is
+configured. The screen stays mandatory until the account completes it.
 
 Manage invitation rights:
 
@@ -212,6 +217,13 @@ required with a grace (`grace: { days: 7 }` or `{ connections: 5 }`) and a
 layout shows a banner; at the threshold, the next private request shows the
 wall. The banner's "Later" hides it for `banner_snooze_minutes`. A refusal of a
 required boolean with `refusal_blocks` destroys the session.
+
+A new account from signup or invitation acceptance lands on `/consent/welcome`.
+The page requires an answer to every required consent, even one still pending
+because of its grace; optional consents may stay unanswered. The page then goes
+to `/`. The site keeps the account on that screen until it is completed.
+Existing accounts and accounts created by the admin API, the CLI or the seed are
+marked complete, so they keep their normal navigation.
 
 Only `version` asks for a new answer. The content fingerprint and the
 configuration revision are stored with the answer for the audit; a content

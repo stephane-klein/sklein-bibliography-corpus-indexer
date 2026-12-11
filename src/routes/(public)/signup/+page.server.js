@@ -1,10 +1,10 @@
 import { redirect, fail } from "@sveltejs/kit";
-import { hashPassword, generateId } from "#lib/server/auth/index.js";
+import { generateId, hashPassword, startUserSession } from "#lib/server/auth/index.js";
 import { sql } from "#lib/server/pg.js";
 import { isSignupEnabled } from "#lib/server/auth/signup.js";
 
 export const actions = {
-    default: async ({ request }) => {
+    default: async ({ request, cookies }) => {
         if (!isSignupEnabled()) {
             return fail(403, { signupClosed: true });
         }
@@ -32,9 +32,11 @@ export const actions = {
         const passwordHash = await hashPassword(password);
         const name = displayName || email;
 
-        await sql`INSERT INTO users (id, email, display_name, password_hash)
-                  VALUES (${id}, ${email}, ${name}, ${passwordHash})`;
+        await sql`INSERT INTO users (id, email, display_name, password_hash, consent_welcome_completed_at)
+                  VALUES (${id}, ${email}, ${name}, ${passwordHash}, NULL)`;
 
-        throw redirect(302, "/login");
+        await startUserSession(cookies, { id, locale: null });
+
+        throw redirect(303, "/consent/welcome");
     },
 };

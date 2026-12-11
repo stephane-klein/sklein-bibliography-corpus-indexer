@@ -131,25 +131,36 @@ the consent mandatory.
 
 ## The database
 
-| Object                             | Purpose                                                            |
-| :--------------------------------- | :----------------------------------------------------------------- |
-| `consent_config_versions`          | Append-only configuration history; the latest row is current       |
-| `consent_answers`                  | Append-only consent proof; the latest row per statement is current |
-| `user_activity`                    | One row per user: `last_seen_at`                                   |
-| `consent_activity`                 | Connection counter per user, consent and current version           |
-| `get_consent_config()`             | The latest configuration                                           |
-| `sync_consent_config(...)`         | Writes a configuration, notifies and cleans counters               |
-| `get_user_consent_details(...)`    | Internal full state for one user                                   |
-| `get_consent_page_data(...)`       | `/consent` page document                                           |
-| `get_user_consents_page_data(...)` | `/my/consents` page document                                       |
-| `get_user_effective_consent(...)`  | One consent for a consuming page or job                            |
-| `get_consent_gate_state(...)`      | Hook, banner and OPDS summary                                      |
-| `record_user_activity(...)`        | Last activity and connection counters                              |
+| Object                               | Purpose                                                            |
+| :----------------------------------- | :----------------------------------------------------------------- |
+| `consent_config_versions`            | Append-only configuration history; the latest row is current       |
+| `consent_answers`                    | Append-only consent proof; the latest row per statement is current |
+| `user_activity`                      | One row per user: `last_seen_at`                                   |
+| `consent_activity`                   | Connection counter per user, consent and current version           |
+| `users.consent_welcome_completed_at` | One-time welcome screen completion; `NULL` means it is required    |
+| `get_consent_config()`               | The latest configuration                                           |
+| `sync_consent_config(...)`           | Writes a configuration, notifies and cleans counters               |
+| `get_user_consent_details(...)`      | Internal full state for one user                                   |
+| `get_consent_page_data(...)`         | `/consent` page document                                           |
+| `get_user_consents_page_data(...)`   | `/my/consents` page document                                       |
+| `get_user_effective_consent(...)`    | One consent for a consuming page or job                            |
+| `get_consent_gate_state(...)`        | Hook, banner and OPDS summary                                      |
+| `record_user_activity(...)`          | Last activity and connection counters                              |
 
-The schema is in `sqls/migrations/00040_consent.sql`. The functions live in
+The schema is in `sqls/migrations/00040_consent.sql`. The one-time welcome
+column is in `sqls/migrations/00041_consent_welcome.sql`. The functions live in
 `sqls/functions.sql` and are reloaded by every `pnpm migrate`.
 
 ## The gate and the banner
+
+`consentWelcomeHandle` runs before `consentHandle` and is a separate, one-time
+gate. It redirects every page route to `/consent/welcome` while
+`users.consent_welcome_completed_at` is `NULL`. The page routes are `(public)`,
+`(private)` and `(consent)`; the welcome page and `/logout` are exempt. API and
+infra routes are skipped. The column defaults to the migration time for existing
+rows; signup and invitation acceptance insert `NULL` explicitly, and the welcome
+page sets the date on success. A page load with no consent configured sets the
+date before redirecting to `/`, so the gate cannot loop.
 
 `consentHandle` in `src/hooks.server.js` runs after authentication for the
 private routes, the MCP read-only API and the authenticated API.
@@ -182,6 +193,7 @@ cookie expires. A mandatory consent replaces the banner with the wall.
 | URL                | Purpose                                                                 |
 | :----------------- | :---------------------------------------------------------------------- |
 | `/consent`         | All consents; pending ones may be skipped; mandatory ones are required  |
+| `/consent/welcome` | First visit of a new account; required consents must be answered        |
 | `/consent/refused` | Explains the blocking refusal and offers a new sign-in                  |
 | `/my/consents`     | Expandable cards, per-consent validation, default, deadline and history |
 
@@ -194,6 +206,15 @@ freshness rule). A policy change does not stale the form; a version change does.
 The action calls `get_consent_page_data`, then `planConsentSubmission`: a
 missing pending answer is ignored, a missing mandatory answer is an error, a
 blocking refusal logs out.
+
+After a signup or an invitation acceptance, the user lands on
+`/consent/welcome`. The page shows every consent and calls
+`planConsentSubmission` with `requireAllRequired: true`: a required consent that
+is still `pending` because of its grace must be answered. An optional consent
+may stay unanswered. The page redirects to `/` on success, and to `/`
+immediately when the configuration has no consent. The page lives in
+`(consent)`, so the recurring gate exempts it; the welcome gate keeps the
+account there until the page is completed.
 
 `/my/consents` uses one expandable card per consent. A pending card is open when
 the page renders; the other cards are closed. Each card posts its own
@@ -242,6 +263,7 @@ custom HTML artifact, the chosen direction is:
 - `test/consent/config.test.js` — parsing, policies, system settings,
   fingerprints.
 - `test/consent/plan.test.js` — submission plan, availability merge, returnTo.
+- `test/consent/welcome.test.js` — the one-time welcome gate.
 - `test/consent/db.js` — configuration sync, state functions, activity and
   counters against a real database (`pnpm test:db`).
 

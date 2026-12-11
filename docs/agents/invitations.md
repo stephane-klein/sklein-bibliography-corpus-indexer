@@ -45,7 +45,9 @@ query calls it. Do not copy the order into JavaScript.
 - `GET /invitations` (`(private)` group) — the inviter page: quota, create
   form, invitation list, private tree.
 - `GET /invitations/accept/<token>` (`(public)` group) — the acceptance page.
-  It works while `SIGNUP_ENABLED=false`.
+  It works while `SIGNUP_ENABLED=false`. After acceptance the account opens a
+  session and lands on `/consent/welcome` when the consent feature is
+  configured.
 - `GET /admin/invitations` (`(private)` group) — the moderation queue, which
   lists only the invitations that wait for a decision. The page returns 403
   when `users.is_admin` is false.

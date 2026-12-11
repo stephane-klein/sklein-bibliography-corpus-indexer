@@ -75,6 +75,17 @@ export async function recordUserActivity(userId, connectionGapHours) {
     return row.data;
 }
 
+// The welcome screen is a one-time onboarding step. The conditional update
+// keeps the original completion date when a later visit reaches this function.
+export async function completeConsentWelcome(userId) {
+    await sql`
+        UPDATE users
+        SET consent_welcome_completed_at = now()
+        WHERE id = ${userId}
+          AND consent_welcome_completed_at IS NULL
+    `;
+}
+
 export async function insertConsentAnswers(userId, inserts) {
     if (inserts.length === 0) {
         return;

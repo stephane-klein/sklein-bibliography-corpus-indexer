@@ -225,10 +225,12 @@ The consent configuration is synchronized from the YAML file mounted at
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG` into
 `consent_config_versions`; the answers live in `consent_answers`. The private
 area, the MCP API and the OPDS routes are gated by `consentHandle` in
-`src/hooks.server.js` and by `requireOpdsUser`. The consent text is the
-controlled exception to the Paraglide rule: it comes from the YAML and is
-resolved per locale. Read [`docs/agents/consent.md`](docs/agents/consent.md)
-before changing the consent.
+`src/hooks.server.js` and by `requireOpdsUser`. A new account from signup or
+invitation acceptance first lands on `/consent/welcome`, which requires an
+answer to every required consent; `users.consent_welcome_completed_at` records
+the one-time step. The consent text is the controlled exception to the Paraglide
+rule: it comes from the YAML and is resolved per locale. Read
+[`docs/agents/consent.md`](docs/agents/consent.md) before changing the consent.
 
 ## Supplementary Documentation
 

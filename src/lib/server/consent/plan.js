@@ -19,10 +19,11 @@ const parseAnswer = (consent, raw) => {
 };
 
 // A pending or optional consent may be left unanswered. A mandatory consent may
-// not. An answered consent is skipped when the submitted value is unchanged.
-// A refusal of a blocking boolean is reported even when the row is unchanged,
-// because the caller must end the session.
-export function planConsentSubmission({ consents, answers, configRevision }) {
+// not. The welcome screen passes requireAllRequired to treat a required pending
+// consent as mandatory. An answered consent is skipped when the submitted value
+// is unchanged. A refusal of a blocking boolean is reported even when the row is
+// unchanged, because the caller must end the session.
+export function planConsentSubmission({ consents, answers, configRevision, requireAllRequired = false }) {
     const errors = [];
     const inserts = [];
     let blockingRefusal = false;
@@ -37,7 +38,11 @@ export function planConsentSubmission({ consents, answers, configRevision }) {
         }
 
         if (parsed.value === undefined) {
-            if (consent.state === "mandatory") {
+            const missingRequired =
+                consent.state === "mandatory" ||
+                (requireAllRequired && consent.required && consent.state === "pending");
+
+            if (missingRequired) {
                 errors.push({ consentId: consent.id, reason: "required_missing" });
             }
             continue;

@@ -59,6 +59,7 @@ export async function validateSession(sessionId) {
                u.invitation_quota,
                u.is_admin,
                u.is_active,
+               u.consent_welcome_completed_at,
                a.last_seen_at
         FROM sessions s
         INNER JOIN users u ON u.id = s.user_id
@@ -98,6 +99,7 @@ export async function validateSession(sessionId) {
             home_page: session.home_page,
             invitation_quota: session.invitation_quota,
             is_admin: session.is_admin,
+            consentWelcomeCompletedAt: session.consent_welcome_completed_at,
         },
     };
 }
@@ -136,7 +138,7 @@ export async function validateApiToken(raw) {
     const [token] = await sql`
         SELECT t.id, t.expires_at,
                u.id AS user_id, u.email, u.display_name, u.locale, u.home_page, u.invitation_quota, u.is_admin, u.is_active,
-               a.last_seen_at
+               u.consent_welcome_completed_at, a.last_seen_at
         FROM api_tokens t
         INNER JOIN users u ON u.id = t.user_id
         LEFT JOIN user_activity a ON a.user_id = u.id
@@ -160,6 +162,7 @@ export async function validateApiToken(raw) {
             home_page: token.home_page,
             invitation_quota: token.invitation_quota,
             is_admin: token.is_admin,
+            consentWelcomeCompletedAt: token.consent_welcome_completed_at,
         },
     };
 }

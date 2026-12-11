@@ -291,6 +291,7 @@ CREATE TABLE users (
     is_admin        BOOLEAN                  NOT NULL DEFAULT FALSE,
     created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    consent_welcome_completed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
 
     CONSTRAINT users_locale_check CHECK (locale IS NULL OR locale IN ('en', 'fr')),
     CONSTRAINT users_home_page_check CHECK (home_page IN ('welcome', 'collections', 'documents')),
@@ -308,6 +309,9 @@ COMMENT ON COLUMN users.invitation_quota IS
 
 COMMENT ON COLUMN users.is_admin IS
     'Grants access to the moderation pages /admin/invitations and /admin/users, including invitation quota changes. An administrator''s own invitations are approved at creation. Set through the admin API, the add-user CLI or the demo seed.';
+
+COMMENT ON COLUMN users.consent_welcome_completed_at IS
+    'When the account completed the one-time /consent/welcome screen. NULL means the screen is still required. Signup and invitation acceptance set NULL explicitly; every other insert path defaults to the creation time.';
 
 COMMENT ON CONSTRAINT users_locale_check ON users IS
     'Only the locales the application can render; NULL means no preference and falls back to the base locale.';

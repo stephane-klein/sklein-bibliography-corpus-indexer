@@ -156,12 +156,13 @@ test("accepting an invitation creates the account with the granted quota once", 
         assert.equal(accepted.data.ok, true);
 
         const [user] = await tx`
-            SELECT email, invitation_quota
+            SELECT email, invitation_quota, consent_welcome_completed_at
             FROM users
             WHERE id = ${accepted.userId}
         `;
         assert.equal(user.email, "bob@example.com");
         assert.equal(user.invitation_quota, 2);
+        assert.equal(user.consent_welcome_completed_at, null);
 
         const again = await acceptInvitation(tx, invitation.invitation.token, { email: "bob@example.com" });
         assert.equal(again.data.reason, "accepted");

@@ -1586,7 +1586,8 @@ BEGIN
             display_name,
             password_hash,
             locale,
-            invitation_quota
+            invitation_quota,
+            consent_welcome_completed_at
         )
         VALUES (
             _user_id,
@@ -1594,7 +1595,8 @@ BEGIN
             _account_display_name,
             _password_hash,
             _locale,
-            _invitation.granted_invitation_quota
+            _invitation.granted_invitation_quota,
+            NULL
         );
     EXCEPTION WHEN unique_violation THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'email_taken');

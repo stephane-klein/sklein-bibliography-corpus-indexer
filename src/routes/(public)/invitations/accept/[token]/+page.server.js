@@ -82,6 +82,6 @@ export const actions = {
 
         await startUserSession(cookies, { id: row.data.user.id, locale: row.data.user.locale });
 
-        throw redirect(302, "/");
+        throw redirect(303, "/consent/welcome");
     },
 };

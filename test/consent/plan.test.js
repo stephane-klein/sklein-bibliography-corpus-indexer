@@ -65,6 +65,54 @@ test("reports a missing mandatory answer", () => {
     assert.deepEqual(plan.errors, [{ consentId: "access_visibility", reason: "required_missing" }]);
 });
 
+test("requires a missing pending answer in welcome mode", () => {
+    const plan = planConsentSubmission({
+        consents: [visibility()],
+        answers: {},
+        configRevision: "rev",
+        requireAllRequired: true,
+    });
+
+    assert.deepEqual(plan.errors, [{ consentId: "access_visibility", reason: "required_missing" }]);
+});
+
+test("accepts a submitted pending answer in welcome mode", () => {
+    const plan = planConsentSubmission({
+        consents: [visibility()],
+        answers: { access_visibility: "precise" },
+        configRevision: "rev",
+        requireAllRequired: true,
+    });
+
+    assert.deepEqual(plan.errors, []);
+    assert.equal(plan.inserts.length, 1);
+});
+
+test("does not require an already answered consent in welcome mode", () => {
+    const answered = visibility({ state: "answered", source: "answer", value: "none" });
+    const plan = planConsentSubmission({
+        consents: [answered],
+        answers: {},
+        configRevision: "rev",
+        requireAllRequired: true,
+    });
+
+    assert.deepEqual(plan.errors, []);
+});
+
+test("still skips a missing optional answer in welcome mode", () => {
+    const optional = visibility({ required: false, state: "optional" });
+    const plan = planConsentSubmission({
+        consents: [optional],
+        answers: {},
+        configRevision: "rev",
+        requireAllRequired: true,
+    });
+
+    assert.deepEqual(plan.errors, []);
+    assert.equal(plan.inserts.length, 0);
+});
+
 test("skips an unchanged answer and inserts a changed one", () => {
     const answered = visibility({ state: "answered", source: "answer", value: "none" });
     const unchanged = planConsentSubmission({
