@@ -156,6 +156,11 @@ The admin opens `/admin/invitations`. The account needs `users.is_admin = true`.
 Set it with `PATCH /api/v1/admin/users/{id}` and `"is_admin": true`, with
 `pnpm add-user --admin`, or use the demo seed (Alice).
 
+An invitation created by an administrator does not wait for approval. Its link
+works immediately, and the invitation email is sent at once when the creator
+asked for it. The administrator creates the invitation on `/invitations`, and
+`create_invitation` approves it at creation.
+
 The approval sends the invitation email when the inviter requested it, then
 notifies the creator. The queue can also be handled through
 `GET /api/v1/admin/invitations`, `POST /api/v1/admin/invitations/{id}/approve`

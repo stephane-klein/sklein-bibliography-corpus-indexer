@@ -43,6 +43,7 @@ export async function load(event) {
     }
 
     const origin = getAppOrigin();
+    const moderationEnabled = isInvitationsModerationEnabled();
 
     return {
         me: data.me,
@@ -52,7 +53,10 @@ export async function load(event) {
         })),
         tree: buildInvitationTree(data.tree_nodes),
         mailAvailable: isMailAvailable(),
-        moderationEnabled: isInvitationsModerationEnabled(),
+        moderationEnabled,
+        // An administrator's invitation is approved at creation by
+        // create_invitation, so the create form hides the moderation fields.
+        createNeedsModeration: moderationEnabled && user.is_admin !== true,
     };
 }
 
@@ -112,6 +116,8 @@ export const actions = {
             return failSubmit(failureStatus(granted.reason), granted.reason);
         }
 
+        // create_invitation ignores moderation when the inviter is an
+        // administrator: the invitation is approved at creation.
         const [row] = await sql.unsafe(
             `SELECT create_invitation(
                 _inviter_user_id => $1::text,

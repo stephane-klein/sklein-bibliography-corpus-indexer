@@ -18,7 +18,8 @@ loginCode:
 invitations:
   enabled: false
 
-# Invitation moderation: new invitations wait for an admin approval.
+# Invitation moderation: new invitations from other users wait for an admin
+# approval. An admin's own invitations are approved at creation.
 invitationsModeration:
   enabled: false
   adminEmail: ""

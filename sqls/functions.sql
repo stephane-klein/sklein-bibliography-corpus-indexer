@@ -1285,6 +1285,8 @@ COMMENT ON FUNCTION get_invitations_page_data(text)
 -- creations by the same user, so the quota cannot be exceeded by a race.
 -- The granted quota is capped by the inviter quota. With moderation enabled,
 -- the invitation waits for the admin and its link validity starts at approval.
+-- An administrator's invitation is approved at creation and never enters the
+-- moderation queue: the admin does not moderate their own invitations.
 -- Used by route: src/routes/(private)/invitations/+page.server.js
 SET LOCAL client_min_messages = warning;
 
@@ -1308,11 +1310,13 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     _quota integer;
+    _is_admin boolean;
+    _needs_moderation boolean;
     _used integer;
     _invitation invitations%ROWTYPE;
 BEGIN
-    SELECT invitation_quota
-    INTO _quota
+    SELECT invitation_quota, is_admin
+    INTO _quota, _is_admin
     FROM users
     WHERE id = _inviter_user_id
     FOR UPDATE;
@@ -1320,6 +1324,8 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'inviter_not_found');
     END IF;
+
+    _needs_moderation := COALESCE(_moderation_enabled, false) AND NOT _is_admin;
 
     IF _firstname IS NULL
        OR _lastname IS NULL
@@ -1378,9 +1384,9 @@ BEGIN
         _locale,
         _granted_invitation_quota,
         COALESCE(_email_requested, false),
-        CASE WHEN COALESCE(_moderation_enabled, false) THEN NULL ELSE now() END,
-        CASE WHEN COALESCE(_moderation_enabled, false) THEN now() + interval '15 days' ELSE NULL END,
-        NULLIF(BTRIM(_moderator_message), '')
+        CASE WHEN _needs_moderation THEN NULL ELSE now() END,
+        CASE WHEN _needs_moderation THEN now() + interval '15 days' ELSE NULL END,
+        CASE WHEN _needs_moderation THEN NULLIF(BTRIM(_moderator_message), '') ELSE NULL END
     )
     RETURNING * INTO _invitation;
 
@@ -1398,7 +1404,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION create_invitation(text, text, text, text, text, text, integer, boolean, boolean, text)
-    IS 'Creates one invitation after checking the inviter quota and the granted quota cap; with moderation it waits for approval. Returns ok=false with a stable reason when refused.';
+    IS 'Creates one invitation after checking the inviter quota and the granted quota cap; with moderation a non-admin invitation waits for approval, while an administrator invitation is approved at creation. Returns ok=false with a stable reason when refused.';
 
 -- Used by route: src/routes/(public)/invitations/accept/[token]/+page.server.js
 CREATE OR REPLACE FUNCTION get_invitation_accept_page_data(_token text)

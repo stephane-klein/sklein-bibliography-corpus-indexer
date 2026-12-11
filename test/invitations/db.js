@@ -23,11 +23,11 @@ async function withRollback(callback) {
 
 async function createUser(
     tx,
-    { id = generateId(), email = `${id}@example.com`, displayName = "Test User", quota = 0 },
+    { id = generateId(), email = `${id}@example.com`, displayName = "Test User", quota = 0, isAdmin = false },
 ) {
     await tx`
-        INSERT INTO users (id, email, display_name, invitation_quota)
-        VALUES (${id}, ${email}, ${displayName}, ${quota})
+        INSERT INTO users (id, email, display_name, invitation_quota, is_admin)
+        VALUES (${id}, ${email}, ${displayName}, ${quota}, ${isAdmin})
     `;
     return id;
 }
@@ -255,6 +255,46 @@ test("a moderated invitation waits for approval and then can be accepted", { ski
         });
         assert.equal(accepted.data.ok, true);
         assert.equal(accepted.data.user.locale, "en");
+    });
+});
+
+test("an invitation created by an administrator is approved at once", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const inviterId = await createUser(tx, { quota: 1, isAdmin: true, displayName: "Admin User" });
+        const invitation = await createInvitation(tx, inviterId, {
+            email: "direct@example.com",
+            moderation: true,
+            moderatorMessage: "Please check this person.",
+        });
+
+        assert.equal(invitation.ok, true);
+        assert.equal(invitation.invitation.approved, true);
+
+        const [row] = await tx`
+            SELECT approved_at, moderation_expires_at, moderator_message
+            FROM invitations
+            WHERE id = ${invitation.invitation.id}::bigint
+        `;
+        assert.notEqual(row.approved_at, null);
+        assert.equal(row.moderation_expires_at, null);
+        assert.equal(row.moderator_message, null);
+
+        const [page] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [inviterId]);
+        assert.equal(page.data.invitations[0].status, "pending");
+
+        const [adminPage] = await tx.unsafe(
+            `SELECT get_admin_invitations_page_data(_limit => $1::int, _offset => $2::int) AS data`,
+            [100, 0],
+        );
+        assert.equal(
+            adminPage.data.invitations.some((item) => item.id === invitation.invitation.id),
+            false,
+        );
+
+        const accepted = await acceptInvitation(tx, invitation.invitation.token, {
+            email: "direct@example.com",
+        });
+        assert.equal(accepted.data.ok, true);
     });
 });
 

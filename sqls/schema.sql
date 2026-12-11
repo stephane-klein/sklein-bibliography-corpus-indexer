@@ -307,7 +307,7 @@ COMMENT ON COLUMN users.invitation_quota IS
     'Invitations this user may have active: -1 = unlimited, 0 = not allowed, N > 0 = N active invitations. An active invitation is awaiting moderation, pending or accepted; expired and revoked invitations do not count.';
 
 COMMENT ON COLUMN users.is_admin IS
-    'Grants access to the moderation page /admin/invitations. Set through the admin API, the add-user CLI or the demo seed.';
+    'Grants access to the moderation page /admin/invitations. An administrator''s own invitations are approved at creation. Set through the admin API, the add-user CLI or the demo seed.';
 
 COMMENT ON CONSTRAINT users_locale_check ON users IS
     'Only the locales the application can render; NULL means no preference and falls back to the base locale.';
@@ -493,7 +493,7 @@ COMMENT ON COLUMN invitations.email_requested IS
     'The inviter asked for the invitation email to be sent. When moderation is on, the approval sends it.';
 
 COMMENT ON COLUMN invitations.approved_at IS
-    'Time the admin approved the invitation. NULL means the invitation is still waiting or was rejected.';
+    'Time the invitation was approved: at creation for an administrator, otherwise when a moderator approves it. NULL means the invitation is still waiting or was rejected.';
 
 COMMENT ON COLUMN invitations.rejected_at IS
     'Time the admin rejected the invitation. A rejected invitation frees its quota slot.';
@@ -508,7 +508,7 @@ COMMENT ON COLUMN invitations.moderator_message IS
     'Optional message from the inviter to the moderator. Visible only on /admin/invitations and in the admin notification email.';
 
 COMMENT ON COLUMN invitations.moderated_by_user_id IS
-    'Administrator who approved or rejected the invitation; NULL when the decision came from the admin token API.';
+    'Administrator who approved or rejected the invitation; NULL when the invitation was approved at creation or when the decision came from the admin token API.';
 
 COMMENT ON COLUMN invitations.inviter_notified_at IS
     'Time the approval notification was sent to the inviter.';

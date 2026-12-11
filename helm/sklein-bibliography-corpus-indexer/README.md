@@ -377,6 +377,8 @@ The `invitations.enabled` value defaults to `false`. Change a user's invitation 
 
 Set `invitationsModeration.enabled=true` to make new invitations wait for an administrator. The admin opens `/admin/invitations`; the account needs `users.is_admin = true`. Set it with `PATCH /api/v1/admin/users/{id}`, with `pnpm add-user --admin`, or with the demo seed.
 
+An invitation created by an administrator does not wait for approval. Its link works immediately, and the invitation email is sent at once when the creator asked for it.
+
 `invitationsModeration.adminEmail` receives an email when an invitation enters the queue. The approval sends the invitation email when requested and notifies the creator.
 
 ```bash

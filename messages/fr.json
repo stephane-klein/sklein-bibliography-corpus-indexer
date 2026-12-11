@@ -635,7 +635,7 @@
   "invitations_meta_locale": "Langue préférée",
   "invitations_locale_none": "Aucune",
   "invitations_badge_account_created": "Compte créé",
-  "invitations_badge_moderator_approved": "Validé par le modérateur",
+  "invitations_badge_approved": "Approuvée",
   "invitations_badge_moderator_approved_by": "Validé par {name}",
   "invitations_approved_by": "Approuvée par {name} le {date}",
   "invitations_approved_on": "Approuvée le {date}",

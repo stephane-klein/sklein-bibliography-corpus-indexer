@@ -265,7 +265,7 @@
                                     name="send_email"
                                     checked={form?.values?.sendEmail}
                                 />
-                                {#if data.moderationEnabled}
+                                {#if data.createNeedsModeration}
                                     {m.invitations_send_email_after_validation()}
                                 {:else}
                                     {m.invitations_send_email()}
@@ -361,7 +361,7 @@
                     </div>
                 </div>
 
-                {#if data.moderationEnabled}
+                {#if data.createNeedsModeration}
                     <div class="mb-3 max-w-2xl">
                         <label
                             for="moderator_message"
@@ -420,7 +420,7 @@
                                                 ? m.invitations_badge_moderator_approved_by({
                                                       name: invitation.moderator_display_name,
                                                   })
-                                                : m.invitations_badge_moderator_approved()}
+                                                : m.invitations_badge_approved()}
                                         </span>
                                     {/if}
                                     {#if invitation.status === "accepted"}

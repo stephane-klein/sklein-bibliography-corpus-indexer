@@ -7,7 +7,8 @@ person. The person opens the link and creates an account. Public signup can stay
 closed.
 
 An optional moderation step makes a new invitation wait for an administrator
-before the link becomes usable.
+before the link becomes usable. An invitation created by an administrator is
+approved at creation: its link works immediately and it never enters the queue.
 
 ## Environment
 
@@ -22,7 +23,8 @@ before the link becomes usable.
 
 - `users.invitation_quota`: `-1` unlimited, `0` forbidden, `N > 0` N active
   invitations.
-- `users.is_admin`: grants access to `/admin/invitations`.
+- `users.is_admin`: grants access to `/admin/invitations`; the own invitations
+  of an administrator are approved at creation.
 - `invitations`: one row per link. It stores the invited person, the granted
   quota, the moderation fields and the accepted account.
 - `invitation_email_sends`: one row per invitation email handed to the SMTP
@@ -40,8 +42,9 @@ query calls it. Do not copy the order into JavaScript.
   form, invitation list, private tree.
 - `GET /invitations/accept/<token>` (`(public)` group) — the acceptance page.
   It works while `SIGNUP_ENABLED=false`.
-- `GET /admin/invitations` (`(private)` group) — the moderation queue. The page
-  returns 403 when `users.is_admin` is false.
+- `GET /admin/invitations` (`(private)` group) — the moderation queue, which
+  lists only the invitations that wait for a decision. The page returns 403
+  when `users.is_admin` is false.
 - `GET /api/v1/admin/invitations`, `POST .../<id>/approve`,
   `POST .../<id>/reject` — the same queue through the admin token.
 
@@ -53,6 +56,8 @@ query calls it. Do not copy the order into JavaScript.
 - `get_invitations_page_data(_user_id)` — one JSONB document for the inviter
   page.
 - `create_invitation(...)` — checks the quota under a row lock, then inserts.
+  With moderation it waits for an administrator, unless the inviter is an
+  administrator.
 - `get_invitation_accept_page_data(_token)` — the public fields of one link.
 - `accept_invitation(...)` — creates the account and marks the link accepted.
 - `get_admin_invitations_page_data(_limit, _offset)` — the moderation queue.

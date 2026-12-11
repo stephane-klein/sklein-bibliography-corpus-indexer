@@ -635,7 +635,7 @@
   "invitations_meta_locale": "Preferred language",
   "invitations_locale_none": "None",
   "invitations_badge_account_created": "Account created",
-  "invitations_badge_moderator_approved": "Approved by the moderator",
+  "invitations_badge_approved": "Approved",
   "invitations_badge_moderator_approved_by": "Approved by {name}",
   "invitations_approved_by": "Approved by {name} on {date}",
   "invitations_approved_on": "Approved on {date}",
