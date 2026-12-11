@@ -3,20 +3,41 @@ import test from "node:test";
 
 import {
     COLLECTION_BODY_CLASSES,
-    COLLECTION_CHANNEL_CLASSES,
-    COLLECTION_STRUCTURE_CLASSES,
-    COLLECTION_THEME_CLASSES,
+    COLLECTION_COLOR_NAMES,
     COLLECTION_UTILITY_CLASSES,
     collectionBodyClasses,
     unknownCollectionBodyClasses,
 } from "../src/lib/shared/collection-body-classes.js";
-import * as cliContract from "../packages/cli/src/collection-body-classes.js";
+import * as cliLibrary from "../packages/cli/src/collection-body-classes.js";
 
-test("the CLI copy of the class contract matches the application copy", () => {
-    assert.deepEqual(cliContract.COLLECTION_STRUCTURE_CLASSES, COLLECTION_STRUCTURE_CLASSES);
-    assert.deepEqual(cliContract.COLLECTION_THEME_CLASSES, COLLECTION_THEME_CLASSES);
-    assert.deepEqual(cliContract.COLLECTION_CHANNEL_CLASSES, COLLECTION_CHANNEL_CLASSES);
-    assert.deepEqual(cliContract.COLLECTION_UTILITY_CLASSES, COLLECTION_UTILITY_CLASSES);
+test("the CLI copy of the utility library matches the application copy", () => {
+    assert.deepEqual(cliLibrary.COLLECTION_COLOR_NAMES, COLLECTION_COLOR_NAMES);
+    assert.deepEqual(cliLibrary.COLLECTION_UTILITY_CLASSES, COLLECTION_UTILITY_CLASSES);
+});
+
+test("the library holds no duplicate class", () => {
+    assert.equal(new Set(COLLECTION_UTILITY_CLASSES).size, COLLECTION_UTILITY_CLASSES.length);
+});
+
+test("each colour gives six classes", () => {
+    for (const name of COLLECTION_COLOR_NAMES) {
+        const classes = [
+            `text-${name}-700`,
+            `bg-${name}-50`,
+            `bg-${name}-100`,
+            `bg-${name}-600`,
+            `border-${name}-200`,
+            `border-${name}-600`,
+        ];
+
+        for (const className of classes) {
+            assert.equal(COLLECTION_BODY_CLASSES.has(className), true, className);
+        }
+    }
+});
+
+test("no class names a collection, an author, a channel or a theme", () => {
+    assert.equal(COLLECTION_UTILITY_CLASSES.filter((name) => /^(entry|year|timeline|e-)/.test(name)).length, 0);
 });
 
 test("reads class names from double and single quoted attributes", () => {
@@ -26,19 +47,13 @@ test("reads class names from double and single quoted attributes", () => {
 });
 
 test("ignores a repeated class name", () => {
-    assert.deepEqual([...collectionBodyClasses('<p class="entry">a</p><p class="entry">b</p>')], ["entry"]);
+    assert.deepEqual([...collectionBodyClasses('<p class="mt-2">a</p><p class="mt-2">b</p>')], ["mt-2"]);
 });
 
-test("reports unknown classes sorted, and accepts the contract", () => {
-    assert.deepEqual(unknownCollectionBodyClasses('<p class="mt-2 year-group">ok</p>'), []);
-    assert.deepEqual(unknownCollectionBodyClasses('<p class="hover:shadow-lg mt-2 kbd">x</p>'), [
+test("reports unknown classes sorted, and accepts the library", () => {
+    assert.deepEqual(unknownCollectionBodyClasses('<p class="mt-2 text-teal-700">ok</p>'), []);
+    assert.deepEqual(unknownCollectionBodyClasses('<p class="entry hover:shadow-lg mt-2">x</p>'), [
+        "entry",
         "hover:shadow-lg",
-        "kbd",
     ]);
-});
-
-test("every structure class is allowed", () => {
-    for (const name of COLLECTION_STRUCTURE_CLASSES) {
-        assert.equal(COLLECTION_BODY_CLASSES.has(name), true, name);
-    }
 });

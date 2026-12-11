@@ -74,66 +74,38 @@ current trust model assumes the admin CLI is the only writer.
 constructs. It also warns when a `/documents/<nanoid>/` link does not match a
 corpus nanoid. A dead link does not stop the import.
 
-## Class contract
+## Utility library
 
-The body carries class names, and nothing scopes them: an unknown class renders
-with no style and no error. The contract closes that hole. Every class in the
-body must appear in `src/lib/shared/collection-body-classes.js`, and an unknown
-class stops the import with the list of offending names.
+A body carries class names, and nothing scopes them: an unknown class renders
+with no style and no error. The import closes that hole. Every class in the body
+must appear in `src/lib/shared/collection-body-classes.js`, and an unknown class
+stops the import with the list of offending names.
 
-The contract has two layers.
+The library is a small set of Tailwind-style utilities. No class names a
+collection, an author, a channel or a theme. The body says what an element is
+with plain utilities and picks colours from the palette.
 
-The structure classes carry the look. Their CSS lives in `PageBody.svelte`:
+The palette has twenty colours, under the Tailwind names: `slate`, `gray`,
+`zinc`, `red`, `orange`, `amber`, `yellow`, `lime`, `green`, `emerald`, `teal`,
+`cyan`, `sky`, `blue`, `indigo`, `violet`, `purple`, `fuchsia`, `pink`, `rose`.
+Each colour gives six classes, with one tone per use: `text-<colour>-700`,
+`bg-<colour>-50`, `bg-<colour>-100`, `bg-<colour>-600`, `border-<colour>-200`
+and `border-<colour>-600`.
 
-`timeline-lead`, `year-group`, `year-marker`, `year-list`, `entry`,
-`entry-head`, `e-date`, `e-channel`, `dot`, `e-title`, `e-theme`, `e-body`,
-`table-wrap`.
+The other families cover spacing (`m`, `p`, `gap` and their variants, values
+`0 1 2 3 4 5 6 8`), layout, typography, borders and links. The exact list is the
+array in the module; the agent-facing summary lives in
+`.agents/skills/collection-body/SKILL.md`.
 
-A channel class names the source and colours its dot. The first collection uses
-the named ones: `entry-le`, `entry-mr-phi`, `entry-politikon`,
-`entry-le-precepteur`. A new collection should prefer the numbered slots,
-`entry-channel-1` to `entry-channel-6`: the author picks a number and the
-stylesheet gives the colour, so a new source needs no code change.
-
-A theme class colours the theme label. The named themes belong to the moral
-philosophy collection: `entry-theme-appliquee`, `entry-theme-bonheur`,
-`entry-theme-critique`, `entry-theme-deonto`, `entry-theme-justice`,
-`entry-theme-meta`, `entry-theme-religion`, `entry-theme-util`,
-`entry-theme-vertu`. A collection built on another list uses the numbered slots,
-`entry-theme-1` to `entry-theme-8`.
-
-A new named channel or theme needs a rule in `PageBody.svelte` first. Add the
-class to the contract in the same change. The numbered slots are fixed: six
-channels, eight themes, and the colours live in `PageBody.svelte`.
-
-The utility classes come from UnoCSS. A body lives in the database, so UnoCSS
-never sees it during the build. The allowed utilities are therefore generated
-from the contract into
+UnoCSS never sees a body during the build, because the body lives in the
+database. The allowed classes are therefore generated from the module into
 `src/routes/(private)/collections/[nanoid]/collections-body.css`. Only the
 collections layout imports that file, so the rest of the site does not ship it.
-`uno.config.ts` excludes the contract module, otherwise the global `uno.css`
-would contain the same classes.
+`uno.config.ts` excludes the module, otherwise the global `uno.css` would
+contain the same classes.
 
-Allowed utilities, by family:
-
-- spacing: `m-2`, `m-4`, `mx-auto`, `my-4`, `mt-1` to `mt-8`, `mb-1` to
-  `mb-8` (`1`, `2`, `3`, `4`, `6`, `8`), `p-2`, `p-3`, `p-4`, `px-2` to
-  `px-4`, `py-1` to `py-3`, `pt-2`, `pt-4`, `pb-2`, `pb-4`, `pl-3`, `pl-4`,
-  `gap-1` to `gap-4`, `gap-6`;
-- layout: `block`, `inline-block`, `flex`, `inline-flex`, `grid`, `hidden`,
-  `flex-wrap`, `flex-col`, `grid-cols-2`, `grid-cols-3`, `items-start`,
-  `items-center`, `items-baseline`, `justify-start`, `justify-between`,
-  `w-full`, `max-w-[40ch]`, `max-w-[60ch]`, `max-w-[80ch]`;
-- text: `text-xs` to `text-xl`, `font-normal`, `font-semibold`, `font-bold`,
-  `uppercase`, `tracking-wide`, `leading-snug`, `leading-relaxed`, `text-left`,
-  `text-center`, `text-right`, `whitespace-nowrap`;
-- borders and colours: `border`, `border-t`, `border-b`, `border-l-4`,
-  `border-gray-200`, `border-gray-300`, `rounded-none`, `text-gray-500`,
-  `text-gray-700`, `text-gray-900`, `bg-gray-50`, `bg-transparent`.
-
-The exact list is the array in the module; this page describes the families.
-After a change, run `pnpm generate:collections-css`. `pnpm check` compares the
-generated file with the contract and fails when it is stale.
+After a change to the module, run `pnpm generate:collections-css`. `pnpm check`
+compares the generated file with the module and fails when it is stale.
 
 ## CLI import
 
@@ -146,7 +118,7 @@ not depend on the corpus. An unknown reference and two references to the same
 node both fail with `422`.
 
 The command sends one batch to `PUT /api/v1/admin/collections/sync`. It refuses
-a body that uses a class outside the [class contract](#class-contract), before
+a body that uses a class outside the [utility library](#utility-library), before
 it calls the API. The endpoint applies the same check, so another client cannot
 skip it.
 
@@ -200,9 +172,11 @@ the sync endpoint and stored in the collection config.
 ## Tests
 
 - `test/collection-sync-plan.test.js` covers the pure sync decisions, including
-  the class contract check.
+  the utility library check.
 - `test/collection-body-classes.test.js` covers the class reader and compares
-  the application copy of the contract with the CLI copy.
+  the application copy of the library with the CLI copy.
+- `test/collection-body-skill.test.js` compares the packaged skill with the
+  agent skill; `print-collection-skill` prints the packaged one.
 - `test/collection-items.test.js` covers the slug or nanoid resolution of the
   item references.
 - `test/collection-url.test.js` covers the three reference forms.

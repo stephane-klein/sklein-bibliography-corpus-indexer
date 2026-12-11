@@ -234,8 +234,7 @@ test("accepts a body that uses the contract", () => {
                 owner_email: "owner@example.com",
                 slug: "democratie",
                 title: "Démocratie",
-                body_html:
-                    '<section class="year-group"><article class="entry entry-le entry-theme-justice mt-2">x</article></section>',
+                body_html: '<section class="mt-8"><article class="border p-3 mt-2 text-teal-700">x</article></section>',
             },
         ],
     });

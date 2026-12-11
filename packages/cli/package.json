@@ -1,6 +1,6 @@
 {
   "name": "@stephane-klein/sklein-bibliography-corpus-indexer-cli",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Command-line tools for the Sklein Bibliography Corpus Indexer",
   "keywords": [
     "bibliography",
@@ -13,7 +13,8 @@
   "license": "MIT",
   "author": "Stéphane Klein <contact@stephane-klein.info>",
   "files": [
-    "src"
+    "src",
+    "skills"
   ],
   "bin": {
     "sklein-bibliography-corpus-indexer": "src/cli.js"

@@ -11,6 +11,7 @@ import { runImportCollections } from "./import-collections.js";
 import { runImportSingleDocuments } from "./import-single-documents.js";
 import { configureLogger } from "./logger.js";
 import { runMigrateCorpus } from "./migrate-corpus.js";
+import { runPrintCollectionSkill } from "./print-collection-skill.js";
 import { runReindexBm25 } from "./reindex-bm25.js";
 
 const { version } = createRequire(import.meta.url)("../package.json");
@@ -227,6 +228,12 @@ const cli = yargs(hideBin(process.argv))
                 dryRun: argv.dryRun,
             }),
         ),
+    )
+    .command(
+        "print-collection-skill",
+        "Print the collection body skill on standard output",
+        () => {},
+        handle(() => runPrintCollectionSkill()),
     )
     .command(
         "delete-collection <nanoid>",

@@ -143,7 +143,7 @@ test("accepts a body that uses the contract", async () => {
             root,
             "democratie",
             "title: Démocratie\nowner_email: owner@example.com\n",
-            '<section class="year-group"><article class="entry entry-le entry-theme-meta mt-2">x</article></section>',
+            '<section class="mt-8"><article class="border p-3 mt-2 text-teal-700">x</article></section>',
         );
 
         const [collection] = await loadCollections(join(root, "collections"));
