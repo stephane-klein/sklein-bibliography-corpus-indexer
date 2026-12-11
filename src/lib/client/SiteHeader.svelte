@@ -56,6 +56,15 @@
                             aria-current={isActive("/invitations") ? "page" : undefined}>{m.nav_invitations()}</a
                         >
                     {/if}
+                    {#if page.data.consentsEnabled}
+                        |
+                        <a
+                            href="/my/consents"
+                            class="text-sm text-gray-500 no-underline hover:text-blue-600 hover:underline"
+                            class:active={isActive("/my/consents")}
+                            aria-current={isActive("/my/consents") ? "page" : undefined}>{m.nav_consents()}</a
+                        >
+                    {/if}
                     {#if isAdmin}
                         |
                         <a

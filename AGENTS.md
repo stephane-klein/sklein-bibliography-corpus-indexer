@@ -219,6 +219,17 @@ exception: one component per language, selected with `getLocale()`.
 See [`docs/agents/i18n.md`](docs/agents/i18n.md) and
 [ADR 001](docs/decisions/2026-07_001-paraglide-i18n.md).
 
+## Consent collection
+
+The consent configuration is synchronized from the YAML file mounted at
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG` into
+`consent_config_versions`; the answers live in `consent_answers`. The private
+area, the MCP API and the OPDS routes are gated by `consentHandle` in
+`src/hooks.server.js` and by `requireOpdsUser`. The consent text is the
+controlled exception to the Paraglide rule: it comes from the YAML and is
+resolved per locale. Read [`docs/agents/consent.md`](docs/agents/consent.md)
+before changing the consent.
+
 ## Supplementary Documentation
 
 Agent knowledge is split into three layers: `AGENTS.md` for always-on rules,

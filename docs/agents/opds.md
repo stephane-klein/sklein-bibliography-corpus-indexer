@@ -46,6 +46,18 @@ attempts use the same throttle as the web sign-in, with `action = 'opds'` in
 HTTP Basic sends the password on every request. Serve the endpoint over HTTPS.
 The Helm ingress already provides TLS.
 
+## Consent
+
+The consent gate runs in `consentHandle` after the web session and API token
+authentication. It cannot see a Basic user, because OPDS authenticates inside
+the route. `requireOpdsUser` therefore records the activity and checks the gate
+itself after a successful Basic authentication.
+
+A blocking consent returns `403` with a short text message. The OPDS client
+cannot open the consent form, so the user must sign in on the web application
+and answer at `/consent`. Pending consents do not block; the default value
+applies.
+
 ## KOReader setup
 
 1. Open the file browser.

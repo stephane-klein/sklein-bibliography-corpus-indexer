@@ -58,9 +58,11 @@ export async function validateSession(sessionId) {
                u.home_page,
                u.invitation_quota,
                u.is_admin,
-               u.is_active
+               u.is_active,
+               a.last_seen_at
         FROM sessions s
         INNER JOIN users u ON u.id = s.user_id
+        LEFT JOIN user_activity a ON a.user_id = u.id
         WHERE s.id = ${sessionId}
     `;
 
@@ -87,6 +89,7 @@ export async function validateSession(sessionId) {
     return {
         id: session.id,
         renewed: Boolean(session.renewed),
+        lastSeenAt: session.last_seen_at,
         user: {
             id: session.user_id,
             email: session.email,
@@ -132,9 +135,11 @@ export async function validateApiToken(raw) {
 
     const [token] = await sql`
         SELECT t.id, t.expires_at,
-               u.id AS user_id, u.email, u.display_name, u.locale, u.home_page, u.invitation_quota, u.is_admin, u.is_active
+               u.id AS user_id, u.email, u.display_name, u.locale, u.home_page, u.invitation_quota, u.is_admin, u.is_active,
+               a.last_seen_at
         FROM api_tokens t
         INNER JOIN users u ON u.id = t.user_id
+        LEFT JOIN user_activity a ON a.user_id = u.id
         WHERE t.token_hash = ${tokenHash}
     `;
 
@@ -146,6 +151,7 @@ export async function validateApiToken(raw) {
 
     return {
         id: token.id,
+        lastSeenAt: token.last_seen_at,
         user: {
             id: token.user_id,
             email: token.email,

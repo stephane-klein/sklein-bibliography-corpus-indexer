@@ -391,6 +391,27 @@ $ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stepha
 
 The `invitationsModeration.enabled` value defaults to `false`, and the email address is empty.
 
+### Consent collection
+
+Consent collection is off by default. Set `consent.enabled=true` and provide the
+YAML either inline with `consent.config` or through a ConfigMap named by
+`consent.existingConfigMap`. The ConfigMap must expose a key named
+`consent.yaml`.
+
+The chart mounts the file at
+`/etc/sklein-bibliography-corpus-indexer/consent.yaml` and sets
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG`. The application
+synchronizes the file into PostgreSQL on the first boot. After that, apply a
+change with `pnpm consent:sync`, because the mounted file is ignored when the
+database already has a configuration.
+
+```bash
+$ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stephane-klein/charts/sklein-bibliography-corpus-indexer \
+    --namespace sklein-bibliography-corpus-indexer \
+    --set consent.enabled=true \
+    --set-file consent.config=config/consent.example.yaml
+```
+
 ### Tech info popup
 
 The popup at the bottom of the page shows the build date and the Git commit

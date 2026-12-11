@@ -101,6 +101,10 @@ spec:
               value: {{ .Values.invitations.enabled | quote }}
             - name: INVITATIONS_MODERATION_ENABLED
               value: {{ .Values.invitationsModeration.enabled | quote }}
+            {{- if .Values.consent.enabled }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG
+              value: /etc/sklein-bibliography-corpus-indexer/consent.yaml
+            {{- end }}
             {{- if .Values.invitationsModeration.adminEmail }}
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL
               value: {{ .Values.invitationsModeration.adminEmail | quote }}
@@ -215,6 +219,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.consent.enabled }}
+            - name: consent
+              mountPath: /etc/sklein-bibliography-corpus-indexer
+              readOnly: true
+            {{- end }}
           startupProbe:
             httpGet:
               path: /-/healthy
@@ -241,3 +250,8 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if .Values.consent.enabled }}
+        - name: consent
+          configMap:
+            name: {{ .Values.consent.existingConfigMap | default (printf "%s-consent" .Release.Name) }}
+        {{- end }}

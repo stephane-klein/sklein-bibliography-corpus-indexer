@@ -1,0 +1,94 @@
+# Example consent configuration for local development.
+#
+# In production the file is mounted by the infra (Helm ConfigMap or a bind
+# mount) and its path is given by SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG.
+# The app synchronizes it into consent_config_versions on the first boot, then
+# uses the database as the runtime truth. Use `pnpm consent:sync` to apply later
+# changes without a restart.
+#
+# Keep the id stable when the wording changes and bump the version. A new id is
+# a new question, even when the text is identical: the old answer is ignored.
+revision: "2026-12-11T09:00:00Z"
+
+# System policy. All three keys are optional; the values below are the defaults.
+connection_gap_hours: 2
+activity_throttle_minutes: 5
+banner_snooze_minutes: 30
+
+consents:
+  - id: access_visibility
+    version: 1
+    kind: single_choice
+    required: true
+    grace:
+      days: 7
+    default: none
+    title:
+      en: What the administrator may see
+      fr: Ce que l'administrateur peut voir
+    description:
+      en: Choose what the site administrator may see about your activity. Until you answer, nothing is shared.
+      fr: Choisissez ce que l'administrateur du site peut voir de votre activité. Tant que vous n'avez pas répondu, rien n'est partagé.
+    options:
+      - id: precise
+        label:
+          en: Exact sign-in and activity times
+          fr: Dates et heures précises de connexion et d'activité
+      - id: day
+        label:
+          en: Date of the last activity, to the day
+          fr: Date de la dernière activité, au jour près
+      - id: week
+        label:
+          en: Week of the last activity
+          fr: Semaine de la dernière activité
+      - id: month
+        label:
+          en: Month of the last activity
+          fr: Mois de la dernière activité
+      - id: none
+        label:
+          en: Nothing
+          fr: Rien du tout
+
+  - id: user_respect_charter
+    version: 1
+    kind: boolean
+    required: true
+    refusal_blocks: true
+    grace:
+      connections: 5
+    default: refused
+    title:
+      en: Charter of respect for users
+      fr: Charte de respect des utilisateurs
+    description:
+      en: You must accept the charter to use this site.
+      fr: Vous devez accepter la charte pour utiliser ce site.
+    document:
+      url: https://example.org/charter
+      label:
+        en: Read the charter
+        fr: Lire la charte
+
+  - id: optional_feedback
+    version: 1
+    kind: single_choice
+    required: false
+    default: none
+    title:
+      en: How did you hear about this site?
+      fr: Comment avez-vous connu ce site ?
+    options:
+      - id: none
+        label:
+          en: I prefer not to say
+          fr: Je préfère ne pas répondre
+      - id: search
+        label:
+          en: A search engine
+          fr: Un moteur de recherche
+      - id: friend
+        label:
+          en: A friend or a colleague
+          fr: Un ami ou un collègue

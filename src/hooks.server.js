@@ -1,8 +1,11 @@
 import { sequence } from "@sveltejs/kit/hooks";
+import { redirect } from "@sveltejs/kit";
 import { dev } from "$app/env";
 import { getTextDirection, serverAsyncLocalStorage, toLocale } from "#lib/paraglide/runtime.js";
 import { paraglideMiddleware } from "#lib/paraglide/server.js";
 import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth/index.js";
+import { getConsentConfig, startConsentConfigListener } from "#lib/server/consent/config.js";
+import { getConsentGateState, recordUserActivity } from "#lib/server/consent/store.js";
 import { logger } from "#lib/server/logger.js";
 import { renderDuration } from "#lib/server/metrics.js";
 import { sql } from "#lib/server/pg.js";
@@ -10,12 +13,18 @@ import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } f
 import { runWithMetrics as runWithS3Metrics, summarize as summarizeS3Metrics } from "#lib/server/s3-metrics.js";
 import { installShutdown } from "#lib/server/lifecycle.js";
 import { logAutheliaConfig } from "#lib/server/auth/oidc.js";
+import { problem } from "#lib/server/problem.js";
 import { verifySmtpConnection } from "#lib/server/email/mailer.js";
 
-export const init = () => {
+export const init = async () => {
     installShutdown({ dev });
     logAutheliaConfig();
     verifySmtpConnection();
+
+    // An invalid mounted file stops the process at boot, before the first
+    // request. The listener then reloads every change written in the database.
+    await getConsentConfig();
+    await startConsentConfigListener();
 };
 
 const LOCALE_COOKIE = "locale";
@@ -25,6 +34,7 @@ async function authHandle({ event, resolve }) {
     event.locals.user = null;
     event.locals.authMethod = null;
     event.locals.apiTokenId = null;
+    event.locals.lastSeenAt = null;
 
     const sessionId = event.cookies.get(SESSION_COOKIE_NAME);
 
@@ -38,6 +48,7 @@ async function authHandle({ event, resolve }) {
 
             event.locals.user = session.user;
             event.locals.authMethod = "session";
+            event.locals.lastSeenAt = session.lastSeenAt;
         } else {
             event.cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
         }
@@ -56,7 +67,21 @@ async function authHandle({ event, resolve }) {
                 event.locals.user = token.user;
                 event.locals.authMethod = "bearer";
                 event.locals.apiTokenId = token.id;
+                event.locals.lastSeenAt = token.lastSeenAt;
             }
+        }
+    }
+
+    const user = event.locals.user;
+
+    if (user) {
+        const config = await getConsentConfig();
+        const lastSeenAt = event.locals.lastSeenAt;
+        const throttleMs = config.activityThrottleMinutes * 60 * 1000;
+        const activityIsStale = !lastSeenAt || Date.now() - new Date(lastSeenAt).getTime() >= throttleMs;
+
+        if (activityIsStale) {
+            await recordUserActivity(user.id, config.connectionGapHours);
         }
     }
 
@@ -109,6 +134,76 @@ async function acceptInvitationLocaleHandle({ event, resolve }) {
     }
 
     return resolve(event);
+}
+
+// Blocks the private area, the MCP API and the authenticated API until every
+// blocking consent is satisfied. The check covers form actions too, because a
+// layout load never runs for a POST. The consent pages themselves are exempt,
+// otherwise the user could never answer. The gate summary is kept in locals so
+// the private layout can render the pending banner without a second query.
+//
+// OPDS authenticates with HTTP Basic inside the route, after this hook. The
+// OPDS clients therefore get their own check in requireOpdsUser.
+const API_DOC_PATHS = new Set(["/api/reference", "/api/v1/openapi.json"]);
+
+async function consentHandle({ event, resolve }) {
+    const user = event.locals.user;
+
+    if (!user) {
+        return resolve(event);
+    }
+
+    const route = event.route.id;
+
+    if (!route) {
+        return resolve(event);
+    }
+
+    if (route.includes("(infra)") || route.includes("/(consent)")) {
+        return resolve(event);
+    }
+
+    const isPrivate = route.startsWith("/(private)");
+    const isMcpApi = route.startsWith("/(mcp)/mcp/readonly");
+    const isApi = route.startsWith("/(api)");
+
+    if (!isPrivate && !isMcpApi && !isApi) {
+        return resolve(event);
+    }
+
+    if (route === "/(private)/logout") {
+        return resolve(event);
+    }
+
+    if (isApi && API_DOC_PATHS.has(event.url.pathname)) {
+        return resolve(event);
+    }
+
+    const config = await getConsentConfig();
+
+    if (config.consents.length === 0) {
+        return resolve(event);
+    }
+
+    const gate = await getConsentGateState(user.id, event.locals.effectiveLocale ?? "en");
+
+    event.locals.consentGate = gate;
+
+    if (!gate.blocking) {
+        return resolve(event);
+    }
+
+    // A browser that opens an API page, such as the OPDS documentation page,
+    // is redirected to the consent form. A program gets a problem response.
+    const wantsHtml = event.request.headers.get("accept")?.includes("text/html") ?? false;
+
+    if ((isApi || isMcpApi) && !wantsHtml) {
+        return problem(403, "Consent required", event.request.url);
+    }
+
+    const returnTo = `${event.url.pathname}${event.url.search}`;
+
+    throw redirect(303, `/consent?returnTo=${encodeURIComponent(returnTo)}`);
 }
 
 const paraglideHandle = ({ event, resolve }) =>
@@ -182,6 +277,7 @@ export const handle = sequence(
     metricsHandle,
     authHandle,
     acceptInvitationLocaleHandle,
+    consentHandle,
     paraglideHandle,
 );
 

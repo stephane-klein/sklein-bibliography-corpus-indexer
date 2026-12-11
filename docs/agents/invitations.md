@@ -90,7 +90,8 @@ database transaction. A failed email never removes an invitation.
 ## Tests
 
 - `pnpm test` runs `test/invitations.test.js`, the pure rules.
-- `pnpm test:db` runs `test/invitations/db.js`, the database behaviour.
+- `pnpm test:db` runs `test/invitations/db.js` and `test/consent/db.js`, the
+  database behaviour.
 
 The database tests open a transaction and roll it back. They skip when
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL` is unset.

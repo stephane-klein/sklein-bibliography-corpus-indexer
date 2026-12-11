@@ -13,14 +13,17 @@ export function problem(status, detail, instance) {
         503: "Service Unavailable",
     };
 
-    return Response.json(
-        {
+    return new Response(
+        JSON.stringify({
             type: "about:blank",
             title: titles[status] || "Error",
             status,
             detail,
             instance,
+        }),
+        {
+            status,
+            headers: { "content-type": "application/problem+json" },
         },
-        { status },
     );
 }

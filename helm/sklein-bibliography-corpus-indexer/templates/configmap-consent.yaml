@@ -1,0 +1,18 @@
+{{- if and .Values.consent.enabled (not .Values.consent.existingConfigMap) (not .Values.consent.config) }}
+{{- fail "consent.enabled requires consent.config or consent.existingConfigMap" }}
+{{- end }}
+{{- if and .Values.consent.enabled (not .Values.consent.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-consent
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+data:
+  consent.yaml: |
+{{- if kindIs "string" .Values.consent.config }}
+{{ .Values.consent.config | indent 4 }}
+{{- else }}
+{{ toYaml .Values.consent.config | indent 4 }}
+{{- end }}
+{{- end }}

@@ -146,6 +146,52 @@ export function GET() {
         },
         servers: [{ url: "" }],
         paths: {
+            "/api/v1/admin/consents": {
+                put: {
+                    summary: "Apply a consent configuration (admin)",
+                    description:
+                        "Validates the YAML file, merges the per-consent availability date, stores a new configuration version and notifies every application instance. The same content is idempotent.",
+                    security: [{ adminBearer: [] }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/yaml": {
+                                schema: {
+                                    type: "string",
+                                    description: "The consent YAML file",
+                                },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Configuration applied or unchanged",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    changed: { type: "boolean" },
+                                                    revision: { type: "string", format: "date-time" },
+                                                    fingerprint: { type: "string" },
+                                                    appliedAt: { type: "string", format: "date-time" },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        413: { $ref: "#/components/responses/PayloadTooLarge" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
             "/api/v1/admin/users": {
                 get: {
                     summary: "List users (admin)",
@@ -1233,6 +1279,22 @@ export function GET() {
                 },
                 Unauthorized: {
                     description: "Unauthorized",
+                    content: {
+                        "application/problem+json": {
+                            schema: { $ref: "#/components/schemas/ProblemDetail" },
+                        },
+                    },
+                },
+                Forbidden: {
+                    description: "Forbidden: the request is not allowed, or a mandatory consent is missing",
+                    content: {
+                        "application/problem+json": {
+                            schema: { $ref: "#/components/schemas/ProblemDetail" },
+                        },
+                    },
+                },
+                PayloadTooLarge: {
+                    description: "Payload Too Large",
                     content: {
                         "application/problem+json": {
                             schema: { $ref: "#/components/schemas/ProblemDetail" },

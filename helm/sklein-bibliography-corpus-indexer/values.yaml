@@ -24,6 +24,16 @@ invitationsModeration:
   enabled: false
   adminEmail: ""
 
+# Consent collection. Off by default.
+# When enabled, the chart renders consent.config into a ConfigMap and mounts it
+# at /etc/sklein-bibliography-corpus-indexer/consent.yaml. Set
+# consent.existingConfigMap to use a ConfigMap managed outside the chart
+# instead; it must expose a key named consent.yaml.
+consent:
+  enabled: false
+  config: {}
+  existingConfigMap: ""
+
 app:
   image:
     repository: ghcr.io/stephane-klein/sklein-bibliography-corpus-indexer

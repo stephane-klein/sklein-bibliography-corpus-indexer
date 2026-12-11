@@ -1,12 +1,43 @@
 import { sql } from "#lib/server/pg.js";
 import { validateApiToken, equalizePasswordCheckTiming, verifyPassword } from "#lib/server/auth/index.js";
 import { parseBasicAuthorization } from "#lib/server/basic-auth.js";
+import { getConsentConfig } from "#lib/server/consent/config.js";
+import { getConsentGateState, recordUserActivity } from "#lib/server/consent/store.js";
 import {
     LOGIN_WINDOW_MS,
     clearLoginAttempts,
     isLoginThrottled,
     registerLoginAttempt,
 } from "#lib/server/auth/rate-limit.js";
+
+// OPDS authenticates after the consent hook. The gate cannot see a Basic user,
+// so each Basic authentication records the activity and checks the consent
+// here. The OPDS clients cannot open the consent form, so a blocking consent
+// returns a short 403.
+async function checkOpdsConsent(event, user) {
+    const config = await getConsentConfig();
+
+    await recordUserActivity(user.id, config.connectionGapHours);
+
+    if (config.consents.length === 0) {
+        return null;
+    }
+
+    const locale = event.locals.effectiveLocale ?? user.locale ?? "en";
+    const gate = await getConsentGateState(user.id, locale);
+
+    if (gate.blocking) {
+        return new Response("A consent is required. Sign in on the web application to answer it.", {
+            status: 403,
+            headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+                "Cache-Control": "no-store",
+            },
+        });
+    }
+
+    return null;
+}
 
 // KOReader only speaks HTTP Basic on its OPDS catalogs. It sends the account
 // email as the user name and the password (or an API token) as the password.
@@ -35,6 +66,13 @@ export async function requireOpdsUser(event) {
         await clearLoginAttempts({ ip, email: credentials.email, action: "opds" });
         event.locals.user = token.user;
         event.locals.authMethod = "opds-token";
+
+        const denial = await checkOpdsConsent(event, token.user);
+
+        if (denial) {
+            return { response: denial };
+        }
+
         return { user: token.user };
     }
 
@@ -66,6 +104,12 @@ export async function requireOpdsUser(event) {
         locale: user.locale,
     };
     event.locals.authMethod = "opds-basic";
+
+    const denial = await checkOpdsConsent(event, event.locals.user);
+
+    if (denial) {
+        return { response: denial };
+    }
 
     return { user: event.locals.user };
 }

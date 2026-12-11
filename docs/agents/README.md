@@ -20,6 +20,7 @@ Files are loaded on demand by the agent toolchain.
 - [`application-architecture.md`](./application-architecture.md) — the application architecture: label truth, the graph, writes, database schema, naming
 - [`cli.md`](./cli.md) — the published corpus CLI package and its import commands
 - [`collections.md`](./collections.md) — user collection pages, the imported HTML body and the MCP collection scope
+- [`consent.md`](./consent.md) — consent collection: the YAML input, the database configuration, grace, defaults, the banner and the effective contract
 - [`database.md`](./database.md) — local SQL access through mise tasks, dynamic connection URL and schema overview
 - [`i18n.md`](./i18n.md) — Paraglide JS i18n implementation details
 - [`invitations.md`](./invitations.md) — invitation links, quotas and the moderation queue

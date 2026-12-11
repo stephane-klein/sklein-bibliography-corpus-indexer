@@ -1876,3 +1876,495 @@ $$;
 
 COMMENT ON FUNCTION reject_invitation(bigint, text, text)
     IS 'Rejects one waiting invitation, records the moderator, stores the optional reason and frees its quota slot.';
+
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Consent collection
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- Reloaded on every migrate; the migration 00040_consent.sql creates the trigger.
+CREATE OR REPLACE FUNCTION trigger_consent_config_versions_after_insert_notify()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM pg_notify('consent_config_changed', NEW.fingerprint);
+    RETURN NEW;
+END;
+$$;
+
+-- The current configuration. The loader calls it at boot, after a notification
+-- and when its safety TTL expires.
+CREATE OR REPLACE FUNCTION get_consent_config()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    SELECT COALESCE((
+        SELECT jsonb_build_object(
+            'revision', to_char(revision AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'fingerprint', fingerprint,
+            'document', document,
+            'appliedAt', to_char(applied_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        )
+        FROM consent_config_versions
+        ORDER BY id DESC
+        LIMIT 1
+    ), 'null'::jsonb);
+$$;
+
+COMMENT ON FUNCTION get_consent_config()
+    IS 'Returns the latest consent configuration as {revision, fingerprint, document, appliedAt}, or JSON null.';
+
+-- The document already contains the per-consent availableAt merged by the sync.
+-- A configuration is current when its fingerprint differs from the latest row.
+-- The table lock serializes concurrent syncs (two replicas booting, a retry) so
+-- the same content cannot be inserted twice. The trigger notifies listeners.
+-- Used by route: src/routes/(api)/api/v1/admin/consents/+server.js
+CREATE OR REPLACE FUNCTION sync_consent_config(
+    _revision timestamp with time zone,
+    _fingerprint text,
+    _document jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    current_row consent_config_versions;
+    inserted_row consent_config_versions;
+    changed boolean := false;
+BEGIN
+    LOCK TABLE consent_config_versions IN SHARE ROW EXCLUSIVE MODE;
+
+    SELECT * INTO current_row
+    FROM consent_config_versions
+    ORDER BY id DESC
+    LIMIT 1;
+
+    IF current_row.fingerprint IS DISTINCT FROM _fingerprint THEN
+        INSERT INTO consent_config_versions (revision, fingerprint, document)
+        VALUES (_revision, _fingerprint, _document)
+        RETURNING * INTO inserted_row;
+
+        changed := true;
+        current_row := inserted_row;
+
+        DELETE FROM consent_activity ca
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(_document->'consents') AS c
+            WHERE c->>'id' = ca.consent_id
+              AND (c->>'version')::integer = ca.consent_version
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'changed', changed,
+        'revision', to_char(current_row.revision AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'fingerprint', current_row.fingerprint,
+        'appliedAt', to_char(current_row.applied_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION sync_consent_config(timestamp with time zone, text, jsonb)
+    IS 'Inserts one consent configuration atomically, notifies listeners and deletes connection counters for removed consent versions; returns {changed, revision, fingerprint, appliedAt}.';
+
+-- Internal state of one user for every configured consent. The page functions,
+-- the gate summary and the effective contract all read this one document.
+CREATE OR REPLACE FUNCTION get_user_consent_details(_user_id text, _locale text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH current_config AS (
+        SELECT document
+        FROM consent_config_versions
+        ORDER BY id DESC
+        LIMIT 1
+    ),
+    consents AS (
+        SELECT consent, ordinality
+        FROM current_config,
+             jsonb_array_elements(current_config.document->'consents') WITH ORDINALITY AS c(consent, ordinality)
+    ),
+    answers AS (
+        SELECT DISTINCT ON (statement_id)
+            statement_id,
+            statement_version,
+            statement_fingerprint,
+            config_revision,
+            kind,
+            accepted,
+            option_id,
+            answered_at
+        FROM consent_answers
+        WHERE user_id = _user_id
+        ORDER BY statement_id, answered_at DESC, id DESC
+    ),
+    activity AS (
+        SELECT consent_id, consent_version, connection_count
+        FROM consent_activity
+        WHERE user_id = _user_id
+    ),
+    states AS (
+        SELECT
+            c.consent,
+            c.ordinality,
+            c.consent->>'id' AS consent_id,
+            (c.consent->>'version')::integer AS consent_version,
+            c.consent->>'kind' AS kind,
+            (c.consent->'required')::boolean AS required,
+            COALESCE((c.consent->'refusalBlocks')::boolean, false) AS refusal_blocks,
+            NULLIF(c.consent->'grace', 'null'::jsonb) AS grace,
+            c.consent->>'default' AS default_value,
+            c.consent->>'availableAt' AS available_at,
+            a.statement_version AS answer_version,
+            a.statement_fingerprint AS answer_fingerprint,
+            a.config_revision AS answer_revision,
+            a.accepted AS answer_accepted,
+            a.option_id AS answer_option_id,
+            a.answered_at AS answered_at,
+            COALESCE(act.connection_count, 0) AS connection_count
+        FROM consents c
+        LEFT JOIN answers a ON a.statement_id = c.consent->>'id'
+        LEFT JOIN activity act
+            ON act.consent_id = c.consent->>'id'
+           AND act.consent_version = (c.consent->>'version')::integer
+    ),
+    computed AS (
+        SELECT
+            s.*,
+            (s.answer_version = s.consent_version) AS answered,
+            CASE WHEN s.answer_version = s.consent_version THEN s.answer_accepted END AS current_accepted,
+            CASE WHEN s.answer_version = s.consent_version THEN s.answer_option_id END AS current_option_id,
+            CASE
+                WHEN s.grace IS NULL THEN false
+                WHEN s.grace->>'kind' = 'days' THEN
+                    now() >= (s.available_at::timestamptz
+                              + ((s.grace->>'days')::integer || ' days')::interval)
+                WHEN s.grace->>'kind' = 'connections' THEN
+                    s.connection_count > (s.grace->>'connections')::integer
+                ELSE false
+            END AS grace_reached
+        FROM states s
+    ),
+    classified AS (
+        SELECT
+            c.*,
+            CASE
+                WHEN c.answered AND c.kind = 'boolean' AND c.refusal_blocks
+                     AND c.current_accepted IS NOT TRUE THEN 'refused'
+                WHEN c.answered THEN 'answered'
+                WHEN c.required AND (c.grace IS NULL OR c.grace_reached) THEN 'mandatory'
+                WHEN c.required THEN 'pending'
+                ELSE 'optional'
+            END AS state
+        FROM computed c
+    )
+    SELECT COALESCE(jsonb_agg(
+        jsonb_build_object(
+            'id', consent_id,
+            'version', consent_version,
+            'kind', kind,
+            'required', required,
+            'refusalBlocks', refusal_blocks,
+            'state', state,
+            'value', CASE
+                WHEN state IN ('answered', 'refused') THEN
+                    CASE
+                        WHEN kind = 'boolean' THEN
+                            CASE WHEN current_accepted THEN 'accepted' ELSE 'refused' END
+                        ELSE current_option_id
+                    END
+                WHEN state IN ('pending', 'optional') THEN default_value
+                ELSE NULL
+            END,
+            'source', CASE
+                WHEN state IN ('answered', 'refused') THEN 'answer'
+                WHEN state IN ('pending', 'optional') THEN 'default'
+                ELSE 'none'
+            END,
+            'default', default_value,
+            'defaultLabel', CASE
+                WHEN default_value IS NULL THEN NULL
+                WHEN kind = 'boolean' THEN default_value
+                ELSE COALESCE((
+                    SELECT COALESCE(option->'label'->>_locale, option->'label'->>'en')
+                    FROM jsonb_array_elements(COALESCE(consent->'options', '[]'::jsonb)) AS option
+                    WHERE option->>'id' = default_value
+                ), default_value)
+            END,
+            'grace', grace,
+            'pendingUntil', CASE
+                WHEN state = 'pending' AND grace->>'kind' = 'days' THEN
+                    to_char(
+                        (available_at::timestamptz
+                         + ((grace->>'days')::integer || ' days')::interval) AT TIME ZONE 'UTC',
+                        'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+                    )
+                ELSE NULL
+            END,
+            'remainingConnections', CASE
+                WHEN state = 'pending' AND grace->>'kind' = 'connections' THEN
+                    GREATEST((grace->>'connections')::integer - connection_count, 0)
+                ELSE NULL
+            END,
+            'answer', CASE WHEN answered THEN jsonb_build_object(
+                'value', CASE
+                    WHEN kind = 'boolean' THEN
+                        CASE WHEN answer_accepted THEN 'accepted' ELSE 'refused' END
+                    ELSE answer_option_id
+                END,
+                'version', answer_version,
+                'contentFingerprint', answer_fingerprint,
+                'configRevision', to_char(answer_revision AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'answeredAt', to_char(answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            ) ELSE NULL END,
+            'contentFingerprint', consent->>'contentFingerprint',
+            'availableAt', CASE
+                WHEN available_at IS NOT NULL THEN
+                    to_char(available_at::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                ELSE NULL
+            END,
+            'title', COALESCE(consent->'title'->>_locale, consent->'title'->>'en'),
+            'description', COALESCE(consent->'description'->>_locale, consent->'description'->>'en'),
+            'document', CASE
+                WHEN consent->'document' IS NULL OR consent->'document' = 'null'::jsonb THEN NULL
+                ELSE jsonb_build_object(
+                    'url', consent->'document'->>'url',
+                    'label', COALESCE(consent->'document'->'label'->>_locale, consent->'document'->'label'->>'en')
+                )
+            END,
+            'options', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'id', option->>'id',
+                    'label', COALESCE(option->'label'->>_locale, option->'label'->>'en')
+                ) ORDER BY ordinality)
+                FROM jsonb_array_elements(COALESCE(consent->'options', '[]'::jsonb)) WITH ORDINALITY AS o(option, ordinality)
+            ), '[]'::jsonb)
+        )
+        ORDER BY ordinality
+    ), '[]'::jsonb)
+    FROM classified;
+$$;
+
+COMMENT ON FUNCTION get_user_consent_details(text, text)
+    IS 'Internal document: every configured consent for one user with its state, effective value, default, grace details and resolved labels.';
+
+-- The /consent page: the current configuration revision, the form token (the
+-- consent versions only, per the chosen freshness rule) and the full details.
+-- Used by route: src/routes/(consent)/consent/+page.server.js
+CREATE OR REPLACE FUNCTION get_consent_page_data(_user_id text, _locale text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH current_config AS (
+        SELECT revision, fingerprint, document
+        FROM consent_config_versions
+        ORDER BY id DESC
+        LIMIT 1
+    )
+    SELECT jsonb_build_object(
+        'revision', to_char((SELECT revision FROM current_config) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'fingerprint', (SELECT fingerprint FROM current_config),
+        'consentsFingerprint', (SELECT document->>'consentsFingerprint' FROM current_config),
+        'consents', get_user_consent_details(_user_id, _locale)
+    );
+$$;
+
+COMMENT ON FUNCTION get_consent_page_data(text, text)
+    IS 'Returns the /consent page document: configuration revision, form token and every consent with its state.';
+
+-- The /my/consents page: the same details plus the append-only answer history.
+-- Used by route: src/routes/(private)/my/consents/+page.server.js
+CREATE OR REPLACE FUNCTION get_user_consents_page_data(_user_id text, _locale text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH current_config AS (
+        SELECT revision, document
+        FROM consent_config_versions
+        ORDER BY id DESC
+        LIMIT 1
+    ),
+    history AS (
+        SELECT
+            statement_id,
+            statement_version,
+            statement_fingerprint,
+            config_revision,
+            kind,
+            accepted,
+            option_id,
+            answered_at
+        FROM consent_answers
+        WHERE user_id = _user_id
+        ORDER BY answered_at DESC, id DESC
+        LIMIT 200
+    )
+    SELECT jsonb_build_object(
+        'revision', to_char((SELECT revision FROM current_config) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'consentsFingerprint', (SELECT document->>'consentsFingerprint' FROM current_config),
+        'consents', get_user_consent_details(_user_id, _locale),
+        'history', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'statementId', statement_id,
+                'statementVersion', statement_version,
+                'statementFingerprint', statement_fingerprint,
+                'configRevision', to_char(config_revision AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'kind', kind,
+                'accepted', accepted,
+                'optionId', option_id,
+                'answeredAt', to_char(answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            ) ORDER BY answered_at DESC)
+            FROM history
+        ), '[]'::jsonb)
+    );
+$$;
+
+COMMENT ON FUNCTION get_user_consents_page_data(text, text)
+    IS 'Returns the /my/consents page document: the configuration revision, the form token, the current state of every consent and the last 200 answers.';
+
+-- The contract exposed to consuming pages and jobs. A downstream page function
+-- calls it directly and gets one consent, not the whole configuration.
+CREATE OR REPLACE FUNCTION get_user_effective_consent(_user_id text, _consent_id text, _locale text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    SELECT COALESCE((
+        SELECT value
+        FROM jsonb_array_elements(get_user_consent_details(_user_id, _locale)) AS d(value)
+        WHERE value->>'id' = _consent_id
+    ), 'null'::jsonb);
+$$;
+
+COMMENT ON FUNCTION get_user_effective_consent(text, text, text)
+    IS 'Returns one consent for one user: state, effective value, source, default, grace, answer and labels. The contract for consuming pages and jobs.';
+
+-- The hook, the banner and the OPDS check summary. The details are not
+-- returned: the page that displays them calls its own page function.
+CREATE OR REPLACE FUNCTION get_consent_gate_state(_user_id text, _locale text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH details AS (
+        SELECT value, ordinality
+        FROM jsonb_array_elements(get_user_consent_details(_user_id, _locale))
+             WITH ORDINALITY AS d(value, ordinality)
+    ),
+    pending AS (
+        SELECT value, ordinality
+        FROM details
+        WHERE value->>'state' = 'pending'
+    ),
+    nearest AS (
+        SELECT value
+        FROM pending
+        ORDER BY ordinality
+        LIMIT 1
+    )
+    SELECT jsonb_build_object(
+        'blocking', EXISTS (
+            SELECT 1 FROM details
+            WHERE value->>'state' IN ('mandatory', 'refused')
+        ),
+        'pendingCount', (SELECT count(*)::integer FROM pending),
+        'nearest', COALESCE((
+            SELECT jsonb_build_object(
+                'kind', value->'grace'->>'kind',
+                'until', value->>'pendingUntil',
+                'remainingConnections', (value->>'remainingConnections')::integer,
+                'defaultLabel', value->>'defaultLabel'
+            )
+            FROM nearest
+        ), 'null'::jsonb)
+    );
+$$;
+
+COMMENT ON FUNCTION get_consent_gate_state(text, text)
+    IS 'Returns the hook, banner and OPDS summary for one user: blocking, pendingCount and the first pending consent grace.';
+
+-- Called by authHandle and requireOpdsUser after a successful authentication.
+-- The advisory lock serializes concurrent requests for the same user; the gap
+-- decides whether a new connection increments the counters.
+CREATE OR REPLACE FUNCTION record_user_activity(
+    _user_id text,
+    _connection_gap interval
+) RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    previous timestamp with time zone;
+    latest_document jsonb;
+    is_connection boolean;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('consent_activity:' || _user_id)::bigint);
+
+    SELECT last_seen_at INTO previous
+    FROM user_activity
+    WHERE user_id = _user_id
+    FOR UPDATE;
+
+    is_connection := previous IS NULL OR previous <= now() - _connection_gap;
+
+    IF is_connection THEN
+        SELECT document INTO latest_document
+        FROM consent_config_versions
+        ORDER BY id DESC
+        LIMIT 1;
+
+        IF latest_document IS NOT NULL THEN
+            INSERT INTO consent_activity (
+                user_id,
+                consent_id,
+                consent_version,
+                connection_count,
+                last_connection_at
+            )
+            SELECT
+                _user_id,
+                c->>'id',
+                (c->>'version')::integer,
+                1,
+                now()
+            FROM jsonb_array_elements(latest_document->'consents') AS c
+            WHERE (c->>'required')::boolean
+              AND c->'grace'->>'kind' = 'connections'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM consent_answers a
+                  WHERE a.user_id = _user_id
+                    AND a.statement_id = c->>'id'
+                    AND a.statement_version = (c->>'version')::integer
+              )
+            ON CONFLICT (user_id, consent_id, consent_version)
+            DO UPDATE SET
+                connection_count = consent_activity.connection_count + 1,
+                last_connection_at = now();
+        END IF;
+    END IF;
+
+    INSERT INTO user_activity (user_id, last_seen_at)
+    VALUES (_user_id, now())
+    ON CONFLICT (user_id) DO UPDATE SET last_seen_at = now();
+
+    RETURN jsonb_build_object(
+        'connection', is_connection,
+        'lastSeenAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION record_user_activity(text, interval)
+    IS 'Records the last authenticated activity, increments the connection counters of pending connection-grace consents after the inactivity gap, and returns {connection, lastSeenAt}.';

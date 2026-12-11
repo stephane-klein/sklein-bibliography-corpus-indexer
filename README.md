@@ -180,6 +180,64 @@ Set `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` to receive an email when a
 new invitation enters the queue. The value is optional; the admin page still
 lists the queue.
 
+### Consent collection
+
+The consent declarations are stored in PostgreSQL. A YAML file remains the
+GitOps input: the first boot synchronizes it into `consent_config_versions`, and
+`pnpm consent:sync` applies later changes without a restart. Set
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG` to its path; the local
+`.envrc` points to [`config/consent.example.yaml`](config/consent.example.yaml).
+If the variable is unset and the database has no configuration, the feature is
+off. If the file is invalid, the server refuses to start.
+
+Check a file before a deployment:
+
+```bash
+$ pnpm consent:validate config/consent.example.yaml
+```
+
+Upload a change to a running application:
+
+```bash
+$ pnpm consent:sync --file=config/consent.example.yaml --url=https://app.example.com
+```
+
+The command uses `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_TOKEN` by default. The
+server validates the YAML, merges the per-consent availability date and stores a
+new configuration version; every instance reloads through `pg_notify`.
+
+A consent is a boolean or a single choice. It can be required immediately,
+required with a grace (`grace: { days: 7 }` or `{ connections: 5 }`) and a
+`default`, or optional. While pending, the default applies and the private
+layout shows a banner; at the threshold, the next private request shows the
+wall. The banner's "Later" hides it for `banner_snooze_minutes`. A refusal of a
+required boolean with `refusal_blocks` destroys the session.
+
+Only `version` asks for a new answer. The content fingerprint and the
+configuration revision are stored with the answer for the audit; a content
+change without a version bump keeps the old answers valid, by design. Keep the
+`id` stable when the wording changes.
+
+`consent_answers`, `user_activity` and `consent_activity` store the proof and
+the minimal state: no event history, one last-activity row per user and one
+connection counter per current consent version. A connection is a visit after
+`connection_gap_hours` (2h by default) without authenticated activity, measured
+on `user_activity.last_seen_at`.
+
+The application exposes `get_user_effective_consent(_user_id, _consent_id,
+_locale)` to pages and jobs. The `access_visibility` example is only a
+declaration; the application does not implement the visibility rules.
+
+The gate covers the private pages, the MCP read-only API and the OPDS routes.
+The OPDS clients authenticate with HTTP Basic after the hook, so
+`requireOpdsUser` repeats the consent check and returns a `403` text response
+when a consent blocks.
+
+Helm: `consent.enabled`, `consent.config` (inline YAML) or
+`consent.existingConfigMap`. The chart mounts the file at
+`/etc/sklein-bibliography-corpus-indexer/consent.yaml`; after the first deploy,
+apply changes with `pnpm consent:sync`.
+
 ### Web application environment variables
 
 The web application reads these variables at runtime. The defaults apply when a
@@ -232,6 +290,10 @@ variable is unset or empty.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` — receives an email when an
     invitation enters the moderation queue. No default; the admin page still
     lists the queue.
+- **Consent**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG` — path to the consent
+    YAML file. No default; when it is unset and the database has no
+    configuration, consent collection is off.
 - **Mail**
   - `SMTP_HOST` — SMTP host. Default empty, which disables email sending.
   - `SMTP_PORT` — SMTP port. Default `587`.

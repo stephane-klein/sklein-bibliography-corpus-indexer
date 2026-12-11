@@ -77,8 +77,9 @@ to stop early.
 `hierarchical_content_nodes`, `content_chunks`, `content_node_sources` and
 `query_embedding_cache` are unlogged (ADR 004). The application data stays
 logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
-`password_reset_tokens`, `magic_link_tokens`, `collections` and
-`collection_items`.
+`password_reset_tokens`, `magic_link_tokens`, `collections`, `collection_items`,
+`consent_config_versions`, `consent_answers`, `user_activity` and
+`consent_activity`.
 
 `content_node_source_files` stays logged too, as an exception (ADR 006). It
 links a book to its EPUB/PDF objects in RustFS. A permanent table cannot
