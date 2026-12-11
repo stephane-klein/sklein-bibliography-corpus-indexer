@@ -99,6 +99,17 @@
         padding-left: 1.5em;
     }
 
+    /* The UnoCSS preflight turns list markers off. A class-less list comes from
+       the Markdown prose, so it takes the usual marker back. A collection body
+       styles its own lists with utility classes such as list-none. */
+    .page-body :global(ul:not([class])) {
+        list-style-type: disc;
+    }
+
+    .page-body :global(ol:not([class])) {
+        list-style-type: decimal;
+    }
+
     .page-body :global(li) {
         margin: 0.35em 0;
     }

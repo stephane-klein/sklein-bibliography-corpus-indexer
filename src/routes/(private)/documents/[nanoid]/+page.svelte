@@ -792,6 +792,16 @@
         padding-left: 1.5em;
     }
 
+    /* The UnoCSS preflight turns list markers off, so the prose takes the
+       usual marker back. */
+    .markdown-body :global(ul) {
+        list-style-type: disc;
+    }
+
+    .markdown-body :global(ol) {
+        list-style-type: decimal;
+    }
+
     .markdown-body :global(li) {
         margin: 0.35em 0;
     }

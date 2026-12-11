@@ -44,6 +44,16 @@
     margin-bottom: 0.5rem;
 }
 
+/* The UnoCSS preflight turns list markers off, so the documentation prose
+   takes the usual marker back. */
+.doc ul {
+    list-style-type: disc;
+}
+
+.doc ol {
+    list-style-type: decimal;
+}
+
 .doc-toc {
     margin-bottom: 2rem;
     font-size: 0.875rem;
