@@ -468,11 +468,20 @@ render without source file links, and the upload and download routes return
 `503`. See [`docs/agents/storage.md`](docs/agents/storage.md) for the Helm
 configuration, the backup procedure and the troubleshooting notes.
 
-### Content pages listed in the footer
+### Content pages and slideshows listed in the footer
 
 The application can publish content pages that are specific to each instance of
 `sklein-bibliography-corpus-indexer`. The pages live in a private RustFS bucket
 and appear in the footer when their frontmatter asks for it.
+
+The same bucket holds slideshows. A slideshow is a separate Markdown file with
+`type: slide` and a `slug` in its frontmatter. It opens as a full-page deck at
+`/slides/<slug>/`. The folder in `<lang>/<page-slug>/slides.md` names the footer
+page it attaches to. A flat `<lang>/<file>.md` with `type: slide` attaches only
+when its frontmatter carries `page: <page-slug>`. The deck has a fullscreen
+button, and the `F` key toggles fullscreen. In fullscreen, the controls hide and
+reappear when the pointer moves. The slide uses a fixed 1280 by 720 pixel layout,
+scaled to fit the viewport like Reveal.js.
 
 You can test the system locally, in development mode, with the following
 command:

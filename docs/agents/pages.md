@@ -1,15 +1,22 @@
-# Instance pages
+# Instance content: pages and slideshows
 
-The instance publishes Markdown pages from a private RustFS bucket. The About
-page and the other pages linked from the footer come from this bucket. The
-application reads the bucket on each request; the browser never reaches RustFS.
+The instance publishes Markdown pages and slideshows from a private RustFS
+bucket. The About page, the pages linked from the footer and the full-page
+slideshows come from this bucket. The application reads the bucket on each
+request; the browser never reaches RustFS.
 
 ## Bucket and key layout
 
 - Bucket: `rustfs.pagesBucket`, default `sklein-bibliography-corpus-pages`.
-- Key: `<lang>/<slug>.md`, for example `fr/a-propos.md` and `en/about.md`.
-- The slug is one lowercase segment: letters, digits and hyphens.
-- The page URL is `/<slug>/`.
+- Flat key: `<lang>/<slug>.md`, for example `fr/about.md` and `en/about.md`.
+- Attached slideshow key: `<lang>/<slug>/slides.md`, for example
+  `fr/about/slides.md`.
+- The key slug is one lowercase segment: letters, digits and hyphens.
+- A page URL is `/<slug>/`, built from the key.
+- A slideshow URL is `/slides/<slug>/`, built from the frontmatter `slug`
+  field.
+- The frontmatter `type` field decides whether a flat document is a page or a
+  standalone slideshow. An attached `slides.md` key is always a slideshow.
 
 ## Frontmatter
 
@@ -17,6 +24,7 @@ Every file starts with YAML frontmatter:
 
 | Field             | Required | Meaning                                                              |
 | ----------------- | -------- | -------------------------------------------------------------------- |
+| `type`            | no       | `page` or `slide`; default `page`                                    |
 | `title`           | yes      | Page title and footer label                                          |
 | `lang`            | yes      | `en` or `fr`; it must match the key folder                           |
 | `visibility`      | yes      | `public` or `authenticated`                                          |
@@ -30,6 +38,7 @@ Example:
 
 ```markdown
 ---
+type: page
 title: À propos
 lang: fr
 visibility: public
@@ -48,6 +57,88 @@ publication day and the reading time when the frontmatter provides them. A page
 without `author` shows no header.
 
 An invalid file is logged and skipped. The route then returns 404.
+
+## Slideshows
+
+A slideshow is a separate Markdown file. Its content is independent of the page,
+so a document that is not suitable for slides can keep its normal page.
+
+The frontmatter must say `type: slide`:
+
+| Field        | Required | Meaning                                                                |
+| ------------ | -------- | ---------------------------------------------------------------------- |
+| `type`       | yes      | Must be `slide`                                                        |
+| `slug`       | yes      | URL slug, one lowercase segment; the slideshow is at `/slides/<slug>/` |
+| `title`      | yes      | Title shown in the slideshow top bar, at most 120 characters           |
+| `lang`       | yes      | `en` or `fr`; it must match the key folder                             |
+| `page`       | no       | Footer page slug; only used by a flat standalone slideshow             |
+| `order`      | no       | Order when several slideshows target the same page, default `0`        |
+| `visibility` | no       | `public` or `authenticated`, default `public`                          |
+| `return_url` | no       | Internal Close target; the origin URL and the page slug are fallbacks  |
+
+There are two key forms:
+
+- `fr/about/slides.md` is attached to the page `fr/about.md`. The folder names
+  the page, so the frontmatter needs no `page` field. The frontmatter `slug`
+  names the slideshow URL. With `slug: about`, the URL is `/slides/about/`.
+  The slug may differ from the folder; for example `slug: presentation` gives
+  `/slides/presentation/` while the slideshow stays attached to `about`.
+- `fr/foobar.md` with `type: slide` is a standalone slideshow. Its URL comes
+  from the frontmatter `slug`, not from the file name. It has no page unless the
+  frontmatter carries `page: about`. The page URL `/foobar/` returns 404 because
+  the document is not a page.
+
+The body holds the slides, separated by a `---` line with a blank line before
+and after:
+
+```markdown
+---
+type: slide
+slug: about
+title: À propos
+lang: fr
+return_url: /about/
+---
+
+## Pourquoi ce corpus ?
+
+Texte de la première slide.
+
+---
+
+## Comment l'utiliser ?
+
+Texte de la deuxième slide.
+```
+
+A `---` inside a fenced code block does not split the slideshow. A Setext
+heading (`Title` followed by `---`) is not a separator either, because it has no
+blank line before the rule.
+
+The footer shows the page link and a `slides`/`diaporama` link when a slideshow
+names a page that is in the footer. A standalone slideshow without `page` has no
+footer link. When several slideshows target the same page, the current language
+wins, then the lowest `order`.
+
+The Close button uses `return_url` first, then a valid `?return=` query from the
+footer link, then `/<page>/`, then `/`.
+
+The deck has a fullscreen button when the browser supports the Fullscreen API.
+The `F` key toggles fullscreen too. `Échap` exits fullscreen first; a second
+`Échap` closes the deck. If the browser does not support the API, the button is
+hidden and the deck stays in the page viewport.
+
+In fullscreen, the top bar, the bottom bar and the progress bar hide. They
+reappear when the pointer moves, when it hovers a bar, or when a control gets
+keyboard focus. They hide again after 2.5 seconds without pointer movement,
+unless a control keeps keyboard focus. Outside fullscreen they stay visible.
+
+The slide uses a fixed logical size of 1280 by 720 pixels. The deck scales it
+uniformly to fit the area between the top and bottom bars, like Reveal.js. The
+scale is recomputed when the window or the fullscreen state changes. A slide
+that is taller than the logical page is clipped, so keep each slide short. On a
+narrow portrait screen the scale becomes small; rotate the device for a readable
+view.
 
 ## Language fallback
 
@@ -68,10 +159,10 @@ current language wins. Otherwise the other language provides the title.
 The page body goes through `renderMarkdown`. Raw HTML stays escaped, as in the
 corpus.
 
-The application loads the pages once and keeps them in memory. The cache holds
-the parsed frontmatter, the body and the rendered HTML. The footer and the
-`[slug]` route read the same cache. The access check still runs on every
-request.
+The application loads the content once and keeps it in memory. The cache holds
+pages and slideshows: the parsed frontmatter, the body and, for pages, the
+rendered HTML. The page route, the slideshow route and the footer read the same
+cache. The access check still runs on every request.
 
 The cache has a 24-hour safety lifetime. The normal refresh happens after an
 upload:
@@ -82,8 +173,8 @@ $ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
 ```
 
 The endpoint is `POST /api/v1/admin/pages/cache/refresh`. It returns the page
-count and the load time, or `503` when RustFS is unavailable. When a refresh
-fails, the previous cache stays in service.
+count, the slideshow count and the load time, or `503` when RustFS is
+unavailable. When a refresh fails, the previous cache stays in service.
 
 The dev task `upload-dev-pages` calls the endpoint after the upload. If the call
 fails, the task fails, so a missed refresh is visible.
@@ -130,9 +221,11 @@ $ mise run upload-dev-pages -- --dry-run
 $ mise run upload-dev-pages path/to/pages -- --dry-run
 ```
 
-The pages cover `/about/`, `/mentions-legales/`, `/espace-membres/` and
+The fixtures cover `/about/`, `/mentions-legales/`, `/espace-membres/` and
 `/colophon/`. Sign in to read `/espace-membres/`; an anonymous visitor gets the
-403 message.
+403 message. They also include both slideshow forms: `fr/about/slides.md` and
+`en/about/slides.md` are attached to the About page, and `fr/foobar.md` is a
+standalone slideshow at `/slides/foobar/`.
 
 ## Troubleshooting
 
@@ -144,6 +237,16 @@ The pages cover `/about/`, `/mentions-legales/`, `/espace-membres/` and
   then check that the file is in the pages bucket.
 - **The footer shows a page in the other language** — the slug is missing in the
   current language. Add the same slug under the current language folder.
-- **A page change does not appear** — the cache is still warm. Call
+- **A page or slideshow change does not appear** — the cache is still warm. Call
   `POST /api/v1/admin/pages/cache/refresh`, or wait for the 24-hour lifetime.
   The dev upload task calls it for you.
+- **A flat document returns 404 as a page** — its frontmatter says `type: slide`.
+  Use `/slides/<slug>/` instead, or set `type: page`.
+- **The footer shows no slideshow link** — the slideshow must target a page that
+  is in the footer, and its `visibility` must allow the visitor. Check the folder
+  name or the `page` field.
+- **A nested slideshow is skipped** — `.../slides.md` must say `type: slide`, must
+  carry a valid `slug`, and a `page` field, when present, must match the folder
+  name.
+- **A slideshow URL is not the one you expect** — the URL comes from the
+  frontmatter `slug`, not from the file or folder name.

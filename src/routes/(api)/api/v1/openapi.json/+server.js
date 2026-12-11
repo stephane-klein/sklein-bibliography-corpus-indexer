@@ -754,9 +754,9 @@ export function GET() {
             },
             "/api/v1/admin/pages/cache/refresh": {
                 post: {
-                    summary: "Refresh the instance pages cache (admin)",
+                    summary: "Refresh the instance content cache (admin)",
                     description:
-                        "Reads the pages bucket again and replaces the in-memory cache. The cache is also refreshed after 24 hours, or when the process restarts.",
+                        "Reads the pages bucket again and replaces the in-memory cache for pages and slideshows. The cache is also refreshed after 24 hours, or when the process restarts.",
                     security: [{ adminBearer: [] }],
                     responses: {
                         200: {
@@ -770,6 +770,7 @@ export function GET() {
                                                 type: "object",
                                                 properties: {
                                                     page_count: { type: "integer" },
+                                                    slideshow_count: { type: "integer" },
                                                     loaded_at: { type: "string", format: "date-time" },
                                                 },
                                             },

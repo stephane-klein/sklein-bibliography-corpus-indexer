@@ -10,11 +10,19 @@ export async function POST(event) {
     try {
         const entry = await refreshPagesCache();
 
-        logger.info({ pageCount: entry.pages.length, loadedAt: entry.loadedAt }, "Instance pages cache refreshed");
+        logger.info(
+            {
+                pageCount: entry.pages.length,
+                slideshowCount: entry.slideshows.length,
+                loadedAt: entry.loadedAt,
+            },
+            "Instance content cache refreshed",
+        );
 
         return Response.json({
             data: {
                 page_count: entry.pages.length,
+                slideshow_count: entry.slideshows.length,
                 loaded_at: new Date(entry.loadedAt).toISOString(),
             },
             _links: {
@@ -22,7 +30,7 @@ export async function POST(event) {
             },
         });
     } catch (err) {
-        logger.error({ err }, "Could not refresh the instance pages cache");
+        logger.error({ err }, "Could not refresh the instance content cache");
 
         return problem(503, "Object storage is unavailable", event.request.url);
     }

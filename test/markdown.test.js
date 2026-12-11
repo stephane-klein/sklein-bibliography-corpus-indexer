@@ -121,6 +121,14 @@ test("avoids a heading slug that already exists", () => {
     assert.match(html, /id="section-notes-3"/);
 });
 
+test("can skip heading and paragraph anchors", () => {
+    const html = renderMarkdown("## Title\n\nText.\n", { anchors: false });
+
+    assert.doesNotMatch(html, /anchor-link/);
+    assert.doesNotMatch(html, /id="section-/);
+    assert.match(html, /<h2>Title<\/h2>/);
+});
+
 test("anchors a footnote definition on its rendered paragraph", () => {
     const html = renderMarkdown("Texte[^1].\n\n[^1]: La note.\n", {
         chunks: [

@@ -48,7 +48,7 @@ export function renderMarkdown(source, options = {}) {
         return "";
     }
 
-    const { chunks = [], labels = {} } = options;
+    const { chunks = [], labels = {}, anchors = true } = options;
     const env = {};
     const normalized = source.replaceAll("\r\n", "\n");
     const tokens = md.parse(normalized, env);
@@ -57,8 +57,10 @@ export function renderMarkdown(source, options = {}) {
         annotateChunkBlocks(tokens, normalized, chunks);
     }
 
-    annotateHeadingBlocks(tokens);
-    appendAnchorLinks(tokens, labels);
+    if (anchors) {
+        annotateHeadingBlocks(tokens);
+        appendAnchorLinks(tokens, labels);
+    }
 
     return md.renderer.render(tokens, md.options, env);
 }

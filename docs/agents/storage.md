@@ -15,10 +15,10 @@ rationale.
 - The bucket is private. Do not set an anonymous download policy.
 - The SHA-256 and the byte size are stored in `content_node_source_files`.
 
-The instance pages use a second private bucket,
+The instance pages and slideshows use a second private bucket,
 `sklein-bibliography-corpus-pages` by default. The application reads the pages
-and renders them; the browser never reaches RustFS. The chart README shows how
-to upload the pages with `rclone`. See
+and slideshows and renders them; the browser never reaches RustFS. The chart
+README shows how to upload the content with `rclone`. See
 [Upload instance pages with rclone](../../helm/sklein-bibliography-corpus-indexer/README.md#upload-instance-pages-with-rclone).
 
 ## Local development
