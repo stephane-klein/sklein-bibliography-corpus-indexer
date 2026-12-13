@@ -1,5 +1,6 @@
 import { redirect, fail } from "@sveltejs/kit";
 import { generateId, hashPassword, startUserSession } from "#lib/server/auth/index.js";
+import { consumePostLoginReturn } from "#lib/server/auth/post-login-return.js";
 import { sql } from "#lib/server/pg.js";
 import { isSignupEnabled } from "#lib/server/auth/signup.js";
 
@@ -37,6 +38,6 @@ export const actions = {
 
         await startUserSession(cookies, { id, locale: null });
 
-        throw redirect(303, "/consent/welcome");
+        throw redirect(303, consumePostLoginReturn(cookies));
     },
 };

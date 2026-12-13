@@ -22,6 +22,8 @@
     ]);
 
     const hasToken = $derived(data.mcp.active_token_count > 0);
+    const hasOAuthGrant = $derived(data.mcp.active_oauth_grant_count > 0);
+    const hasCredential = $derived(hasToken || hasOAuthGrant);
     const confirmed = $derived(data.mcp.success_count > 0);
 
     const snippetToken = $derived(form?.raw ?? "YOUR_MCP_TOKEN");
@@ -232,7 +234,7 @@
                         </form>
                     {/snippet}
 
-                    {#if hasToken || form?.raw}
+                    {#if hasCredential || form?.raw}
                         {@render stepper(1)}
 
                         {#if form?.raw}
@@ -351,8 +353,24 @@
                                 </div>
                             {:else if activeClient === "chatgpt"}
                                 <div>
-                                    <p class="text-xs text-gray-500 mt-1 mb-2">{m.welcome_page_chatgpt_note()}</p>
-                                    <p class="text-xs text-gray-600 m-0">{m.welcome_page_chatgpt_personal()}</p>
+                                    <p class="text-xs text-gray-500 mt-1 mb-2">{m.welcome_page_chatgpt_oauth_note()}</p>
+                                    {#if hasOAuthGrant}
+                                        <p class="text-xs text-green-700 m-0">
+                                            {m.welcome_page_chatgpt_connected({
+                                                client: data.mcp.latest_oauth_client_name ?? "ChatGPT",
+                                                date: data.mcp.latest_oauth_created_label ?? "—",
+                                            })}
+                                        </p>
+                                        <p class="text-xs mt-2 mb-0">
+                                            <a
+                                                href="/my/connections/"
+                                                class="text-blue-600 no-underline hover:underline"
+                                                >{m.welcome_page_manage_connections()} →</a
+                                            >
+                                        </p>
+                                    {:else}
+                                        <p class="text-xs text-gray-600 m-0">{m.welcome_page_chatgpt_steps()}</p>
+                                    {/if}
                                     <p class="text-xs mt-2 mb-0">
                                         <a
                                             href="/mcp/"
@@ -444,6 +462,16 @@
                         <div class="border-t border-gray-200 pt-4">
                             <h3 class="text-sm font-bold text-gray-900 m-0 mb-1">{m.welcome_page_step1_title()}</h3>
                             <p class="text-xs text-gray-500 m-0 mb-3 max-w-3xl">{m.welcome_page_step1_desc()}</p>
+                            <div class="rounded-sm border border-blue-200 bg-blue-50 p-3 mb-4">
+                                <p class="text-xs text-blue-900 m-0">{m.welcome_page_chatgpt_oauth_note()}</p>
+                                <p class="text-xs text-blue-900 mt-1 mb-0">{m.welcome_page_chatgpt_steps()}</p>
+                                <p class="text-xs mt-2 mb-0">
+                                    <a
+                                        href="/mcp/"
+                                        class="text-blue-700 no-underline hover:underline">{m.welcome_page_docs()} →</a
+                                    >
+                                </p>
+                            </div>
                             {@render tokenForm()}
                             <p class="text-xs text-gray-500 mt-3 mb-0">
                                 {m.welcome_page_token_why()}

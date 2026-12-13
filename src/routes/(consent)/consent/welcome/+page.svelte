@@ -59,6 +59,12 @@
             value={data.consentsFingerprint}
         />
 
+        <input
+            type="hidden"
+            name="return_to"
+            value={data.returnTo}
+        />
+
         <div class="flex items-center gap-3">
             <button
                 type="submit"

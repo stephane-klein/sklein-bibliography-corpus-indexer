@@ -2,6 +2,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { email as emailSchema, pipe, safeParse, string } from "valibot";
 import { isLocale } from "#lib/paraglide/runtime.js";
 import { generateId, hashPassword, startUserSession } from "#lib/server/auth/index.js";
+import { consumePostLoginReturn } from "#lib/server/auth/post-login-return.js";
 import { isInvitationsEnabled } from "#lib/server/invitations.js";
 import { sql } from "#lib/server/pg.js";
 
@@ -82,6 +83,6 @@ export const actions = {
 
         await startUserSession(cookies, { id: row.data.user.id, locale: row.data.user.locale });
 
-        throw redirect(303, "/consent/welcome");
+        throw redirect(303, consumePostLoginReturn(cookies));
     },
 };

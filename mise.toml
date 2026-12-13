@@ -64,6 +64,8 @@ pipx = "1.19.2"
     minimum_release_age = "0s",
     allow_low_downloads = true,
 }
+# Local OAuth and tool verification for /mcp/readonly/.
+"npm:@modelcontextprotocol/inspector" = "2.19.0"
 
 [tasks.build]
 run = "pnpm run build"
@@ -152,6 +154,26 @@ run = 'echo "http://127.0.0.1:$(podman compose port rustfs 9001 | awk -F: "{prin
 [tasks.test-rustfs]
 description = "Put, get and delete a small object in the local RustFS bucket"
 run = "node scripts/smoke-rustfs.mjs"
+
+[tasks.mcp-oauth-check]
+description = "Check the local MCP OAuth discovery documents and the 401 challenge (read-only)"
+run = "scripts/check-mcp-oauth.sh"
+
+[tasks.mcp-inspector]
+description = "Open MCP Inspector against the local MCP endpoint for the OAuth flow"
+run = "scripts/mcp-inspector.sh"
+
+[tasks.mcp-oauth-test]
+description = "Apply the local schema, check OAuth discovery, then open MCP Inspector"
+run = """
+node src/migrate.js
+scripts/check-mcp-oauth.sh
+exec scripts/mcp-inspector.sh
+"""
+
+[tasks.mcp-inspector-reset]
+description = "Remove the local MCP Inspector OAuth state in tmp/mcp-inspector (destructive)"
+run = "rm -rf tmp/mcp-inspector"
 
 [tasks.shelfline]
 description = "Open Shelfline against the local OPDS feed (interactive TUI)"

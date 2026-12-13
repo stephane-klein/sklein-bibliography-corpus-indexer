@@ -1,6 +1,7 @@
 import { fail, redirect } from "@sveltejs/kit";
 import { equalizePasswordCheckTiming, startUserSession, verifyPassword } from "#lib/server/auth/index.js";
 import { isLoginCodeEnabled, rememberLoginCodeEmail } from "#lib/server/auth/login-code.js";
+import { consumePostLoginReturn } from "#lib/server/auth/post-login-return.js";
 import { isAutheliaConfigured } from "#lib/server/auth/oidc.js";
 import { clearLoginAttempts, isLoginThrottled, registerLoginAttempt } from "#lib/server/auth/rate-limit.js";
 import { sql } from "#lib/server/pg.js";
@@ -63,7 +64,7 @@ export const actions = {
         await clearLoginAttempts({ ip, email });
         await startUserSession(cookies, user);
 
-        throw redirect(302, "/");
+        throw redirect(302, consumePostLoginReturn(cookies));
     },
 
     sendSignInEmail: async ({ request, cookies, getClientAddress }) => {

@@ -15,3 +15,4 @@ decision month and `NNN` is a zero-padded sequence number.
 - [`2026-12_006-rustfs-object-storage.md`](./2026-12_006-rustfs-object-storage.md) — Store book source files in RustFS object storage
 - [`2026-12_007-agent-documentation-layers.md`](./2026-12_007-agent-documentation-layers.md) — Three layers for agent instructions
 - [`2026-12_008-application-architecture.md`](./2026-12_008-application-architecture.md) — Application architecture: URL and database schema rather than technical layers
+- [`2026-12_009-oauth-2-1-mcp-authorization.md`](./2026-12_009-oauth-2-1-mcp-authorization.md) — OAuth 2.1 authorization for the MCP endpoint

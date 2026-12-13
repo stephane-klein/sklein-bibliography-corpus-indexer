@@ -26,34 +26,120 @@ line for the whole inventory. Do not use client-specific vocabulary such as
   the tool, the `vectorize()` contract, the live schema and client examples.
 - The endpoint lives in the `(mcp)` route group, outside the `(private)` layout
   guard. It does not redirect to `/login`.
-- `hooks.server.js` authenticates the `Authorization: Bearer <token>` header with
-  the existing `api_tokens` table and sets `locals.authMethod = "bearer"` plus
-  `locals.apiTokenId`.
+- `hooks.server.js` authenticates the `Authorization: Bearer <token>` header
+  either with an API token from `api_tokens`, or with an OAuth access token from
+  `oauth_tokens`. It sets `locals.authMethod = "bearer"`, `locals.authKind`,
+  and the token-specific values.
+- An OAuth access token authenticates only `/mcp/readonly`. The hook refuses it
+  on a page or a general API route, because its audience is the MCP resource.
 - The MCP route refuses a session cookie: `locals.authMethod` must be `bearer`.
   This avoids exposing an arbitrary-SQL endpoint to a CSRF request from a
   logged-in browser.
-- The application uses `trailingSlash = "always"`. The endpoint URL is
+- The endpoint exports `trailingSlash = "ignore"`: both `/mcp/readonly` and
+  `/mcp/readonly/` answer directly. The OAuth resource identifier is
   `/mcp/readonly/`.
 
-## Onboarding page
+## OAuth 2.1 authorization
 
-`/welcome/` is the default home page for new accounts. It shows the four latest
-collections and guides the user through creating a token, configuring an MCP
-client, and running a first tool call. The page reads
-`get_welcome_page_data(_user_id)` and takes the confirmation from
-`mcp_access_log`.
+The application is both the authorization server and the resource server for
+`/mcp/readonly/`. It implements the MCP authorization subset:
 
-The root URL `/` sends a signed-in user to `/welcome/` while the user has no
-successful call in `mcp_access_log`. A failed attempt keeps the user on the
-onboarding page, where the page shows the failure. After the first successful
-call, `/` opens the page chosen in Preferences. The Welcome choice is also
-available there. The route lives in `src/routes/(private)/welcome/`.
+- Protected Resource Metadata (RFC 9728);
+- Authorization Server Metadata (RFC 8414);
+- authorization code with PKCE S256;
+- Dynamic Client Registration (RFC 7591);
+- the `resource` parameter and audience validation (RFC 8707);
+- issuer identification in the authorization response (RFC 9207).
 
-## Sessions
+CIMD is not implemented. The metadata omits
+`client_id_metadata_document_supported`, so ChatGPT uses DCR.
+
+### Discovery endpoints
+
+- `GET /.well-known/oauth-protected-resource`
+- `GET /.well-known/oauth-protected-resource/mcp/readonly`
+- `GET /.well-known/oauth-authorization-server`
+
+The PRM `resource` is `<origin>/mcp/readonly/`. The metadata issuer is the
+public origin from `getAppOrigin()`, with no trailing slash. The 401 response of
+the MCP endpoint carries a `WWW-Authenticate: Bearer` header with
+`resource_metadata` and `scope="mcp:read"`.
+
+### Dynamic client registration
+
+`POST /oauth/register` accepts a JSON registration. It stores the client in
+`oauth_clients` and returns `client_id`, and a `client_secret` when the client is
+confidential. Supported `token_endpoint_auth_method` values are `none`,
+`client_secret_basic` and `client_secret_post`. Redirect URIs must be HTTPS, or
+HTTP on localhost, with no fragment. The endpoint is rate-limited and capped at
+1 000 clients. Clients are kept when unused: deleting a client would break a
+connector that ChatGPT still holds.
+
+### Authorization and consent
+
+`GET /oauth/authorize` validates the client, the exact redirect URI, the S256
+challenge, the scope and the resource. It requires a session cookie, not a
+Bearer token. A user who is not signed in is sent to `/login`; a
+`post_login_return` cookie brings them back after password, login code, magic
+link, OIDC, signup or invitation acceptance.
+
+The page is gated by the one-time welcome consent and the recurring consent
+gate, like the private area. The OAuth consent page then shows the client name,
+the redirect host, the signed-in account and the scopes. `mcp:read` means:
+search the corpus, read documents and collections, and run read-only SQL.
+`offline_access` means the client may keep a refresh token.
+
+An active grant with the requested scopes skips the consent page unless the
+request contains `prompt=consent`. The code is created by
+`create_oauth_authorization_code`, which updates the grant and inserts the code
+in one statement. The authorization response contains `iss` on success and on
+error.
+
+### Token endpoint and rotation
+
+`POST /oauth/token` accepts `authorization_code` and `refresh_token`. The code
+is bound to the client, the redirect URI, the user, the resource and the S256
+challenge. It is single-use and expires after five minutes. The exchange locks
+the code row in a transaction, validates the verifier, consumes the code and
+inserts the access and refresh tokens.
+
+Access tokens live one hour. Refresh tokens live 30 days and rotate on every
+use. Presenting a rotated refresh token again revokes the whole grant. Access
+tokens are opaque, so a revocation applies immediately.
+
+`POST /oauth/revoke` revokes an access token, or the whole grant for a refresh
+token. It always answers 200 for a valid client, even when the token is unknown.
+
+### Scopes and audience
+
+- `mcp:read` is required on every access token.
+- `offline_access` is optional and only describes refresh access.
+- The token carries its `resource`. The MCP route compares it with
+  `<origin>/mcp/readonly/` and rejects a mismatch with 401.
+- A token without `mcp:read` receives 403 with `insufficient_scope`.
+
+### CSRF
+
+SvelteKit's built-in CSRF origin check rejects a form POST without an `Origin`
+header. ChatGPT calls `/oauth/token` server to server, without that header. The
+application therefore disables the built-in check in `vite.config.js` and runs
+`csrfHandle` in `src/hooks.server.js` instead. The hook reproduces the check for
+every form POST, and exempts only:
+
+- `/oauth/token`, `/oauth/register` and `/oauth/revoke`, which authenticate with
+  PKCE, a client secret or a Bearer token and never read the session cookie;
+- `/mcp/readonly`, which requires a Bearer token and refuses the session cookie
+  in its route handler.
+
+All other form actions keep the origin check.
+
+### Sessions
 
 `src/routes/(mcp)/mcp/readonly/+server.js` keeps a process-local `Map` of MCP
 sessions: 30-minute idle TTL, 200 sessions maximum. A session is bound to the
-token ID and user ID that created it. The transport is
+`principalKey`: `api:<token id>` for an API token, `oauth:<grant id>` for an
+OAuth grant. It is also bound to the user ID. A refreshed OAuth access token
+keeps the same grant, so it keeps the session. The transport is
 `WebStandardStreamableHTTPServerTransport`.
 
 This session ID is the transport session (`Mcp-Session-Id`). One transport
@@ -68,6 +154,20 @@ not by turn. Other clients may omit it.
 
 The session map is not shared between replicas. Keep `app.replicaCount` at 1
 unless a shared store or sticky sessions are added.
+
+## Onboarding page
+
+`/welcome/` is the default home page for new accounts. It shows the four latest
+collections and guides the user through connecting an MCP client and running a
+first tool call. ChatGPT uses OAuth and needs no API token; other clients use a
+token. The page reads `get_welcome_page_data(_user_id)` and takes the
+confirmation from `mcp_access_log`.
+
+The root URL `/` sends a signed-in user to `/welcome/` while the user has no
+successful call in `mcp_access_log`. A failed attempt keeps the user on the
+onboarding page, where the page shows the failure. After the first successful
+call, `/` opens the page chosen in Preferences. The Welcome choice is also
+available there. The route lives in `src/routes/(private)/welcome/`.
 
 ## Database access
 
@@ -411,25 +511,58 @@ set to `large_chunk_read`.
 `/mcp/log/` is a `(private)` page. It filters both the row query and the
 aggregate query on `user_id = locals.user.id`; the loader never reads a user ID
 from the URL. The `Token` column joins `api_tokens`, so a deleted token shows a
-dash. The Arguments and Results columns show `tool_arguments`, `result_count`,
-`result_total` and `result_meta`; rows written before 00017 show `—`. The detail
-footer shows Client, Session, IP and Token; Session is `client_session_id`, with
-a dash when the client sent no metadata.
+dash. For an OAuth call, the same column shows `oauth_client_name`; the detail
+footer shows `oauth_grant_id`. The Arguments and Results columns show
+`tool_arguments`, `result_count`, `result_total` and `result_meta`; rows written
+before 00017 show `—`. The detail footer shows Client, Session, IP and Token;
+Session is `client_session_id`, with a dash when the client sent no metadata.
+
+`mcp_access_log` also stores `oauth_grant_id`, `oauth_client_id` and
+`oauth_client_name` (migration `00042_oauth.sql`). The last two are nullable, so
+an API-token call keeps its existing shape. `get_mcp_access_log_page_data`
+returns the three fields.
+
+## Connected apps
+
+`/my/connections/` lists the active OAuth grants of the signed-in user, with the
+client name, the scopes, the creation date, the last use and the live token
+counts. The page reads `get_oauth_connections_page_data(_user_id)`. The Revoke
+action sets `oauth_grants.revoked_at`; every access and refresh token that refers
+to the grant stops working immediately.
 
 ## Troubleshooting
 
 - `503 MCP read-only access disabled`: the reader password is missing, or the
   reader role could not be created. Check the migrate logs.
 - `401 Unauthorized`: the request has no Bearer token, or the token is expired.
-  A session cookie is not accepted.
+  A session cookie is not accepted. The response carries `WWW-Authenticate`,
+  which is what starts the ChatGPT OAuth flow.
+- `403 Cross-site POST form submissions are forbidden`: the custom CSRF hook
+  rejected a form POST. Check `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN`; it
+  must be the public origin the browser sends in `Origin`.
+- `invalid_client` on an OAuth connection: the client row or the client secret
+  no longer exists. Do not delete DCR clients that a connector may still hold.
+- `invalid_grant` on refresh: the refresh token was rotated, expired or revoked.
+  Presenting a rotated token again revokes the grant; the user must reconnect.
+- ChatGPT does not show the OAuth prompt: the 401 response must carry
+  `WWW-Authenticate` with `resource_metadata`, and the PRM and AS metadata must
+  be reachable over the public HTTPS origin.
+- `Consent required`: the signed-in user still has a blocking legal consent.
+  Complete `/consent` and start the connector again.
+- ChatGPT keeps an old metadata response: recreate the custom connector after a
+  change to the discovery document.
 - `PostgreSQL error: function vectorize(text) does not exist`: the rewrite did not
   see the call. It is inside a string, a dollar-quoted body, a `DO` block or a
   statement the server rejects. Only top-level SQL expressions are rewritten.
 - `Session not found`: the process restarted, the session expired, or the
   request came from another replica. Re-run `initialize`.
-- POST returns a redirect: use `/mcp/readonly/` with the trailing slash.
+- The endpoint accepts `/mcp/readonly` and `/mcp/readonly/` directly. Use the
+  trailing slash because the OAuth resource identifier includes it.
 
 ## Tests
+
+For the interactive local OAuth test with MCP Inspector, see
+[`mcp-inspector.md`](mcp-inspector.md).
 
 `test/vectorize-sql.test.js` covers the rewrite without a database: comments,
 strings, dollar-quoted bodies, accents, quoted identifiers, schema-qualified
@@ -443,4 +576,8 @@ BM25-only snippets and `<mark>` tags.
 `test/search-diagnostics.test.js` covers the semantic error classification, the
 next-step messages and the large-read warning.
 
-Run them with `pnpm test`.
+`test/oauth-*.test.js` covers the OAuth metadata, the authorization request, PKCE,
+DCR validation, the token plan and the CSRF decision. `test/oauth/db.js` covers
+the grant upsert, the code insertion, the grant revocation, the connections page,
+the welcome data and the access log fields against a real database. Run the unit
+tests with `pnpm test` and the database tests with `pnpm test:db`.

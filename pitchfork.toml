@@ -64,7 +64,7 @@ retry = 3
 on_exit = "rm -f .pitchfork-webapp-port"
 
 [daemons.build]
-run = "CSRF_TRUSTED_ORIGINS='*' pnpm run build"
+run = "pnpm run build"
 oneshot = true
 
 [daemons.preview]

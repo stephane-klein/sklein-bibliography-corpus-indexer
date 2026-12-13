@@ -25,6 +25,7 @@ Files are loaded on demand by the agent toolchain.
 - [`i18n.md`](./i18n.md) — Paraglide JS i18n implementation details
 - [`invitations.md`](./invitations.md) — invitation links, quotas and the moderation queue
 - [`mcp.md`](./mcp.md) — MCP read-only server, `vectorize()` rewrite and access log
+- [`mcp-inspector.md`](./mcp-inspector.md) — local OAuth test of the MCP endpoint with MCP Inspector
 - [`node-paradigms.md`](./node-paradigms.md) — JavaScript style in practice, approved exceptions and review questions
 - [`opds.md`](./opds.md) — the KOReader OPDS catalog
 - [`pages.md`](./pages.md) — instance content from RustFS: pages, slideshows, keys, frontmatter, visibility and footer

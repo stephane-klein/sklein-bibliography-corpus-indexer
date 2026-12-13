@@ -28,6 +28,7 @@
     >
         <p>On this page</p>
         <ul>
+            <li><a href="#authentication">Authentication</a></li>
             <li><a href="#tools">Tools</a></li>
             <li><a href="#semanticsearch">semanticSearch</a></li>
             <li><a href="#readdocument">readDocument</a></li>
@@ -38,6 +39,47 @@
             <li><a href="#configuration">Configuration in a Harness</a></li>
         </ul>
     </nav>
+
+    <section>
+        <h2 id="authentication">Authentication</h2>
+
+        <p class="mb-2">
+            The endpoint accepts two kinds of Bearer credentials. It does not accept the browser session cookie.
+        </p>
+
+        <ul class="list-disc pl-5 mb-3">
+            <li>
+                <strong>OAuth 2.1</strong>: ChatGPT, Claude.ai and other MCP clients that discover an authorization
+                server. The client registers itself, opens the consent page, and receives an access token. The user does
+                not copy a token.
+            </li>
+            <li>
+                <strong>API token</strong>: OpenCode, Claude Code and clients that send a static
+                <code class={codeClass}>Authorization: Bearer &lt;token&gt;</code> header. Create a token at
+                <a
+                    href="/my/tokens/"
+                    class="text-blue-600 hover:underline">/my/tokens/</a
+                >.
+            </li>
+        </ul>
+
+        <p class="mb-2">
+            For ChatGPT, open Plugins, add a custom MCP server, enter
+            <code class={codeClass}>{snippets.endpoint}</code> and choose OAuth. Keep the trailing slash. ChatGPT
+            discovers the OAuth metadata at
+            <code class={codeClass}>{`${data.origin}/.well-known/oauth-protected-resource/mcp/readonly`}</code>. Custom
+            MCP servers in ChatGPT require a Business or Enterprise workspace.
+        </p>
+
+        <p class="mb-3">
+            The OAuth scope is <code class={codeClass}>mcp:read</code>: search the corpus, read documents, read
+            collections and run read-only SQL. A user can revoke an OAuth access at
+            <a
+                href="/my/connections/"
+                class="text-blue-600 hover:underline">/my/connections/</a
+            >.
+        </p>
+    </section>
 
     <section>
         <h2 id="tools">Tools</h2>
@@ -511,8 +553,8 @@
         <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-2">{snippets.curlList}</pre>
 
         <p class="mb-4 text-sm text-gray-500">
-            Keep the trailing slash: /mcp/readonly is redirected to /mcp/readonly/, and some MCP clients do not follow a
-            308 redirect on POST.
+            Use the trailing slash: the OAuth resource identifier is /mcp/readonly/. The endpoint also answers without
+            the slash.
         </p>
     </section>
 

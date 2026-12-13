@@ -408,9 +408,9 @@
                                 <span class="text-gray-400">{m.mcp_log_col_ip()}:</span>
                                 <span class="font-mono">{row.ip ?? "—"}</span>
                             </span>
-                            <span title={row.token_id ?? ""}>
+                            <span title={row.token_id ?? row.oauth_grant_id ?? ""}>
                                 <span class="text-gray-400">{m.mcp_log_col_token()}:</span>
-                                {row.token_name ?? "—"}
+                                {row.token_name ?? row.oauth_client_name ?? "—"}
                             </span>
                         </p>
                     </div>

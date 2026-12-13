@@ -44,6 +44,8 @@ export async function load(event) {
             ...data.mcp,
             latest_token_created_label: formatMoment(data.mcp.latest_token_created_at, locale),
             token_last_used_label: formatMoment(data.mcp.token_last_used, locale),
+            latest_oauth_created_label: formatMoment(data.mcp.latest_oauth_created_at, locale),
+            oauth_last_used_label: formatMoment(data.mcp.oauth_last_used, locale),
         },
     };
 }

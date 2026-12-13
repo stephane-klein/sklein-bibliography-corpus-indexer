@@ -34,6 +34,13 @@
         >
             {m.nav_tokens()}
         </a>
+        <a
+            href="/my/connections"
+            aria-current={isCurrent("/my/connections") ? "page" : undefined}
+            class={navLinkClass(isCurrent("/my/connections"))}
+        >
+            {m.nav_connections()}
+        </a>
         {#if consentsEnabled}
             <a
                 href="/my/consents"

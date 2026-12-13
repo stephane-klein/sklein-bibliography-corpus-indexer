@@ -3,6 +3,7 @@ import { getLocale } from "#lib/paraglide/runtime.js";
 import { SESSION_COOKIE_NAME, invalidateSession } from "#lib/server/auth/index.js";
 import { planConsentSubmission } from "#lib/server/consent/plan.js";
 import { completeConsentWelcome, getConsentPageData, insertConsentAnswers } from "#lib/server/consent/store.js";
+import { safeReturnPath } from "#lib/shared/return-path.js";
 
 async function readPageData(event) {
     const user = event.locals.user;
@@ -14,36 +15,38 @@ async function readPageData(event) {
     const locale = event.locals.effectiveLocale ?? getLocale();
     const data = await getConsentPageData(user.id, locale);
 
-    return { user, data };
+    return { user, data, returnTo: safeReturnPath(event.url.searchParams.get("returnTo")) };
 }
 
 export async function load(event) {
-    const { user, data } = await readPageData(event);
+    const { user, data, returnTo } = await readPageData(event);
 
     // A new account with no configured consent goes straight to the site. Close
     // the one-time step first, otherwise the welcome gate loops on it.
     if (data.consents.length === 0) {
         await completeConsentWelcome(user.id);
-        throw redirect(303, "/");
+        throw redirect(303, returnTo);
     }
 
     return {
         revision: data.revision,
         consentsFingerprint: data.consentsFingerprint,
         consents: data.consents,
+        returnTo,
         changed: event.url.searchParams.get("changed") === "1",
     };
 }
 
 export const actions = {
     default: async (event) => {
-        const { user, data: current } = await readPageData(event);
+        const { user, data: current, returnTo: urlReturnTo } = await readPageData(event);
         const data = await event.request.formData();
+        const returnTo = safeReturnPath(data.get("return_to") ?? urlReturnTo);
 
         // The token contains the consent versions only. A policy change keeps
         // the same token; a version change forces a reload before answering.
         if (data.get("consents_fingerprint") !== current.consentsFingerprint) {
-            throw redirect(303, "/consent/welcome?changed=1");
+            throw redirect(303, `/consent/welcome?returnTo=${encodeURIComponent(returnTo)}&changed=1`);
         }
 
         const answers = Object.fromEntries(
@@ -79,6 +82,6 @@ export const actions = {
 
         await completeConsentWelcome(user.id);
 
-        throw redirect(303, "/");
+        throw redirect(303, returnTo);
     },
 };

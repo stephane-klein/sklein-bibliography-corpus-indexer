@@ -1,5 +1,6 @@
 import { fail, redirect } from "@sveltejs/kit";
 import { startUserSession } from "#lib/server/auth/index.js";
+import { consumePostLoginReturn } from "#lib/server/auth/post-login-return.js";
 import {
     forgetLoginCodeEmail,
     isLoginCodeEnabled,
@@ -62,7 +63,7 @@ export const actions = {
         await startUserSession(cookies, { id: user.userId, locale: user.locale });
         forgetLoginCodeEmail(cookies);
 
-        throw redirect(302, "/");
+        throw redirect(302, consumePostLoginReturn(cookies));
     },
 
     resend: async ({ cookies, getClientAddress }) => {

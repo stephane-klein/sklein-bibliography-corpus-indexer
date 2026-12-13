@@ -282,8 +282,9 @@ variable is unset or empty.
     settings for Authelia. No default; sign-in stays disabled when one of them is
     missing.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN` — public origin of the site. It
-    builds the OIDC callback URL, the invitation links and the citation URLs
-    returned by the MCP server. Default `http://localhost:5173`.
+    builds the OIDC callback URL, the invitation links, the citation URLs
+    returned by the MCP server and the OAuth issuer. ChatGPT requires an HTTPS
+    public origin. Default `http://localhost:5173`.
   - `LOGIN_MAX_ATTEMPTS` — failed sign-in attempts allowed per IP address and
     per email address. Default `5`.
   - `LOGIN_WINDOW_MS` — window of the sign-in throttle, in milliseconds. Default
@@ -728,14 +729,26 @@ instead of Voyage.
 ### MCP read-only server
 
 The application exposes a read-only MCP endpoint at `/mcp/readonly/`. It lets an
-MCP client write SQL against the corpus and, when the query needs a vector,
-call a virtual `vectorize('...')` function. The public documentation page is
-`/mcp/`.
+MCP client run read-only SQL against the corpus and, when the query needs a
+vector, call a virtual `vectorize('...')` function. The public documentation page
+is `/mcp/`.
 
-The endpoint authenticates with an API token. Create one in
-`/my/tokens/`, then configure the client. A signed-in user can also follow the
-guided setup on `/welcome/`: create the token, configure a client, and run a
-first tool call.
+The endpoint accepts two kinds of Bearer credentials.
+
+- An **API token** for clients that send a static header. Create one in
+  `/my/tokens/`, then configure the client. A signed-in user can also follow the
+  guided setup on `/welcome/`: create the token, configure a client, and run a
+  first tool call.
+- An **OAuth 2.1 access token** for clients that discover an authorization
+  server. ChatGPT and Claude.ai use this path. The client registers itself,
+  opens the consent page and receives the token. The user copies nothing. The
+  scope is `mcp:read`: search, read documents and collections, and run read-only
+  SQL. The user can revoke the access on `/my/connections/`.
+
+For ChatGPT, open Plugins, add a custom MCP server, enter
+`https://your-host/mcp/readonly/` and choose OAuth. Custom MCP servers in ChatGPT
+require a Business or Enterprise workspace. The discovery document is at
+`https://your-host/.well-known/oauth-protected-resource/mcp/readonly`.
 
 ```json
 {
@@ -751,8 +764,30 @@ first tool call.
 }
 ```
 
-The trailing slash matters: the application uses `trailingSlash = "always"`.
-Some MCP clients do not follow a 308 redirect on POST.
+Use the trailing slash: the OAuth resource identifier is `/mcp/readonly/`. The
+endpoint also answers without the slash.
+
+#### Test the OAuth flow locally
+
+After `mise install` and `pitchfork start webapp`, run:
+
+```bash
+$ mise run mcp-oauth-test
+```
+
+The task applies the local migration, checks the discovery documents and opens
+MCP Inspector against `http://localhost:5173/mcp/readonly/`. Follow the
+step-by-step guide in
+[`docs/agents/mcp-inspector.md`](docs/agents/mcp-inspector.md).
+
+To run only the read-only discovery check:
+
+```bash
+$ mise run mcp-oauth-check
+```
+
+ChatGPT itself needs a public HTTPS URL and a Business or Enterprise workspace.
+The Inspector test runs on localhost.
 
 The server exposes five tools. All five require a `purpose` string for the
 access log.

@@ -1,6 +1,7 @@
 import { redirect } from "@sveltejs/kit";
 import { hashToken, startUserSession } from "#lib/server/auth/index.js";
 import { forgetLoginCodeEmail } from "#lib/server/auth/login-code.js";
+import { consumePostLoginReturn } from "#lib/server/auth/post-login-return.js";
 import { sql } from "#lib/server/pg.js";
 
 export async function load({ url, cookies }) {
@@ -32,5 +33,5 @@ export async function load({ url, cookies }) {
 
     forgetLoginCodeEmail(cookies);
 
-    throw redirect(302, "/");
+    throw redirect(302, consumePostLoginReturn(cookies));
 }

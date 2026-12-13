@@ -120,6 +120,183 @@ $$;
 COMMENT ON FUNCTION generate_nanoid(INT, TEXT)
     IS 'Generates a nanoid from cryptographically secure random bytes.';
 
+-- Serves the /oauth/authorize consent render in one round-trip. The client row
+-- is needed to validate the redirect URI; the grant row tells the page whether
+-- the user already granted the same scopes.
+CREATE OR REPLACE FUNCTION get_oauth_authorize_page_data(
+    _client_id TEXT,
+    _user_id   TEXT,
+    _resource  TEXT
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH client AS (
+        SELECT id,
+               name,
+               redirect_uris,
+               token_endpoint_auth_method,
+               grant_types
+          FROM oauth_clients
+         WHERE id = _client_id
+    ),
+    active_grant AS (
+        SELECT id,
+               scopes,
+               created_at
+          FROM oauth_grants
+         WHERE user_id = _user_id
+           AND client_id = _client_id
+           AND resource = _resource
+           AND revoked_at IS NULL
+         LIMIT 1
+    )
+    SELECT jsonb_build_object(
+        'client', (
+            SELECT jsonb_build_object(
+                'id', id,
+                'name', name,
+                'redirect_uris', redirect_uris,
+                'token_endpoint_auth_method', token_endpoint_auth_method,
+                'grant_types', grant_types
+            )
+            FROM client
+        ),
+        'grant', (
+            SELECT jsonb_build_object(
+                'id', id,
+                'scopes', scopes,
+                'created_at', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            )
+            FROM active_grant
+        )
+    );
+$$;
+
+COMMENT ON FUNCTION get_oauth_authorize_page_data(TEXT, TEXT, TEXT)
+    IS 'Returns the /oauth/authorize page as one JSONB document: the registered client and the user''s active grant for that client and resource.';
+
+-- Creates or refreshes the active grant and inserts the short-lived
+-- authorization code in one statement, so the consent decision and the code
+-- commit together. A revoked grant does not conflict with the partial unique
+-- index, so a new authorization creates a new row.
+CREATE OR REPLACE FUNCTION create_oauth_authorization_code(
+    _code_id       TEXT,
+    _code_hash     TEXT,
+    _grant_id      TEXT,
+    _user_id       TEXT,
+    _client_id     TEXT,
+    _redirect_uri  TEXT,
+    _code_challenge TEXT,
+    _resource      TEXT,
+    _scopes        TEXT[],
+    _expires_at    TIMESTAMPTZ
+) RETURNS jsonb
+LANGUAGE sql
+AS $$
+    WITH active_grant AS (
+        INSERT INTO oauth_grants (id, user_id, client_id, resource, scopes)
+        VALUES (_grant_id, _user_id, _client_id, _resource, _scopes)
+        ON CONFLICT (user_id, client_id, resource) WHERE revoked_at IS NULL
+        DO UPDATE SET scopes = EXCLUDED.scopes
+        RETURNING id
+    ),
+    code AS (
+        INSERT INTO oauth_authorization_codes (
+            id,
+            code_hash,
+            grant_id,
+            client_id,
+            user_id,
+            redirect_uri,
+            code_challenge,
+            resource,
+            scopes,
+            expires_at
+        )
+        SELECT _code_id,
+               _code_hash,
+               id,
+               _client_id,
+               _user_id,
+               _redirect_uri,
+               _code_challenge,
+               _resource,
+               _scopes,
+               _expires_at
+          FROM active_grant
+        RETURNING id
+    )
+    SELECT jsonb_build_object(
+        'grant_id', (SELECT id FROM active_grant),
+        'code_id', (SELECT id FROM code)
+    );
+$$;
+
+COMMENT ON FUNCTION create_oauth_authorization_code(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], TIMESTAMPTZ)
+    IS 'Creates or updates one active OAuth grant and inserts one authorization code as one atomic statement. Returns {grant_id, code_id}.';
+
+-- Serves the /my/connections render in one round-trip: the active grants of one
+-- user, their client, scopes, dates and live token counts.
+CREATE OR REPLACE FUNCTION get_oauth_connections_page_data(_user_id TEXT)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $$
+    WITH grants AS (
+        SELECT g.id,
+               g.client_id,
+               c.name AS client_name,
+               g.resource,
+               g.scopes,
+               g.created_at,
+               g.last_used_at,
+               (
+                   SELECT count(*)::int
+                     FROM oauth_tokens t
+                    WHERE t.grant_id = g.id
+                      AND t.kind = 'access'
+                      AND t.revoked_at IS NULL
+                      AND t.expires_at > now()
+               ) AS active_access_tokens,
+               (
+                   SELECT count(*)::int
+                     FROM oauth_tokens t
+                    WHERE t.grant_id = g.id
+                      AND t.kind = 'refresh'
+                      AND t.revoked_at IS NULL
+                      AND t.rotated_at IS NULL
+                      AND t.expires_at > now()
+               ) AS active_refresh_tokens
+          FROM oauth_grants g
+          INNER JOIN oauth_clients c ON c.id = g.client_id
+         WHERE g.user_id = _user_id
+           AND g.revoked_at IS NULL
+         ORDER BY g.created_at DESC, g.id DESC
+    )
+    SELECT jsonb_build_object(
+        'grants', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'id', id,
+                'client_id', client_id,
+                'client_name', client_name,
+                'resource', resource,
+                'scopes', scopes,
+                'created_at', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'last_used_at', to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                'active_access_tokens', active_access_tokens,
+                'active_refresh_tokens', active_refresh_tokens
+            ) ORDER BY created_at DESC, id DESC)
+            FROM grants
+        ), '[]'::jsonb)
+    );
+$$;
+
+COMMENT ON FUNCTION get_oauth_connections_page_data(TEXT)
+    IS 'Returns the /my/connections page as one JSONB document: the active OAuth grants of one user with their client, scopes, dates and live token counts.';
+
 -- Serves one /mcp/log render in a single round-trip. The `page` CTE uses
 -- idx_mcp_access_log_user_created_at for the user filter, the created_at order
 -- and the LIMIT/OFFSET. The two optional date bounds are folded away by the
@@ -146,6 +323,9 @@ AS $$
                l.tool_name,
                l.token_id,
                t.name AS token_name,
+               l.oauth_grant_id,
+               l.oauth_client_id,
+               l.oauth_client_name,
                l.client_name,
                l.client_version,
                l.client_session_id,
@@ -197,6 +377,9 @@ AS $$
                 'tool_name', tool_name,
                 'token_id', token_id,
                 'token_name', token_name,
+                'oauth_grant_id', oauth_grant_id,
+                'oauth_client_id', oauth_client_id,
+                'oauth_client_name', oauth_client_name,
                 'client_name', client_name,
                 'client_version', client_version,
                 'client_session_id', client_session_id,
@@ -934,6 +1117,22 @@ AS $$
          ORDER BY t.created_at DESC, t.id DESC
          LIMIT 1
     ),
+    oauth_grant_state AS (
+        SELECT count(*)::int AS active_grant_count,
+               max(g.last_used_at) AS last_used
+          FROM oauth_grants g
+         WHERE g.user_id = _user_id
+           AND g.revoked_at IS NULL
+    ),
+    latest_oauth_grant AS (
+        SELECT c.name, g.created_at
+          FROM oauth_grants g
+          INNER JOIN oauth_clients c ON c.id = g.client_id
+         WHERE g.user_id = _user_id
+           AND g.revoked_at IS NULL
+         ORDER BY g.created_at DESC, g.id DESC
+         LIMIT 1
+    ),
     calls AS (
         SELECT count(*)::int AS call_count,
                count(*) FILTER (WHERE l.success)::int AS success_count
@@ -947,6 +1146,10 @@ AS $$
             'latest_token_name', (SELECT name FROM latest_token),
             'latest_token_created_at', (SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM latest_token),
             'token_last_used', (SELECT to_char(last_used AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM tokens),
+            'active_oauth_grant_count', (SELECT active_grant_count FROM oauth_grant_state),
+            'latest_oauth_client_name', (SELECT name FROM latest_oauth_grant),
+            'latest_oauth_created_at', (SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM latest_oauth_grant),
+            'oauth_last_used', (SELECT to_char(last_used AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM oauth_grant_state),
             'call_count', (SELECT call_count FROM calls),
             'success_count', (SELECT success_count FROM calls)
         )
@@ -954,7 +1157,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_welcome_page_data(TEXT)
-    IS 'Returns the /welcome/ page as one JSONB document: the four latest collections and the MCP onboarding state (tokens, attempts and successful calls).';
+    IS 'Returns the /welcome/ page as one JSONB document: the four latest collections and the MCP onboarding state (API tokens, OAuth grants, attempts and successful calls).';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- User invitations

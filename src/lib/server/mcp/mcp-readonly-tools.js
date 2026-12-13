@@ -107,6 +107,24 @@ function buildInstructions(origin) {
     );
 }
 
+const TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const TOOL_META = { securitySchemes: [{ type: "oauth2", scopes: ["mcp:read"] }] };
+
+function accessLogIdentity(context, clientInfo, clientSessionId) {
+    return {
+        transportSessionId: context.sessionId,
+        clientSessionId,
+        tokenId: context.tokenId,
+        oauthGrantId: context.oauthGrantId,
+        oauthClientId: context.oauthClientId,
+        oauthClientName: context.oauthClientName,
+        userId: context.userId,
+        clientName: clientInfo.name,
+        clientVersion: clientInfo.version,
+        ip: context.ip,
+    };
+}
+
 export async function createMcpReadonlyServer({ context }) {
     const schema = await getReadOnlyTablesSchema();
     const embeddingInfo = readEmbeddingInfo();
@@ -119,6 +137,8 @@ export async function createMcpReadonlyServer({ context }) {
         tools: [
             {
                 name: TOOL_NAME,
+                annotations: TOOL_ANNOTATIONS,
+                _meta: TOOL_META,
                 description:
                     "Read-only SQL over the bibliography corpus (documents, chunks, source links). " +
                     "BM25 keyword search, vector search with vectorize('text')/<=>, and RRF; " +
@@ -213,6 +233,8 @@ export async function createMcpReadonlyServer({ context }) {
             },
             {
                 name: SEMANTIC_TOOL_NAME,
+                annotations: TOOL_ANNOTATIONS,
+                _meta: TOOL_META,
                 description:
                     "Hybrid BM25 + vector search over the corpus, fused with Reciprocal Rank Fusion; " +
                     "returns the best matching passage per document.\n" +
@@ -310,6 +332,8 @@ export async function createMcpReadonlyServer({ context }) {
             },
             {
                 name: READ_DOCUMENT_TOOL_NAME,
+                annotations: TOOL_ANNOTATIONS,
+                _meta: TOOL_META,
                 description:
                     "Read one content node as Markdown, in pages, by nanoid; a container returns its section outline.\n" +
                     "Returns one page of raw Markdown. The first line is an HTML comment with nanoid, " +
@@ -352,6 +376,8 @@ export async function createMcpReadonlyServer({ context }) {
             },
             {
                 name: LIST_COLLECTIONS_TOOL_NAME,
+                annotations: TOOL_ANNOTATIONS,
+                _meta: TOOL_META,
                 description:
                     "List the collections owned by the token user, with their nanoid, slug, title, item count and URL. " +
                     "Use it to discover a collection reference for semanticSearch or readCollection. " +
@@ -381,6 +407,8 @@ export async function createMcpReadonlyServer({ context }) {
             },
             {
                 name: READ_COLLECTION_TOOL_NAME,
+                annotations: TOOL_ANNOTATIONS,
+                _meta: TOOL_META,
                 description:
                     "Read one collection by reference: its title, owner, document list, and HTML body converted to text. " +
                     "Provide exactly one of collection_nanoid, collection_slug and collection_url. " +
@@ -620,13 +648,7 @@ export async function createMcpReadonlyServer({ context }) {
 
             await recordMcpAccess({
                 toolName: TOOL_NAME,
-                transportSessionId: context.sessionId,
-                clientSessionId,
-                tokenId: context.tokenId,
-                userId: context.userId,
-                clientName: clientInfo.name,
-                clientVersion: clientInfo.version,
-                ip: context.ip,
+                ...accessLogIdentity(context, clientInfo, clientSessionId),
                 query: originalQuery,
                 purpose: args.purpose,
                 toolArguments,
@@ -846,13 +868,7 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
     } finally {
         await recordMcpAccess({
             toolName: SEMANTIC_TOOL_NAME,
-            transportSessionId: context.sessionId,
-            clientSessionId,
-            tokenId: context.tokenId,
-            userId: context.userId,
-            clientName: clientInfo.name,
-            clientVersion: clientInfo.version,
-            ip: context.ip,
+            ...accessLogIdentity(context, clientInfo, clientSessionId),
             query,
             purpose: args.purpose,
             toolArguments,
@@ -978,13 +994,7 @@ async function handleReadDocument(args, context, server, clientSessionId) {
     } finally {
         await recordMcpAccess({
             toolName: READ_DOCUMENT_TOOL_NAME,
-            transportSessionId: context.sessionId,
-            clientSessionId,
-            tokenId: context.tokenId,
-            userId: context.userId,
-            clientName: clientInfo.name,
-            clientVersion: clientInfo.version,
-            ip: context.ip,
+            ...accessLogIdentity(context, clientInfo, clientSessionId),
             query: nanoid,
             purpose: args.purpose,
             toolArguments,
@@ -1046,13 +1056,7 @@ async function handleListCollections(args, context, server, clientSessionId) {
     } finally {
         await recordMcpAccess({
             toolName: LIST_COLLECTIONS_TOOL_NAME,
-            transportSessionId: context.sessionId,
-            clientSessionId,
-            tokenId: context.tokenId,
-            userId: context.userId,
-            clientName: clientInfo.name,
-            clientVersion: clientInfo.version,
-            ip: context.ip,
+            ...accessLogIdentity(context, clientInfo, clientSessionId),
             query: null,
             purpose: args.purpose,
             toolArguments,
@@ -1172,13 +1176,7 @@ async function handleReadCollection(args, context, server, clientSessionId) {
     } finally {
         await recordMcpAccess({
             toolName: READ_COLLECTION_TOOL_NAME,
-            transportSessionId: context.sessionId,
-            clientSessionId,
-            tokenId: context.tokenId,
-            userId: context.userId,
-            clientName: clientInfo.name,
-            clientVersion: clientInfo.version,
-            ip: context.ip,
+            ...accessLogIdentity(context, clientInfo, clientSessionId),
             query: collection?.nanoid ?? reference?.value ?? null,
             purpose: args.purpose,
             toolArguments,

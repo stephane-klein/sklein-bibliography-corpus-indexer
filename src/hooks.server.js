@@ -4,11 +4,20 @@ import { dev } from "$app/env";
 import { getTextDirection, serverAsyncLocalStorage, toLocale } from "#lib/paraglide/runtime.js";
 import { paraglideMiddleware } from "#lib/paraglide/server.js";
 import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth/index.js";
+import { getAppOrigin } from "#lib/server/app-origin.js";
 import { getConsentConfig, startConsentConfigListener } from "#lib/server/consent/config.js";
 import { getConsentGateState, recordUserActivity } from "#lib/server/consent/store.js";
 import { shouldRedirectToConsentWelcome } from "#lib/server/consent/welcome.js";
+import { isCsrfForbidden } from "#lib/server/csrf.js";
 import { logger } from "#lib/server/logger.js";
 import { renderDuration } from "#lib/server/metrics.js";
+import {
+    ACCESS_TOKEN_PREFIX,
+    AUTHORIZATION_CODE_PREFIX,
+    CLIENT_SECRET_PREFIX,
+    REFRESH_TOKEN_PREFIX,
+} from "#lib/server/oauth/config.js";
+import { validateOAuthAccessToken } from "#lib/server/oauth/store.js";
 import { sql } from "#lib/server/pg.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
 import { runWithMetrics as runWithS3Metrics, summarize as summarizeS3Metrics } from "#lib/server/s3-metrics.js";
@@ -31,11 +40,53 @@ export const init = async () => {
 const LOCALE_COOKIE = "locale";
 const COOKIE_OPTS = { path: "/", maxAge: 34560000, sameSite: "lax", httpOnly: false };
 
+function isMcpReadonlyPath(pathname) {
+    const normalized = pathname.length > 1 ? pathname.replace(/\/+$/u, "") : pathname;
+
+    return normalized === "/mcp/readonly";
+}
+
+function isOAuthOnlyPrefix(raw) {
+    return (
+        raw.startsWith(REFRESH_TOKEN_PREFIX) ||
+        raw.startsWith(AUTHORIZATION_CODE_PREFIX) ||
+        raw.startsWith(CLIENT_SECRET_PREFIX)
+    );
+}
+
+// SvelteKit's built-in CSRF check is disabled in vite.config.js because the
+// OAuth token endpoint receives a form POST without an Origin header. This
+// handler reproduces the check and exempts only the cookie-less protocol
+// endpoints and the Bearer-only MCP endpoint.
+function csrfHandle({ event, resolve }) {
+    if (
+        isCsrfForbidden({
+            method: event.request.method,
+            contentType: event.request.headers.get("content-type"),
+            origin: event.request.headers.get("origin"),
+            appOrigin: getAppOrigin(),
+            pathname: event.url.pathname,
+        })
+    ) {
+        return new Response("Cross-site POST form submissions are forbidden", { status: 403 });
+    }
+
+    return resolve(event);
+}
+
 async function authHandle({ event, resolve }) {
     event.locals.user = null;
     event.locals.authMethod = null;
+    event.locals.authKind = null;
     event.locals.apiTokenId = null;
+    event.locals.oauthGrantId = null;
+    event.locals.oauthClientId = null;
+    event.locals.oauthClientName = null;
+    event.locals.oauthAccessTokenId = null;
+    event.locals.oauthScopes = null;
+    event.locals.oauthResource = null;
     event.locals.lastSeenAt = null;
+    event.locals.authFailure = null;
 
     const sessionId = event.cookies.get(SESSION_COOKIE_NAME);
 
@@ -49,6 +100,7 @@ async function authHandle({ event, resolve }) {
 
             event.locals.user = session.user;
             event.locals.authMethod = "session";
+            event.locals.authKind = "session";
             event.locals.lastSeenAt = session.lastSeenAt;
         } else {
             event.cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
@@ -60,15 +112,44 @@ async function authHandle({ event, resolve }) {
 
         if (authHeader?.startsWith("Bearer ")) {
             const raw = authHeader.slice(7);
-            const token = await validateApiToken(raw);
 
-            if (token?.expired) {
-                event.locals.authFailure = "expired";
-            } else if (token) {
-                event.locals.user = token.user;
-                event.locals.authMethod = "bearer";
-                event.locals.apiTokenId = token.id;
-                event.locals.lastSeenAt = token.lastSeenAt;
+            if (raw.startsWith(ACCESS_TOKEN_PREFIX)) {
+                // An OAuth access token is scoped to the MCP resource. Do not
+                // let it authenticate a page or a general API route.
+                if (isMcpReadonlyPath(event.url.pathname)) {
+                    const token = await validateOAuthAccessToken(raw);
+
+                    if (token) {
+                        event.locals.user = token.user;
+                        event.locals.authMethod = "bearer";
+                        event.locals.authKind = "oauth";
+                        event.locals.oauthGrantId = token.grantId;
+                        event.locals.oauthClientId = token.clientId;
+                        event.locals.oauthClientName = token.clientName;
+                        event.locals.oauthAccessTokenId = token.id;
+                        event.locals.oauthScopes = token.scopes;
+                        event.locals.oauthResource = token.resource;
+                        event.locals.lastSeenAt = token.lastSeenAt;
+                    } else {
+                        event.locals.authFailure = "invalid";
+                    }
+                } else {
+                    event.locals.authFailure = "invalid";
+                }
+            } else if (isOAuthOnlyPrefix(raw)) {
+                event.locals.authFailure = "invalid";
+            } else {
+                const token = await validateApiToken(raw);
+
+                if (token?.expired) {
+                    event.locals.authFailure = "expired";
+                } else if (token) {
+                    event.locals.user = token.user;
+                    event.locals.authMethod = "bearer";
+                    event.locals.authKind = "api_token";
+                    event.locals.apiTokenId = token.id;
+                    event.locals.lastSeenAt = token.lastSeenAt;
+                }
             }
         }
     }
@@ -150,7 +231,9 @@ async function consentWelcomeHandle({ event, resolve }) {
             pathname: event.url.pathname,
         })
     ) {
-        throw redirect(303, "/consent/welcome");
+        const returnTo = `${event.url.pathname}${event.url.search}`;
+
+        throw redirect(303, `/consent/welcome?returnTo=${encodeURIComponent(returnTo)}`);
     }
 
     return resolve(event);
@@ -186,8 +269,9 @@ async function consentHandle({ event, resolve }) {
     const isPrivate = route.startsWith("/(private)");
     const isMcpApi = route.startsWith("/(mcp)/mcp/readonly");
     const isApi = route.startsWith("/(api)");
+    const isOAuthAuthorize = route === "/(oauth)/oauth/authorize";
 
-    if (!isPrivate && !isMcpApi && !isApi) {
+    if (!isPrivate && !isMcpApi && !isApi && !isOAuthAuthorize) {
         return resolve(event);
     }
 
@@ -217,7 +301,7 @@ async function consentHandle({ event, resolve }) {
     // is redirected to the consent form. A program gets a problem response.
     const wantsHtml = event.request.headers.get("accept")?.includes("text/html") ?? false;
 
-    if ((isApi || isMcpApi) && !wantsHtml) {
+    if ((isApi || isMcpApi || isOAuthAuthorize) && !wantsHtml) {
         return problem(403, "Consent required", event.request.url);
     }
 
@@ -294,6 +378,7 @@ async function requestHandler({ event, resolve }) {
 
 export const handle = sequence(
     requestHandler,
+    csrfHandle,
     metricsHandle,
     authHandle,
     acceptInvitationLocaleHandle,

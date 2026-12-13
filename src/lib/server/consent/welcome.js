@@ -1,7 +1,7 @@
 // The welcome screen is a one-time onboarding step for accounts created by
 // signup or invitation acceptance. Existing accounts carry a completion date,
 // so the gate never sends them back to the screen.
-const PAGE_ROUTE_PREFIXES = ["/(public)", "/(private)", "/(consent)"];
+const PAGE_ROUTE_PREFIXES = ["/(public)", "/(private)", "/(consent)", "/(oauth)/oauth/authorize"];
 const EXEMPT_PATHS = new Set(["/consent/welcome", "/logout"]);
 
 // SvelteKit serves the canonical page URL with a trailing slash here. The

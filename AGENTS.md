@@ -145,10 +145,11 @@ if (authError) return authError;
 by `#lib/server/problem.js`) or `null`. Do not hand-roll the `event.locals.user`
 check inline.
 
-The OPDS routes are the exception. KOReader sends HTTP Basic, not a session
-cookie or a Bearer token. `GET /opds`, `/opds/books` and `/opds/download/...`
-call `requireOpdsUser(event)` from `#lib/server/opds-auth.js`. See
-[`docs/agents/opds.md`](docs/agents/opds.md).
+The OAuth protocol endpoints under `(oauth)` authenticate the client with PKCE
+or a client secret, not `requireUser`; `/mcp/readonly` accepts their Bearer token.
+The OPDS routes are the other exception: KOReader sends HTTP Basic.
+`GET /opds`, `/opds/books` and `/opds/download/...` call `requireOpdsUser(event)`
+from `#lib/server/opds-auth.js`; see [`docs/agents/opds.md`](docs/agents/opds.md).
 
 ### Library code layout
 

@@ -28,6 +28,7 @@
     >
         <p>Sur cette page</p>
         <ul>
+            <li><a href="#authentification">Authentification</a></li>
             <li><a href="#outils">Outils</a></li>
             <li><a href="#semanticsearch">semanticSearch</a></li>
             <li><a href="#readdocument">readDocument</a></li>
@@ -38,6 +39,47 @@
             <li><a href="#configuration">Configuration dans un Harness</a></li>
         </ul>
     </nav>
+
+    <section>
+        <h2 id="authentification">Authentification</h2>
+
+        <p class="mb-2">
+            L'endpoint accepte deux sortes d'identifiants Bearer. Il n'accepte pas le cookie de session du navigateur.
+        </p>
+
+        <ul class="list-disc pl-5 mb-3">
+            <li>
+                <strong>OAuth 2.1</strong> : ChatGPT, Claude.ai et les autres clients MCP qui savent découvrir un serveur
+                d'autorisation. Le client s'enregistre, ouvre la page de consentement et reçoit un jeton d'accès. L'utilisateur
+                ne copie aucun jeton.
+            </li>
+            <li>
+                <strong>Jeton API</strong> : OpenCode, Claude Code et les clients qui envoient un en-tête statique
+                <code class={codeClass}>Authorization: Bearer &lt;jeton&gt;</code>. Créez un jeton sur
+                <a
+                    href="/my/tokens/"
+                    class="text-blue-600 hover:underline">/my/tokens/</a
+                >.
+            </li>
+        </ul>
+
+        <p class="mb-2">
+            Pour ChatGPT, ouvrez Plugins, ajoutez un serveur MCP personnalisé, saisissez
+            <code class={codeClass}>{snippets.endpoint}</code> et choisissez OAuth. Conservez le slash final. ChatGPT
+            découvre les métadonnées OAuth à l'adresse
+            <code class={codeClass}>{`${data.origin}/.well-known/oauth-protected-resource/mcp/readonly`}</code>. Les
+            serveurs MCP personnalisés de ChatGPT demandent un espace Business ou Enterprise.
+        </p>
+
+        <p class="mb-3">
+            Le scope OAuth est <code class={codeClass}>mcp:read</code> : rechercher dans le corpus, lire des documents,
+            lire des collections et exécuter du SQL en lecture seule. L'utilisateur peut révoquer un accès OAuth sur
+            <a
+                href="/my/connections/"
+                class="text-blue-600 hover:underline">/my/connections/</a
+            >.
+        </p>
+    </section>
 
     <section>
         <h2 id="outils">Outils</h2>
@@ -521,8 +563,8 @@
         <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-2">{snippets.curlList}</pre>
 
         <p class="mb-4 text-sm text-gray-500">
-            Conservez le slash final : /mcp/readonly est redirigé vers /mcp/readonly/, et certains clients MCP ne
-            suivent pas une redirection 308 sur un POST.
+            Utilisez le slash final : l'identifiant de ressource OAuth est /mcp/readonly/. L'endpoint répond aussi sans
+            le slash.
         </p>
     </section>
 
