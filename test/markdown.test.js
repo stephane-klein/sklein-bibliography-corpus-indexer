@@ -140,3 +140,35 @@ test("anchors a footnote definition on its rendered paragraph", () => {
     assert.match(html, /id="chunk-0"/);
     assert.match(html, /id="chunk-1"/);
 });
+
+test("prepends a timecode badge when the chunk text has no marker", () => {
+    const html = renderMarkdown("Bonjour.\n", {
+        chunks: [{ chunk_index: 0, content: "Bonjour.", start_seconds: 3 }],
+        videoUrl: "https://www.youtube.com/watch?v=nurQ-jxwM7s",
+        labels: { timecode: (time) => `Ouvrir la vidéo à ${time}` },
+    });
+
+    assert.match(html, /data-timecode="3"/);
+    assert.match(html, /<a class="timecode" href="https:\/\/www\.youtube\.com\/watch\?v=nurQ-jxwM7s&amp;t=3s"/);
+    assert.match(html, /title="Ouvrir la vidéo à 0:03"/);
+    assert.match(html, />0:03<\/a> Bonjour\./);
+});
+
+test("replaces a leading marker instead of duplicating it", () => {
+    const html = renderMarkdown("[0:03] Bonjour.\n", {
+        chunks: [{ chunk_index: 0, content: "[0:03] Bonjour.", start_seconds: 3 }],
+        videoUrl: "https://www.youtube.com/watch?v=nurQ-jxwM7s",
+    });
+
+    assert.doesNotMatch(html, /\[0:03\]/);
+    assert.match(html, />0:03<\/a> Bonjour\./);
+});
+
+test("renders a plain timecode badge when the source is not YouTube", () => {
+    const html = renderMarkdown("Bonjour.\n", {
+        chunks: [{ chunk_index: 0, content: "Bonjour.", start_seconds: 3 }],
+        videoUrl: "https://example.test/video",
+    });
+
+    assert.match(html, /<span class="timecode">0:03<\/span> Bonjour\./);
+});

@@ -43,10 +43,30 @@ test("maps a hybrid result", () => {
     assert.equal(result.derivative_kind, "translation");
     assert.equal(result.derivative_variant, "literary");
     assert.equal(result.chunk_index, 41);
+    assert.equal(result.timecode_seconds, null);
+    assert.equal(result.timecode_url, null);
     assert.equal(result.excerpt, "Un extrait.");
     assert.equal(result.bm25_rank, 3);
     assert.equal(result.vector_rank, 1);
     assert.equal(result.url, "https://bibliography.test/documents/abc/#chunk-41");
+});
+
+test("maps the timecode of a video passage", () => {
+    const result = toSemanticResult({
+        id: 85,
+        nanoid: "ghi",
+        title: "Video",
+        source_url: "https://www.youtube.com/watch?v=nurQ-jxwM7s",
+        bestChunk: {
+            heading_path: "Video",
+            chunk_index: 2,
+            start_seconds: 3,
+            content: "[0:03] Un extrait.",
+        },
+    });
+
+    assert.equal(result.timecode_seconds, 3);
+    assert.equal(result.timecode_url, "https://www.youtube.com/watch?v=nurQ-jxwM7s&t=3s");
 });
 
 test("maps a BM25-only result and strips mark tags", () => {

@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { chunkMarkdown } from "../src/chunking.js";
+
+test("keeps the timecode marker and extracts start_seconds", () => {
+    const chunks = chunkMarkdown("[0:03] Bonjour.\n\n[1:02:03] Autre.\n", "Titre");
+
+    assert.equal(chunks.length, 2);
+    assert.equal(chunks[0].start_seconds, 3);
+    assert.equal(chunks[0].text, "[0:03] Bonjour.");
+    assert.equal(chunks[1].start_seconds, 3723);
+    assert.equal(chunks[1].text, "[1:02:03] Autre.");
+});
+
+test("omits start_seconds when the paragraph has no marker", () => {
+    const [chunk] = chunkMarkdown("Bonjour.\n", "Titre");
+
+    assert.equal("start_seconds" in chunk, false);
+});
+
+test("gives every chunk of a long paragraph the same start_seconds", () => {
+    const paragraph = `[0:03] ${Array.from({ length: 1200 }, () => "mot").join(" ")}`;
+    const chunks = chunkMarkdown(paragraph, "Titre");
+
+    assert.ok(chunks.length > 1);
+
+    for (const chunk of chunks) {
+        assert.equal(chunk.start_seconds, 3);
+    }
+});

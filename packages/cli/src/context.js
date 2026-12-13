@@ -13,6 +13,7 @@ const POLICY = {
     "assign-nanoids": ["single-document", "other", "book", "root"],
     "import-books": ["book", "root"],
     "import-single-documents": ["single-document", "other", "root"],
+    "upgrade-timecodes": ["single-document", "other"],
 };
 
 // Resolves <path> against the current directory, then finds the contents

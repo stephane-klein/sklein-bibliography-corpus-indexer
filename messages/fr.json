@@ -175,6 +175,7 @@
   "documents_anchor_copy_paragraph": "Copier le lien vers ce paragraphe",
   "documents_anchor_copy_heading": "Copier le lien vers cette section",
   "documents_anchor_copied": "Lien copié",
+  "documents_timecode_open": "Ouvrir la vidéo à {time}",
   "documents_outline_title": "Sommaire",
   "documents_outline_summary": "{sections} sections · {tokens} tokens",
   "documents_outline_tokens": "Tokens",

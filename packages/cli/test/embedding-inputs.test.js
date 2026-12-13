@@ -12,6 +12,14 @@ test("builds the text sent to the embedding model", () => {
     assert.equal(embeddingTextOf(chunks[0]), "Book > Chapter\n\nFirst paragraph.");
 });
 
+test("removes a leading timecode from the embedding input", () => {
+    assert.equal(
+        embeddingTextOf({ heading_path: "Video", text: "[1:02:03] Bonjour le monde." }),
+        "Video\n\nBonjour le monde.",
+    );
+    assert.equal(embeddingTextOf({ heading_path: "Video", text: "Bonjour le monde." }), "Video\n\nBonjour le monde.");
+});
+
 test("hashes the embedding inputs in the sha256 format", () => {
     assert.match(hashEmbeddingInputs(chunks), /^sha256:[0-9a-f]{64}$/);
     assert.equal(hashEmbeddingInputs(chunks), hashEmbeddingInputs(chunks));

@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
 import footnote from "markdown-it-footnote";
+import { formatTimecode, leadingTimecode, youtubeUrlAt } from "#lib/shared/video-timecode.js";
 
 // The corpus comes from EPUB files: an index entry links to a page of the
 // original edition, not to a page of this application. Such a link has no
@@ -8,6 +9,7 @@ const epubPageHref = /^[^:/?#]+\.x?html?(?:[#?]|$)/i;
 
 const DEFAULT_PARAGRAPH_ANCHOR_LABEL = "Copy the link to this paragraph";
 const DEFAULT_HEADING_ANCHOR_LABEL = "Copy the link to this section";
+const DEFAULT_TIMECODE_LABEL = (time) => `Open the video at ${time}`;
 
 const md = new MarkdownIt({
     // Content is imported from local files, but raw HTML is never part of it.
@@ -48,13 +50,17 @@ export function renderMarkdown(source, options = {}) {
         return "";
     }
 
-    const { chunks = [], labels = {}, anchors = true } = options;
+    const { chunks = [], labels = {}, anchors = true, videoUrl = null } = options;
     const env = {};
     const normalized = source.replaceAll("\r\n", "\n");
     const tokens = md.parse(normalized, env);
 
     if (chunks.length > 0) {
         annotateChunkBlocks(tokens, normalized, chunks);
+        annotateTimecodes(tokens, {
+            videoUrl,
+            label: labels.timecode ?? DEFAULT_TIMECODE_LABEL,
+        });
     }
 
     if (anchors) {
@@ -103,13 +109,19 @@ function annotateChunkBlocks(tokens, source, chunks) {
             continue;
         }
 
+        const marker = leadingTimecode(chunk.content);
+        const startSeconds = Number.isInteger(chunk.start_seconds) ? chunk.start_seconds : (marker?.seconds ?? null);
         const entry = entries.get(token);
 
         if (entry) {
             entry.first = Math.min(entry.first, chunk.chunk_index);
             entry.last = Math.max(entry.last, chunk.chunk_index);
+
+            if (entry.startSeconds === null && startSeconds !== null) {
+                entry.startSeconds = startSeconds;
+            }
         } else {
-            entries.set(token, { first: chunk.chunk_index, last: chunk.chunk_index });
+            entries.set(token, { first: chunk.chunk_index, last: chunk.chunk_index, startSeconds });
         }
     }
 
@@ -117,7 +129,91 @@ function annotateChunkBlocks(tokens, source, chunks) {
         token.attrSet("id", `chunk-${entry.first}`);
         token.attrSet("data-chunk-start", String(entry.first));
         token.attrSet("data-chunk-end", String(entry.last));
+
+        if (entry.startSeconds !== null) {
+            token.attrSet("data-timecode", String(entry.startSeconds));
+        }
     }
+}
+
+// A video transcript renders a clickable timecode at the start of each block.
+// The upgrade path keeps the old chunk text, which has no inline marker: the
+// badge is then prepended from start_seconds. The normal import path keeps the
+// marker in the text: the badge replaces it.
+function annotateTimecodes(tokens, { videoUrl, label }) {
+    const labelOf = typeof label === "function" ? label : DEFAULT_TIMECODE_LABEL;
+
+    tokens.forEach((token, index) => {
+        if (token.type !== "paragraph_open" && token.type !== "heading_open") {
+            return;
+        }
+
+        const seconds = Number.parseInt(token.attrGet("data-timecode"), 10);
+
+        if (!Number.isInteger(seconds)) {
+            return;
+        }
+
+        const inline = tokens[index + 1];
+
+        if (inline?.type !== "inline" || !Array.isArray(inline.children)) {
+            return;
+        }
+
+        const first = inline.children[0];
+        const marker = first?.type === "text" ? leadingTimecode(first.content) : null;
+        const badgeLabel = marker?.label ?? formatTimecode(seconds);
+
+        if (!badgeLabel) {
+            return;
+        }
+
+        const badge = timecodeToken({
+            seconds,
+            badgeLabel,
+            videoUrl,
+            title: labelOf(badgeLabel),
+        });
+        const rest = marker ? first.content.slice(marker.length) : null;
+
+        if (marker) {
+            const replacement = [badge];
+
+            if (rest) {
+                replacement.push({ ...first, content: rest });
+            }
+
+            inline.children.splice(0, 1, ...replacement);
+            return;
+        }
+
+        inline.children.unshift(badge);
+    });
+}
+
+function timecodeToken({ seconds, badgeLabel, videoUrl, title }) {
+    const href = youtubeUrlAt(videoUrl, seconds);
+    const label = escapeAttribute(title);
+    const content = href
+        ? `<a class="timecode" href="${escapeAttribute(href)}" target="_blank" rel="noopener noreferrer" ` +
+          `title="${label}" aria-label="${label}">${badgeLabel}</a> `
+        : `<span class="timecode">${badgeLabel}</span> `;
+
+    return {
+        type: "html_inline",
+        content,
+        tag: "",
+        attrs: null,
+        map: null,
+        nesting: 0,
+        level: 0,
+        children: null,
+        markup: "",
+        info: "",
+        meta: null,
+        block: false,
+        hidden: false,
+    };
 }
 
 // The chunker skips headings, so a heading has no chunk of its own. It gets a

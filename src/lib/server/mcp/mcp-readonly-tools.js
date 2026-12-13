@@ -161,8 +161,12 @@ export async function createMcpReadonlyServer({ context }) {
                     "    metadata->'derivative', metadata->'translation' and metadata->'llm' hold the\n" +
                     "    derivation, translator and generation details.\n" +
                     "  - content_chunks has one row per paragraph: content_node_id, chunk_index, heading_path,\n" +
-                    "    content, embedding, embedding_model, embedding_dimension, embedding_strategy,\n" +
-                    "    embedding_input_format, embedding_input_type.\n" +
+                    "    content, content_token_count, start_seconds, embedding, embedding_model,\n" +
+                    "    embedding_dimension, embedding_strategy, embedding_input_format,\n" +
+                    "    embedding_input_type.\n" +
+                    "    start_seconds is the start of the passage in the source video, in seconds; it is\n" +
+                    "    null when the chunk has no timecode. A video transcript may also keep an inline\n" +
+                    "    [mm:ss] marker at the start of content.\n" +
                     "  - Join them with content_chunks.content_node_id = hierarchical_content_nodes.id.\n" +
                     "  - content_node_sources has one row per source of a derived node: node_id,\n" +
                     "    source_content_node_id, role ('primary', 'secondary', 'compared'), position.\n" +
@@ -243,10 +247,13 @@ export async function createMcpReadonlyServer({ context }) {
                     "or read the whole document with readDocument. Do not select every chunk of a document.\n" +
                     "Each result contains content_node_id, nanoid, title, authors, " +
                     "original_published_date, video_duration_seconds, source_url, kind, derivative_kind, " +
-                    "derivative_variant, chunk_index, heading_path, excerpt, distance, bm25_rank, " +
-                    "vector_rank, rrf and url. " +
+                    "derivative_variant, chunk_index, heading_path, timecode_seconds, timecode_url, " +
+                    "excerpt, distance, bm25_rank, vector_rank, rrf and url. " +
                     "video_duration_seconds is the source video length in seconds; null when the " +
                     "document has no video. " +
+                    "timecode_seconds is the start of the passage in the source video, in seconds; " +
+                    "timecode_url is the YouTube link at that second. Both are null when the passage " +
+                    "has no timecode. " +
                     "url is an absolute link to the cited passage on the site, anchored at its chunk; " +
                     "use it when you cite a passage. " +
                     "kind is 'book' or 'document'. derivative_kind is null for a source node, or " +

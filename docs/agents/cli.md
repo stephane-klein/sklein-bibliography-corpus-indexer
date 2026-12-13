@@ -8,6 +8,7 @@ The commands live in `packages/cli`, published on npm as
 - `generate-embeddings`
 - `migrate-corpus`
 - `assign-nanoids`
+- `upgrade-timecodes`
 - `reindex-bm25`
 - `import-single-documents`
 - `import-books`
@@ -65,6 +66,22 @@ Rules:
 - Publish with `mise run publish-to-npmjs` from `packages/cli`, after bumping
   `version` in `packages/cli/package.json`. The task lives in
   `packages/cli/mise.toml`.
+
+## Upgrade video timecodes
+
+`upgrade-timecodes` writes `content_chunks.start_seconds` for an already
+imported video transcript. It reads the `[mm:ss]` markers from the Markdown and
+sends the chunk index, the start second and the chunk text to
+`PUT /api/v1/admin/hierarchical-content-chunks/start-seconds`.
+
+The command requires `has_timecodes: true` in the frontmatter. The endpoint
+compares the new text with the imported `content` after removing the marker and
+normalizing whitespace. A missing index or a changed text returns `409`.
+
+The write touches only `start_seconds` and `updated_at`. It never changes
+`content_chunks.content`, the embedding columns, the sidecar or the embeddings
+binary. Use it when a transcript gains markers and a new embedding run is not
+wanted.
 
 ## Import collections
 

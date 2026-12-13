@@ -235,7 +235,9 @@ The node BM25 index has two language fields: `content_fr` (French stemmer) and
 `content_en` (English stemmer). `semanticSearch` queries both by default. When
 writing a `readOnlySqlQuery` BM25 query, use
 `(content_fr @@@ pdb.parse(...) OR content_en @@@ pdb.parse(...))` on nodes;
-`content_chunks` still has a single `content` field.
+`content_chunks` still has a single `content` field. A video transcript may also
+keep an inline `[mm:ss]` marker in `content`; `start_seconds` holds the same
+position as an integer.
 
 The tool accepts:
 
@@ -253,10 +255,13 @@ The tool accepts:
 
 Each result carries `content_node_id`, `nanoid`, `title`, `authors`,
 `original_published_date`, `video_duration_seconds`, `source_url`, `kind`,
-`chunk_index`, `heading_path`, `excerpt`, `distance`, `bm25_rank`, `vector_rank`,
-`rrf` and `url`. `video_duration_seconds` is the source video length in seconds;
-it is null when the document has no video. The agent can
-use `content_node_id` and `chunk_index` with `readOnlySqlQuery` to read the full
+`chunk_index`, `heading_path`, `timecode_seconds`, `timecode_url`, `excerpt`,
+`distance`, `bm25_rank`, `vector_rank`, `rrf` and `url`.
+`video_duration_seconds` is the source video length in seconds; it is null when
+the document has no video. `timecode_seconds` is the start of the passage in the
+source video, in seconds. `timecode_url` is the YouTube link at that second.
+Both are null when the passage has no timecode. The agent can use
+`content_node_id` and `chunk_index` with `readOnlySqlQuery` to read the full
 chunk.
 
 `url` is an absolute citation link. It points to

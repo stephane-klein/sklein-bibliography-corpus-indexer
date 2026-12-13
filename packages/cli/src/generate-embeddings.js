@@ -399,6 +399,10 @@ function validateSourceSidecar(document, sourcePath, relativeToContents) {
         if (typeof chunk.text !== "string" || !chunk.text.trim()) {
             throw new Error(`Sidecar chunk ${index} has no text: ${sourcePath}`);
         }
+
+        if (chunk.start_seconds !== undefined && (!Number.isInteger(chunk.start_seconds) || chunk.start_seconds < 0)) {
+            throw new Error(`Sidecar chunk ${index} has an invalid start_seconds: ${sourcePath}`);
+        }
     }
 
     return { manifest, chunks };

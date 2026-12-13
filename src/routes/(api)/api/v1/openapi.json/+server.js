@@ -1,7 +1,7 @@
 import { toJsonSchema } from "@valibot/to-json-schema";
 import { apiTokenSyncSchema } from "#lib/server/api-schemas/api-token.js";
 import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
-import { contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
+import { contentChunkStartSecondsSchema, contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
 import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
@@ -131,6 +131,9 @@ const collectionSyncJson = stripSchemaMeta(
 );
 const contentChunkSyncJson = stripSchemaMeta(
     toJsonSchema(contentChunkSyncSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+const contentChunkStartSecondsJson = stripSchemaMeta(
+    toJsonSchema(contentChunkStartSecondsSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
 const embeddingRequestJson = stripSchemaMeta(
     toJsonSchema(embeddingRequestSchema, { target: "openapi-3.0", errorMode: "ignore" }),
@@ -822,6 +825,44 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/hierarchical-content-chunks/start-seconds": {
+                put: {
+                    summary: "Upgrade chunk timecodes (admin, metadata only)",
+                    description:
+                        "Writes content_chunks.start_seconds for one imported Markdown document. The chunk text is checked after removing the leading timecode and normalizing whitespace. content, embeddings and sidecars are not changed.",
+                    security: [{ adminBearer: [] }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/ContentChunkStartSecondsRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Timecodes updated",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { $ref: "#/components/schemas/ContentChunkStartSecondsResult" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
             "/api/v1/admin/embeddings": {
                 get: {
                     summary: "Get the embedding model configuration (admin)",
@@ -1207,6 +1248,23 @@ export function GET() {
                         unchanged: { type: "boolean", example: false },
                     },
                     required: ["dry_run", "source_file", "deleted", "inserted", "chunks", "unchanged"],
+                },
+                ContentChunkStartSecondsRequest: {
+                    ...contentChunkStartSecondsJson,
+                },
+                ContentChunkStartSecondsResult: {
+                    type: "object",
+                    properties: {
+                        source_file: {
+                            type: "string",
+                            example:
+                                "single-document-texts/david-cayla/2019-06-19_les-origines-de-la-crise-economique-europeenne-de-2010-2013.fr.md",
+                        },
+                        requested: { type: "integer", example: 13 },
+                        updated: { type: "integer", example: 13 },
+                        unchanged: { type: "integer", example: 0 },
+                    },
+                    required: ["source_file", "requested", "updated", "unchanged"],
                 },
                 EmbeddingInfo: {
                     type: "object",

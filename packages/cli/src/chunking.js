@@ -6,15 +6,31 @@ export const SPLITTER = "sentences";
 
 const SENTENCE_SEGMENTER = new Intl.Segmenter("fr", { granularity: "sentence" });
 
+// A video transcript may start a paragraph with [mm:ss] or [h:mm:ss]. The
+// marker stays in the chunk text; start_seconds makes the same position
+// available to the page and the MCP without parsing the text again.
+const LEADING_TIMECODE = /^\s*\[((?:\d{1,3}:)?[0-5]?\d:[0-5]\d)\]\s*/u;
+
 export function chunkMarkdown(body, title) {
     return parseBlocks(body, title)
         .flatMap((block) => splitBlock(block))
         .map((chunk, index) => ({
             chunk_index: index,
             heading_path: chunk.headingPath,
+            ...(chunk.startSeconds === null ? {} : { start_seconds: chunk.startSeconds }),
             content_token_count: chunk.tokenCount,
             text: chunk.text,
         }));
+}
+
+function startSecondsOf(text) {
+    const match = LEADING_TIMECODE.exec(text);
+
+    if (!match) {
+        return null;
+    }
+
+    return match[1].split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }
 
 function parseBlocks(body, title) {
@@ -89,14 +105,16 @@ function splitBlock(block) {
         return [];
     }
 
+    const startSeconds = startSecondsOf(text);
     const tokenCount = countTokens(text);
 
     if (tokenCount <= MAX_CHUNK_TOKENS) {
-        return [{ headingPath: block.headingPath, text, tokenCount }];
+        return [{ headingPath: block.headingPath, startSeconds, text, tokenCount }];
     }
 
     return splitLongText(text).map((chunkText) => ({
         headingPath: block.headingPath,
+        startSeconds,
         text: chunkText,
         tokenCount: countTokens(chunkText),
     }));

@@ -5,6 +5,7 @@ import {
     integer,
     minLength,
     minValue,
+    nullable,
     number,
     object,
     optional,
@@ -23,9 +24,23 @@ const embeddingVector = pipe(
 const chunkSchema = object({
     chunk_index: pipe(number(), integer(), minValue(0)),
     heading_path: pipe(string(), minLength(1)),
+    start_seconds: optional(nullable(pipe(number(), integer(), minValue(0)))),
     content: pipe(string(), minLength(1)),
     content_token_count: pipe(number(), integer(), minValue(0)),
     embedding: embeddingVector,
+});
+
+// Metadata-only upgrade for video transcripts. The handler checks the chunk
+// text against the imported content before it writes start_seconds.
+export const contentChunkStartSecondsSchema = object({
+    source_file: relativeMarkdownPath(),
+    chunks: array(
+        object({
+            chunk_index: pipe(number(), integer(), minValue(0)),
+            start_seconds: pipe(number(), integer(), minValue(0)),
+            text: pipe(string(), minLength(1)),
+        }),
+    ),
 });
 
 export const contentChunkSyncSchema = object({

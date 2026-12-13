@@ -43,6 +43,7 @@ export async function load({ params }) {
               SELECT jsonb_agg(
                          jsonb_build_object(
                              'chunk_index', chunk.chunk_index,
+                             'start_seconds', chunk.start_seconds,
                              'content', chunk.content
                          )
                          ORDER BY chunk.chunk_index
@@ -96,9 +97,11 @@ export async function load({ params }) {
             ? ""
             : renderMarkdown(body, {
                   chunks,
+                  videoUrl: node.source_url,
                   labels: {
                       paragraph: m.documents_anchor_copy_paragraph(),
                       heading: m.documents_anchor_copy_heading(),
+                      timecode: (time) => m.documents_timecode_open({ time }),
                   },
               }),
     };

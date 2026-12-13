@@ -17,7 +17,7 @@ contents/
 `derived/` is a convention, not a rule. The CLI accepts any folder outside
 `books/` as a set of standalone documents.
 
-Six subcommands work on that tree, and `reindex-bm25` rebuilds the search
+The subcommands work on that tree, and `reindex-bm25` rebuilds the search
 index:
 
 | Command                   | What it does                                                                            | Needs the webapp |
@@ -26,6 +26,7 @@ index:
 | `generate-embeddings`     | Asks the webapp for vectors and writes a `.md.embeddings.bin` file next to each sidecar | yes              |
 | `migrate-corpus`          | Rewrites sidecars and headers to schema 2, without re-chunking or re-embedding          | no               |
 | `assign-nanoids`          | Writes the stable nanoid of each source, reusing the values of the database             | yes              |
+| `upgrade-timecodes`       | Writes `content_chunks.start_seconds` without touching content or embeddings            | yes              |
 | `reindex-bm25`            | Rebuilds the BM25 index used by document search                                         | yes              |
 | `import-single-documents` | Imports standalone documents and their chunk embeddings                                 | yes              |
 | `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
@@ -131,11 +132,24 @@ that affect the import are:
 | `authors`                 | Author display names                                      |
 | `original_published_date` | ISO 8601 partial date                                     |
 | `video_duration_seconds`  | Length of the source video, in seconds                    |
+| `has_timecodes`           | `true` when paragraphs start with a `[mm:ss]` marker      |
 | `source_url`              | URL of the original source                                |
 | `derivative`              | Derivative metadata and source links                      |
 
 The title is chosen in this order: `title`, `video_title`, the first level-one
 heading, then the file name. An explicit `title` always wins.
+
+### Video timecodes
+
+A video transcript may start each paragraph with a `[mm:ss]` or `[h:mm:ss]`
+marker. Set `has_timecodes: true` in the frontmatter. The marker stays in the
+chunk text. The chunker also writes `start_seconds` in the sidecar, so the
+webapp can build a YouTube link at the paragraph start.
+
+`generate-embeddings` removes the leading marker before it sends the text to the
+embedding model. The marker is position metadata, not part of the meaning. It
+does not change the embedding input of a document without timecodes, so the
+existing corpus keeps its vectors.
 
 ### Slug
 
@@ -229,10 +243,11 @@ and `--token`; they take no path and ignore `--contents-dir`.
 
 Writes one `.md.yaml` sidecar next to each Markdown file. The sidecar holds a
 `manifest` and a `chunks` list; each chunk has a heading path, a token count and
-the exact paragraph text. The splitter counts tokens with the `cl100k_base`
-tokenizer and keeps chunks under 1000 tokens. For a book section, the heading
-path starts with the breadcrumb built from `config.yaml.title` and the
-`00-index.md` pages.
+the exact paragraph text. A chunk that starts with a timecode also has
+`start_seconds`; the field is omitted when the paragraph has no marker. The
+splitter counts tokens with the `cl100k_base` tokenizer and keeps chunks under
+1000 tokens. For a book section, the heading path starts with the breadcrumb
+built from `config.yaml.title` and the `00-index.md` pages.
 
 ```sh
 $ sklein-bibliography-corpus-indexer generate-sidecars ./contents/single-document-texts --dry-run
@@ -276,6 +291,27 @@ Without `--force`, a document is skipped when its manifest and binary header
 match the chunks hash, the provider, the model, the dimension and the embedding
 strategy. The chunks hash is the sha256 of the embedding inputs, so a log with
 `skipped` means no vector was requested from the webapp.
+
+### `upgrade-timecodes <path>`
+
+Writes `content_chunks.start_seconds` for an already imported video transcript.
+The command reads the Markdown, keeps the chunks that start with a timecode, and
+sends only `{chunk_index, start_seconds, text}` to the webapp.
+
+```sh
+$ sklein-bibliography-corpus-indexer upgrade-timecodes ./contents/single-document-texts/video.fr.md --dry-run
+$ sklein-bibliography-corpus-indexer upgrade-timecodes ./contents/single-document-texts/video.fr.md
+```
+
+The frontmatter must set `has_timecodes: true`. For each chunk, the webapp
+compares the new text with the imported `content`, after removing the marker and
+normalizing whitespace. A missing index or a changed text stops the request with
+`409`, so a shifted chunk index cannot attach a wrong timecode.
+
+The command writes only `start_seconds` and `updated_at`. It does not change
+`content`, the embedding columns, the sidecar or the embeddings file. Use it
+when a transcript gains markers and you do not want to pay for a new embedding
+run. A later full import still replaces the chunks and may re-embed the document.
 
 ### `migrate-corpus <path>`
 

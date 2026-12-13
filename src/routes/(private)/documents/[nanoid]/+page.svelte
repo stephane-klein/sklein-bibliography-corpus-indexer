@@ -731,6 +731,29 @@
         color: #2563eb;
     }
 
+    /* The timecode opens the source video at the paragraph start. It stays
+       discreet, like a transcript timestamp. */
+    .markdown-body :global(a.timecode),
+    .markdown-body :global(span.timecode) {
+        display: inline-block;
+        margin-right: 0.4em;
+        padding: 0.05em 0.4em;
+        border: 1px solid #e5e7eb;
+        border-radius: 0.25rem;
+        background: #f9fafb;
+        color: #4b5563;
+        font-size: 0.8em;
+        font-variant-numeric: tabular-nums;
+        text-decoration: none;
+    }
+
+    .markdown-body :global(a.timecode:hover) {
+        border-color: #93c5fd;
+        background: #eff6ff;
+        color: #1d4ed8;
+        text-decoration: none;
+    }
+
     /* Touch screens have no hover: keep the link faintly visible. */
     @media (hover: none) {
         .markdown-body :global(.anchor-link) {

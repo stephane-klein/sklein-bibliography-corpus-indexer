@@ -205,6 +205,7 @@ CREATE UNLOGGED TABLE content_chunks (
     heading_path              TEXT NOT NULL,
     content                   TEXT NOT NULL,
     content_token_count       INTEGER NOT NULL CHECK (content_token_count >= 0),
+    start_seconds             INTEGER CHECK (start_seconds >= 0),
 
     embedding_provider        TEXT,
     embedding_model           TEXT,
@@ -230,6 +231,9 @@ CREATE UNLOGGED TABLE content_chunks (
             AND embedding_dimension = 1024)
     )
 );
+
+COMMENT ON COLUMN content_chunks.start_seconds IS
+    'Start of the passage in the source video, in seconds; null when the chunk has no timecode.';
 
 CREATE INDEX idx_content_chunks_markdown_source_file
     ON content_chunks (markdown_source_file);

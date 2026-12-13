@@ -60,6 +60,7 @@ export function buildChunkSyncPayload({ manifest, chunks, embeddings, sourceFile
         chunks: chunks.map((chunk, index) => ({
             chunk_index: chunk.chunk_index,
             heading_path: chunk.heading_path,
+            start_seconds: chunk.start_seconds ?? null,
             content: chunk.text,
             content_token_count: chunk.content_token_count,
             embedding: Array.from(embeddings[index]),
@@ -135,6 +136,10 @@ function validateSidecar(document, relativeToContents) {
 
         if (typeof chunk.text !== "string" || !chunk.text.trim()) {
             throw new Error(`Sidecar chunk ${index} has no text: ${relativeToContents}.yaml`);
+        }
+
+        if (chunk.start_seconds !== undefined && (!Number.isInteger(chunk.start_seconds) || chunk.start_seconds < 0)) {
+            throw new Error(`Sidecar chunk ${index} has an invalid start_seconds: ${relativeToContents}.yaml`);
         }
 
         if (!Number.isInteger(chunk.content_token_count) || chunk.content_token_count < 0) {

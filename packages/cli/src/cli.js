@@ -13,6 +13,7 @@ import { configureLogger } from "./logger.js";
 import { runMigrateCorpus } from "./migrate-corpus.js";
 import { runPrintCollectionSkill } from "./print-collection-skill.js";
 import { runReindexBm25 } from "./reindex-bm25.js";
+import { runUpgradeTimecodes } from "./upgrade-timecodes.js";
 
 const { version } = createRequire(import.meta.url)("../package.json");
 const PROGRAM = "sklein-bibliography-corpus-indexer";
@@ -136,6 +137,25 @@ const cli = yargs(hideBin(process.argv))
             runMigrateCorpus({
                 path: argv.path,
                 contentsDir: argv.contentsDir,
+                dryRun: argv.dryRun,
+            }),
+        ),
+    )
+    .command(
+        "upgrade-timecodes <path>",
+        "Write content_chunks.start_seconds from the leading [mm:ss] markers, without re-embedding",
+        (yargs) =>
+            yargs.option("dry-run", {
+                describe: "Report the timecodes without writing to the database",
+                type: "boolean",
+                default: false,
+            }),
+        handle((argv) =>
+            runUpgradeTimecodes({
+                path: argv.path,
+                contentsDir: argv.contentsDir,
+                url: argv.url,
+                token: argv.token,
                 dryRun: argv.dryRun,
             }),
         ),

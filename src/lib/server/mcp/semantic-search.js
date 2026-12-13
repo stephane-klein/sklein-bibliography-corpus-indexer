@@ -1,3 +1,5 @@
+import { leadingTimecode, youtubeUrlAt } from "#lib/shared/video-timecode.js";
+
 export function normalizeWords(value) {
     const values = Array.isArray(value) ? value : [value];
 
@@ -41,6 +43,9 @@ export function citationUrl({ origin, nanoid, chunkIndex = null }) {
 export function toSemanticResult(document, origin = null) {
     const chunk = document.bestChunk ?? null;
     const excerpt = chunk?.content ?? document.snippets?.[0] ?? null;
+    const timecodeSeconds = Number.isInteger(chunk?.start_seconds)
+        ? chunk.start_seconds
+        : (leadingTimecode(chunk?.content)?.seconds ?? null);
 
     return {
         content_node_id: document.id ?? null,
@@ -56,6 +61,8 @@ export function toSemanticResult(document, origin = null) {
         derivative_variant: document.derivative_variant ?? null,
         chunk_index: chunk?.chunk_index ?? null,
         heading_path: chunk?.heading_path ?? null,
+        timecode_seconds: timecodeSeconds,
+        timecode_url: timecodeSeconds === null ? null : youtubeUrlAt(document.source_url, timecodeSeconds),
         excerpt: excerpt === null ? null : cleanExcerpt(excerpt),
         distance: document.distance ?? null,
         bm25_rank: document.bm25Rank ?? null,

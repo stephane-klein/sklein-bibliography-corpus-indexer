@@ -2573,3 +2573,30 @@ $$;
 
 COMMENT ON FUNCTION record_user_activity(text, interval)
     IS 'Records the last authenticated activity, increments the connection counters of pending connection-grace consents after the inactivity gap, and returns {connection, lastSeenAt}.';
+
+-- Metadata-only upgrade for video transcripts: sets content_chunks.start_seconds
+-- from an explicit list of {chunk_index, start_seconds}. The UPDATE touches no
+-- other column, so the existing content and embedding vectors stay valid.
+CREATE OR REPLACE FUNCTION set_content_chunk_start_seconds(
+    _source_file TEXT,
+    _start_seconds JSONB
+)
+RETURNS INTEGER
+LANGUAGE sql
+AS $$
+    WITH updated AS (
+        UPDATE content_chunks AS chunk
+           SET start_seconds = value.start_seconds,
+               updated_at = NOW()
+          FROM jsonb_to_recordset(_start_seconds)
+               AS value(chunk_index INTEGER, start_seconds INTEGER)
+         WHERE chunk.markdown_source_file = _source_file
+           AND chunk.chunk_index = value.chunk_index
+           AND chunk.start_seconds IS DISTINCT FROM value.start_seconds
+        RETURNING 1
+    )
+    SELECT count(*)::INTEGER FROM updated;
+$$;
+
+COMMENT ON FUNCTION set_content_chunk_start_seconds(TEXT, JSONB)
+    IS 'Set content_chunks.start_seconds for one Markdown document from a JSON array of {chunk_index, start_seconds}, without touching content or embeddings.';
