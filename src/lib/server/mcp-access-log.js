@@ -36,6 +36,7 @@ export async function recordMcpAccess({
 }) {
     const safeToolArguments = toolArgumentsFor(toolName, toolArguments);
     const safeResultMeta = resultMetaFor(resultMeta);
+    const safeQuery = typeof query === "string" ? query : "";
     const safeResultCount = Number.isInteger(resultCount) && resultCount >= 0 ? resultCount : null;
     const safeResultTotal = Number.isInteger(resultTotal) && resultTotal >= 0 ? resultTotal : null;
     const safeClientSessionId =
@@ -88,7 +89,7 @@ export async function recordMcpAccess({
                 ${clientName ?? null},
                 ${clientVersion ?? null},
                 ${ip ?? null},
-                ${query},
+                ${safeQuery},
                 ${purpose ?? null},
                 ${sql.json(safeToolArguments)},
                 ${success},

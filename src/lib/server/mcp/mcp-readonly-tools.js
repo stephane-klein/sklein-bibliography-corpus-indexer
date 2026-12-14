@@ -1064,7 +1064,7 @@ async function handleListCollections(args, context, server, clientSessionId) {
         await recordMcpAccess({
             toolName: LIST_COLLECTIONS_TOOL_NAME,
             ...accessLogIdentity(context, clientInfo, clientSessionId),
-            query: null,
+            query: "listCollections",
             purpose: args.purpose,
             toolArguments,
             success,
