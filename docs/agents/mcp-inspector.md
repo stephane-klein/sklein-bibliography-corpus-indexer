@@ -28,6 +28,35 @@ or Enterprise workspace.
   `password123`; you can use your own account instead.
 - `jq` for the discovery check. It is already used by other mise tasks.
 
+## The proxy URL
+
+When Pitchfork runs the webapp, the task uses the workspace proxy URL:
+
+```text
+https://webapp.<worktree>.<project>.sklein-devbox-dev.devbox.sklein.xyz
+```
+
+For this checkout, that is:
+
+```text
+https://webapp.workspace1.sklein-bibliography-corpus-rag-manager.sklein-devbox-dev.devbox.sklein.xyz
+```
+
+The proxy serves HTTPS with a local CA. The browser must trust
+`~/.local/state/pitchfork/proxy/ca.pem`. Run `pitchfork proxy doctor` to check
+the DNS, the certificate and the trust store. If Pitchfork is not running, the
+task falls back to `http://localhost:5173`.
+
+The proxy URL is private: it resolves on the NetBird mesh and is not reachable
+from the public internet. It is enough for MCP Inspector and for a browser on
+the devbox network. ChatGPT needs a public tunnel or a public ingress, as
+described below.
+
+If you use Authelia, add
+`https://webapp.<worktree>.<project>.sklein-devbox-dev.devbox.sklein.xyz/login/oidc/callback`
+to the OIDC client's allowed redirect URIs. The password sign-in is not
+affected.
+
 ## One command
 
 ```bash
@@ -38,17 +67,59 @@ The task does three things:
 
 1. applies the local migration (`src/migrate.js`);
 2. checks the discovery documents and the 401 challenge;
-3. opens MCP Inspector against `http://localhost:5173/mcp/readonly/`.
+3. starts the `mcp-inspector` daemon and prints the stable Inspector URL and the
+   steps.
 
 Use `mise run mcp-inspector` when the schema is already up to date and you only
-want the Inspector.
+want the Inspector daemon and its instructions.
+
+## Stable Inspector URL
+
+`mise run mcp-inspector` starts the daemon if needed, waits for its token and
+prints the full URL with the steps. The task returns; the daemon stays in the
+background under Pitchfork.
+
+The underlying command is `pitchfork start mcp-inspector`. The startup log shows
+the same URL:
+
+```bash
+$ pitchfork logs mcp-inspector -n 20
+```
+
+Open the `Inspector URL:` line as it is:
+
+```text
+https://mcp-inspector.<worktree>.<project>.sklein-devbox-dev.devbox.sklein.xyz/?MCP_INSPECTOR_API_TOKEN=...
+```
+
+For this checkout, the host is
+`mcp-inspector.workspace1.sklein-bibliography-corpus-rag-manager.sklein-devbox-dev.devbox.sklein.xyz`.
+
+The token is also stored in `tmp/mcp-inspector/api-token` (mode 600). It stays
+the same across daemon restarts until you run `mise run mcp-inspector-reset`.
+
+The OAuth callback is on the Inspector proxy origin:
+
+```text
+https://mcp-inspector.<worktree>.<project>.sklein-devbox-dev.devbox.sklein.xyz/oauth/callback
+```
+
+The local database accepts it because the redirect URI uses HTTPS.
+
+The foreground alternative is `mise run mcp-inspector-local`. It runs the
+Inspector on `127.0.0.1:6274` and is useful for a public tunnel or a local-only
+test without Pitchfork. Do not run it and the daemon at the same time: both use
+port 6274.
+
+Stop the daemon with `pitchfork stop mcp-inspector`. Both proxy URLs are private
+to NetBird; ChatGPT still needs a public tunnel.
 
 ## Step by step
 
-1. Read the URL printed by MCP Inspector and open it in your browser. The
-   launcher prints a URL that carries a per-launch token; use that URL.
-2. Select the ad-hoc server `http://localhost:5173/mcp/readonly/` and click
-   **Connect**.
+1. Run `mise run mcp-inspector` and open the `Inspector URL:` line it prints.
+   Keep the token part. The foreground alternative is
+   `mise run mcp-inspector-local`.
+2. Select the ad-hoc server shown by the task and click **Connect**.
 3. The server answers 401. The Inspector reads the `WWW-Authenticate` header,
    fetches the protected resource metadata and the authorization server
    metadata, and registers a client with dynamic client registration.
@@ -75,8 +146,8 @@ want the Inspector.
 
 ## What to check
 
-- The PRM `resource` is `http://localhost:5173/mcp/readonly/`.
-- The authorization server `issuer` is `http://localhost:5173`.
+- The PRM `resource` is `<origin>/mcp/readonly/`.
+- The authorization server `issuer` is `<origin>`.
 - The authorization response contains `iss` with exactly that value.
 - The token response contains `access_token`, `token_type`, `expires_in`,
   `scope` and `refresh_token`.
@@ -94,8 +165,20 @@ HTTP redirect URIs on localhost.
   `mise.toml`.
 - **The webapp is not reachable**: run `pitchfork start webapp`, then
   `pitchfork logs webapp --tail`.
+- **The proxy URL does not answer**: run `pitchfork proxy doctor`. Check that
+  the browser trusts `~/.local/state/pitchfork/proxy/ca.pem`.
+- **A certificate warning appears**: import the Pitchfork CA into the browser,
+  or run `pitchfork proxy trust` where the browser runs.
 - **The registration returns 500**: the OAuth tables are missing. Run
   `mise run migrate`.
+- **The Inspector proxy URL returns 502**: the daemon is not running. Start it
+  with `pitchfork start mcp-inspector` and read its URL in the logs.
+- **The Inspector proxy URL returns 403**: the proxy host is not in
+  `ALLOWED_ORIGINS`. Check the `mcp-inspector` daemon in `pitchfork.toml`.
+- **The Inspector URL has no token**: read `tmp/mcp-inspector/api-token` and add
+  `?MCP_INSPECTOR_API_TOKEN=<token>`.
+- **Port 6274 is busy**: stop the foreground Inspector with `Ctrl-C`, or run
+  `pitchfork stop mcp-inspector`. Do not run both at the same time.
 - **`invalid_client`**: the Inspector keeps a client that no longer exists.
   Run `mise run mcp-inspector-reset` and start again.
 - **`invalid_grant`**: the code expired, the redirect URI changed, or a refresh
@@ -104,22 +187,28 @@ HTTP redirect URIs on localhost.
   not match the browser origin. Restart the webapp with the correct
   `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN`.
 - **The browser does not open**: run
-  `MCP_AUTO_OPEN_ENABLED=false mise run mcp-inspector`, then open the URL printed
-  in the terminal.
-- **Port 6274 is busy**: run `CLIENT_PORT=6275 mise run mcp-inspector`. The
+  `MCP_AUTO_OPEN_ENABLED=false mise run mcp-inspector-local`, then open the URL
+  printed in the terminal.
+- **Port 6274 is busy**: run `CLIENT_PORT=6275 mise run mcp-inspector-local`. The
   callback URI follows the new port, and the local database accepts it.
 - **The consent page says the client is unknown**: reset the Inspector state and
   register again.
 
 ## State and security
 
-The script keeps the Inspector state in `tmp/mcp-inspector`. `tmp/` is ignored by
-Git. The OAuth tokens are kept in memory because the script sets
-`MCP_INSPECTOR_SECRET_STORE=memory`; they are not written to
-`~/.mcp-inspector/secrets.json`.
+The foreground task and the daemon keep the Inspector state in
+`tmp/mcp-inspector`. `tmp/` is ignored by Git. The OAuth tokens are kept in
+memory because both set `MCP_INSPECTOR_SECRET_STORE=memory`; they are not
+written to `~/.mcp-inspector/secrets.json`.
 
-The Inspector web backend binds loopback and requires its per-launch token. Do
-not set `DANGEROUSLY_OMIT_AUTH`, and do not expose the Inspector on the network.
+The daemon pins a per-install API token in `tmp/mcp-inspector/api-token` (mode
+600). The token is stable across restarts. `mise run mcp-inspector-reset` stops
+the daemon and removes the token and the OAuth state; the next start generates a
+new token.
+
+The Inspector web backend binds loopback. The daemon is reachable only through
+the private Pitchfork proxy. Do not set `DANGEROUSLY_OMIT_AUTH`, and do not
+expose the Inspector on the public internet.
 
 The test creates one DCR client and one grant in the local database. The guide
 asks you to revoke the grant. The client row stays, because the application keeps
@@ -128,23 +217,37 @@ DCR clients so a connector that still holds one can reconnect. The client cap is
 
 ## Testing through a public tunnel
 
-ChatGPT cannot reach `localhost`. To test the same flow through a tunnel:
+ChatGPT cannot reach `localhost`, and the Pitchfork proxy URL is private to the
+NetBird mesh. To test ChatGPT, expose a separate dev server over a public
+tunnel:
 
-1. Expose the dev server over HTTPS, for example with a Cloudflare tunnel.
-2. Restart the webapp with the tunnel origin:
+1. Stop the Inspector daemon and the Pitchfork webapp; the database and the
+   other services stay up:
+
+```bash
+$ pitchfork stop mcp-inspector
+$ pitchfork stop webapp
+```
+
+2. Expose `http://localhost:5173` over HTTPS, for example with a Cloudflare
+   tunnel.
+3. Start the dev server with the tunnel origin:
 
 ```bash
 $ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN=https://<tunnel> pnpm dev
 ```
 
-3. Run the discovery check and the Inspector against the same origin:
+4. Run the discovery check and the Inspector against the same origin:
 
 ```bash
 $ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN=https://<tunnel> mise run mcp-oauth-check
-$ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN=https://<tunnel> mise run mcp-inspector
+$ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN=https://<tunnel> mise run mcp-inspector-local
 ```
 
-4. In ChatGPT, open **Plugins**, add a custom MCP server with
+5. In ChatGPT, open **Plugins**, add a custom MCP server with
    `https://<tunnel>/mcp/readonly/` and choose OAuth.
+
+After the test, stop the tunnel and run `pitchfork start mcp-inspector` to bring
+the webapp and the Inspector daemon back.
 
 Custom MCP servers in ChatGPT require a Business or Enterprise workspace.

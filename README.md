@@ -775,10 +775,16 @@ After `mise install` and `pitchfork start webapp`, run:
 $ mise run mcp-oauth-test
 ```
 
-The task applies the local migration, checks the discovery documents and opens
-MCP Inspector against `http://localhost:5173/mcp/readonly/`. Follow the
-step-by-step guide in
+The task applies the local migration, checks the discovery documents and starts
+the Inspector daemon, then prints the stable Inspector URL and the steps. The
+MCP endpoint is the workspace proxy URL, for example
+`https://webapp.workspace1.sklein-bibliography-corpus-rag-manager.sklein-devbox-dev.devbox.sklein.xyz/mcp/readonly/`.
+Follow the step-by-step guide in
 [`docs/agents/mcp-inspector.md`](docs/agents/mcp-inspector.md).
+
+Run `mise run mcp-inspector` to start or check the daemon and print the
+instructions. Use `mise run mcp-inspector-local` for the foreground Inspector
+on `127.0.0.1:6274`.
 
 To run only the read-only discovery check:
 
@@ -787,7 +793,8 @@ $ mise run mcp-oauth-check
 ```
 
 ChatGPT itself needs a public HTTPS URL and a Business or Enterprise workspace.
-The Inspector test runs on localhost.
+The Inspector test uses the private Pitchfork proxy URL, or localhost when
+Pitchfork is not running.
 
 The server exposes five tools. All five require a `purpose` string for the
 access log.

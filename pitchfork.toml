@@ -82,6 +82,23 @@ ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT/-/ready", timeout = "5s" }
 health_cmd = { run = "curl -fsS http://127.0.0.1:$PORT/-/healthy", interval = "200s", timeout = "5s", retries = 3 }
 retry = 3
 
+# Stable HTTPS URL for MCP Inspector. Start it with:
+#   pitchfork start mcp-inspector
+# The startup log prints the proxy URL with its per-install API token. The token
+# is also stored in tmp/mcp-inspector/api-token (mode 600).
+[daemons.mcp-inspector]
+run = "scripts/mcp-inspector-daemon.sh"
+stop_signal = { signal = "SIGTERM", timeout = "10s" }
+depends = ["webapp"]
+env = {
+    MCP_INSPECTOR_PROXY_URL = "{{ url }}",
+    ALLOWED_ORIGINS = "{{ url }}"
+}
+auto = ["stop"]
+port = { expect = [6274], bump = true }
+ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT/", timeout = "10s" }
+retry = 3
+
 
 [daemons.grafana]
 dir = "victoriametrics-grafana-test-dev"

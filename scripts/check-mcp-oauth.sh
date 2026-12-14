@@ -13,6 +13,13 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 origin="${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN:-}"
+if [ -z "$origin" ] && command -v pitchfork >/dev/null 2>&1; then
+    origin="$(
+        pitchfork list --json --project 2>/dev/null |
+            jq -r '.[] | select(.name == "webapp") | .proxy_url // empty' |
+            head -1
+    )"
+fi
 if [ -z "$origin" ]; then
     port="$(cat .pitchfork-webapp-port 2>/dev/null || printf '5173')"
     origin="http://localhost:${port}"
