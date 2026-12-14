@@ -59,11 +59,16 @@ CIMD is not implemented. The metadata omits
 - `GET /.well-known/oauth-protected-resource`
 - `GET /.well-known/oauth-protected-resource/mcp/readonly`
 - `GET /.well-known/oauth-authorization-server`
+- `GET /.well-known/oauth-authorization-server/mcp`
+- `GET /.well-known/oauth-authorization-server/mcp/readonly`
 
 The PRM `resource` is `<origin>/mcp/readonly/`. The metadata issuer is the
-public origin from `getAppOrigin()`, with no trailing slash. The 401 response of
-the MCP endpoint carries a `WWW-Authenticate: Bearer` header with
-`resource_metadata` and `scope="mcp:read"`.
+public origin from `getAppOrigin()`, with no trailing slash. The MCP-scoped
+authorization server paths return the same issuer document; ChatGPT asks for
+the metadata under the MCP resource path even when the issuer is the origin.
+The 401 response of the MCP endpoint carries a
+`WWW-Authenticate: Bearer` header with `resource_metadata` and
+`scope="mcp:read"`.
 
 ### Dynamic client registration
 
