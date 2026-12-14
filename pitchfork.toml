@@ -47,12 +47,13 @@ ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT1/readyz", timeout = "30s" 
 auto = ["stop"]
 
 [daemons.webapp]
-run = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN=http://localhost:$PORT fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
+run = "fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
 depends = ["postgres", "seed", "mailpit", "rustfs", "rustfs-bucket"]
 env = {
     SMTP_PORT = "{{ daemons.mailpit.ports[0] }}",
-    DEVTOOLS_ALLOWED_ORIGINS = "{{ url }}"
+    DEVTOOLS_ALLOWED_ORIGINS = "{{ url }}",
+    SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN = "{{ url }}"
 }
 auto = ["stop"]
 port = { expect = [5173], bump = true }
@@ -68,10 +69,11 @@ run = "pnpm run build"
 oneshot = true
 
 [daemons.preview]
-run = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN=http://localhost:$PORT fnox exec -- pnpm run preview --port=$PORT"
+run = "fnox exec -- pnpm run preview --port=$PORT"
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
 env = {
-    SMTP_PORT = "{{ daemons.mailpit.ports[0] }}"
+    SMTP_PORT = "{{ daemons.mailpit.ports[0] }}",
+    SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN = "{{ url }}"
 }
 depends = ["postgres", "seed", "mailpit", "build", "rustfs", "rustfs-bucket"]
 port = { expect = [4173], bump = true }
