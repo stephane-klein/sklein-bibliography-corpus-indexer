@@ -123,6 +123,9 @@ const [user] = await sql`
 JavaScript evaluates the interpolation before the tag function runs, so the
 database still receives one statement.
 
+In a short route handler, build the response in one expression and inline every
+single-use value. `src/routes/.well-known/security.txt/+server.js` is the model.
+
 ## Inlining and extracting
 
 A helper that wraps a single call hides the call.
@@ -160,6 +163,32 @@ After:
 values.map((value) => add1(value));
 values.filter((value) => Boolean(value));
 ```
+
+## Multi-line text
+
+Build a multi-line text with the `dedent` tag, so the source stays indented with
+the surrounding code. Do not join an array of lines or leave the template at
+column zero.
+
+Before:
+
+```js
+return ["Contact: contact@example.com", "Preferred-Languages: en, fr", ""].join("\n");
+```
+
+After:
+
+```js
+import dedent from "dedent";
+
+return `${dedent`
+  Contact: contact@example.com
+  Preferred-Languages: en, fr
+`}\n`;
+```
+
+`dedent` removes the final newline. Add `\n` after the tag when the response needs
+one.
 
 ## Deciding and writing
 
@@ -264,6 +293,10 @@ would be one; the project has none.
   `filter().length` produce the same value?
 - Does a binding only shorten the next line, or restate a single call? Inline it,
   including an `await` expression in a template interpolation.
+- Does a short handler name every value it builds? Inline single-use bindings
+  into the returned expression.
+- Is a multi-line text built with an array joined by `\n` or left at column zero?
+  Use `dedent`.
 - Is a callback passed as a bare identifier? Name its argument.
 - Does a function decide and write? Extract the decision.
 - Is a multi-column SQL list packed onto one line? Put each column on its own

@@ -194,8 +194,8 @@ questions.
 - Name every callback argument and every binding that carries meaning.
 - Separate the decision from the effect; see `planApiTokenChange()` and
   `planUserSync()`.
-- Inline trivial logic; extract a function when it is reused or makes the code
-  testable.
+- Inline single-use bindings and helpers; extract a function when it is reused or
+  makes the code testable. Build multi-line text with the `dedent` tag.
 - Write multi-column SQL lists one column per line.
 
 `pnpm check` and `pnpm test` pass. For a refactor, the diff changes no observable

@@ -305,6 +305,10 @@ Test the stored functions and the page paths that matter. Coverage is a decision
 per project; a small project can keep it light. Do not mock the database: run
 against a real one, in a transaction that is rolled back.
 
+A literal response, a static file or a one-line redirect does not need a test:
+the test would only restate the code. Test a decision, a failure mode or a
+transformation.
+
 A rule that is a pure function on its inputs — many branches, several callers,
 frequent change — can live in a plain JavaScript file with a table of cases. The
 existing models are `planApiTokenChange()` in
