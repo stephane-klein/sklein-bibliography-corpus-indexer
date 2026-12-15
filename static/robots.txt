@@ -1,0 +1,5 @@
+# Sklein Bibliography Corpus Indexer serves a private bibliography corpus.
+# Reading the corpus requires an account.
+# Nothing on this site is meant for crawlers.
+User-agent: *
+Disallow: /

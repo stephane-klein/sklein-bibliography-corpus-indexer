@@ -109,6 +109,10 @@ spec:
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL
               value: {{ .Values.invitationsModeration.adminEmail | quote }}
             {{- end }}
+            {{- if .Values.securityContact }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_SECURITY_CONTACT
+              value: {{ .Values.securityContact | quote }}
+            {{- end }}
             {{- if .Values.oidc.enabled }}
             - name: AUTHELIA_ISSUER
               value: {{ .Values.oidc.issuer }}

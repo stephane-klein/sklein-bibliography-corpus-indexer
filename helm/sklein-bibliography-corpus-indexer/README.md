@@ -425,6 +425,12 @@ changing `app.repoUrl` needs only a new pod, not a new image. The other build
 values (`PUBLIC_GIT_HASH`, `PUBLIC_GIT_BRANCH`, `PUBLIC_GIT_DATE` and
 `PUBLIC_BUILD_STAMP`) come from the container image.
 
+### Security contact
+
+`/.well-known/security.txt` publishes a security contact according to RFC 9116.
+Set `securityContact` to a URI such as `mailto:security@example.com`. When the
+value is empty, the application uses `mailto:contact@stephane-klein.info`.
+
 ### Data retention
 
 `helm uninstall` deletes the CNPG `Cluster` and its PVCs. It keeps the RustFS

@@ -197,6 +197,10 @@ origin: ""
 # override, or to "" when the app is exposed without a proxy.
 addressHeader: ""
 
+# Contact URI for /.well-known/security.txt (RFC 9116), for example
+# "mailto:security@example.com". Defaults to mailto:contact@stephane-klein.info.
+securityContact: ""
+
 # Admin API token — Bearer authentication for /api/v1/admin/* endpoints.
 # Must be at least 32 characters long.
 # Only used when secrets.existingSecret is NOT set; otherwise the
