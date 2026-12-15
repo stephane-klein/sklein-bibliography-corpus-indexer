@@ -129,7 +129,12 @@ export async function createMcpReadonlyServer({ context }) {
     const schema = await getReadOnlyTablesSchema();
     const embeddingInfo = readEmbeddingInfo();
     const server = new Server(
-        { name: "sklein-bibliography-corpus-indexer-mcp-readonly", version: "1.0.0" },
+        {
+            name: "sklein-bibliography-corpus-indexer-mcp-readonly",
+            title: "Bibliography corpus",
+            description: "Search the bibliography corpus and read indexed documents, transcriptions and notes.",
+            version: "1.0.0",
+        },
         { capabilities: { tools: {} }, instructions: buildInstructions(context.origin) },
     );
 
