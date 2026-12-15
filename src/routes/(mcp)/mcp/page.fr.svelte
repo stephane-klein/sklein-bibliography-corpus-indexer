@@ -19,7 +19,14 @@
             class="text-blue-600 hover:underline">Model Context Protocol</a
         >
         (MCP) qui permet à un agent IA de lire le corpus bibliographique et de parcourir les collections de l'utilisateur.
-        Il est disponible à l'adresse <code class={codeClass}>{snippets.endpoint}</code>.
+        L'agent cherche un passage par le sens, lit le document source, puis s'appuie sur ce texte pour répondre : le corpus
+        sert ainsi de base documentaire à un
+        <a
+            href="https://fr.wikipedia.org/wiki/Retrieval-augmented_generation"
+            class="text-blue-600 hover:underline">RAG</a
+        >
+        (<em>Retrieval-Augmented Generation</em>). Le serveur est disponible à l'adresse
+        <code class={codeClass}>{snippets.endpoint}</code>.
     </p>
 
     <nav
@@ -28,20 +35,81 @@
     >
         <p>Sur cette page</p>
         <ul>
-            <li><a href="#authentification">Authentification</a></li>
-            <li><a href="#outils">Outils</a></li>
-            <li><a href="#semanticsearch">semanticSearch</a></li>
-            <li><a href="#readdocument">readDocument</a></li>
-            <li><a href="#listcollections">listCollections</a></li>
-            <li><a href="#readcollection">readCollection</a></li>
-            <li><a href="#readonlysqlquery">readOnlySqlQuery</a></li>
-            <li><a href="#utilisation">Utilisation</a></li>
-            <li><a href="#configuration">Configuration dans un Harness</a></li>
+            <li>
+                <a href="#connexion">Comment connecter votre agent IA à ce serveur MCP ?</a>
+                <ul>
+                    <li><a href="#claude-desktop">Instructions pour Claude Desktop</a></li>
+                    <li><a href="#chatgpt">Instructions pour ChatGPT</a></li>
+                    <li>
+                        <a href="#jeton-api">Instructions pour une connexion générique avec un jeton API</a>
+                    </li>
+                    <li><a href="#opencode">Instructions pour OpenCode</a></li>
+                    <li><a href="#details-techniques">Détails techniques</a></li>
+                </ul>
+            </li>
+            <li>
+                <a href="#outils">Les outils mis à disposition par le serveur MCP</a>
+                <ul>
+                    <li><a href="#semanticsearch">semanticSearch</a></li>
+                    <li><a href="#readdocument">readDocument</a></li>
+                    <li><a href="#listcollections">listCollections</a></li>
+                    <li><a href="#readcollection">readCollection</a></li>
+                    <li><a href="#readonlysqlquery">readOnlySqlQuery</a></li>
+                </ul>
+            </li>
         </ul>
     </nav>
 
     <section>
-        <h2 id="authentification">Authentification</h2>
+        <h2 id="connexion">Comment connecter votre agent IA à ce serveur MCP ?</h2>
+
+        <p class="mb-2">Le serveur accepte OAuth 2.1 ou un jeton API. Choisissez votre client ci-dessous.</p>
+
+        <h3 id="claude-desktop">Instructions pour Claude Desktop</h3>
+
+        <p class="mb-2">
+            Dans Claude Desktop, ouvrez Settings → Connectors → Add custom connector et saisissez l'URL
+            <code class={codeClass}>{snippets.endpoint}</code>. Ajoutez ensuite un en-tête statique
+            <code class={codeClass}>Authorization</code> avec la valeur
+            <code class={codeClass}>Bearer &lt;votre jeton&gt;</code>.
+        </p>
+
+        <h3 id="chatgpt">Instructions pour ChatGPT</h3>
+
+        <p class="mb-2">
+            Pour ChatGPT, ouvrez Plugins, ajoutez un serveur MCP personnalisé, saisissez
+            <code class={codeClass}>{snippets.endpoint}</code> et choisissez OAuth. Conservez le slash final. ChatGPT
+            découvre les métadonnées OAuth à l'adresse
+            <code class={codeClass}>{`${data.origin}/.well-known/oauth-protected-resource/mcp/readonly`}</code>.
+        </p>
+
+        <h3 id="jeton-api">Instructions pour une connexion générique avec un jeton API</h3>
+
+        <p class="mb-2">
+            Pour un client MCP qui accepte un en-tête statique, créez un jeton sur
+            <a
+                href="/my/tokens/"
+                class="text-blue-600 hover:underline">/my/tokens/</a
+            >
+            et envoyez l'en-tête <code class={codeClass}>Authorization: Bearer &lt;jeton&gt;</code>.
+        </p>
+
+        <p class="mb-2">Lister les outils :</p>
+
+        <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.curlList}</pre>
+
+        <h3 id="opencode">Instructions pour OpenCode</h3>
+
+        <p class="mb-2">Ajoutez ceci à votre opencode.jsonc :</p>
+
+        <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.opencodeConfig}</pre>
+
+        <h3 id="details-techniques">Détails techniques</h3>
+
+        <p class="mb-2">
+            Le serveur est disponible à l'adresse <code class={codeClass}>{snippets.endpoint}</code>. Utilisez le slash
+            final : l'identifiant de ressource OAuth est /mcp/readonly/. L'endpoint répond aussi sans le slash.
+        </p>
 
         <p class="mb-2">
             L'endpoint accepte deux sortes d'identifiants Bearer. Il n'accepte pas le cookie de session du navigateur.
@@ -55,21 +123,9 @@
             </li>
             <li>
                 <strong>Jeton API</strong> : OpenCode, Claude Code et les clients qui envoient un en-tête statique
-                <code class={codeClass}>Authorization: Bearer &lt;jeton&gt;</code>. Créez un jeton sur
-                <a
-                    href="/my/tokens/"
-                    class="text-blue-600 hover:underline">/my/tokens/</a
-                >.
+                <code class={codeClass}>Authorization: Bearer &lt;jeton&gt;</code>.
             </li>
         </ul>
-
-        <p class="mb-2">
-            Pour ChatGPT, ouvrez Plugins, ajoutez un serveur MCP personnalisé, saisissez
-            <code class={codeClass}>{snippets.endpoint}</code> et choisissez OAuth. Conservez le slash final. ChatGPT
-            découvre les métadonnées OAuth à l'adresse
-            <code class={codeClass}>{`${data.origin}/.well-known/oauth-protected-resource/mcp/readonly`}</code>. Les
-            serveurs MCP personnalisés de ChatGPT demandent un espace Business ou Enterprise.
-        </p>
 
         <p class="mb-3">
             Le scope OAuth est <code class={codeClass}>mcp:read</code> : rechercher dans le corpus, lire des documents,
@@ -82,7 +138,7 @@
     </section>
 
     <section>
-        <h2 id="outils">Outils</h2>
+        <h2 id="outils">Les outils mis à disposition par le serveur MCP</h2>
 
         <p>Ce serveur MCP expose cinq outils :</p>
 
@@ -135,7 +191,7 @@
     </section>
 
     <section>
-        <h2 id="semanticsearch">semanticSearch</h2>
+        <h3 id="semanticsearch">semanticSearch</h3>
 
         <p class="mb-2">
             <code class={codeClass}>semanticSearch</code> cherche dans le corpus par le sens. Il lance une recherche BM25
@@ -145,7 +201,7 @@
 
         <p class="mb-2">L'outil exécute une requête fixe avec le rôle applicatif. Il n'accepte pas de SQL.</p>
 
-        <h3>Paramètres</h3>
+        <h4>Paramètres</h4>
 
         <table class="my-4 text-sm">
             <thead>
@@ -239,14 +295,14 @@
             réponse porte le détail dans <code class={codeClass}>filters.collection</code>.
         </p>
 
-        <h3>Réponse</h3>
+        <h4>Réponse</h4>
 
         <p class="mb-2">
             Si le fournisseur d'embeddings est indisponible, l'outil se rabat sur BM25 et renvoie
             <code class={codeClass}>semantic_error: "unavailable"</code>. L'appel réussit quand même.
         </p>
 
-        <h3>Exemple</h3>
+        <h4>Exemple</h4>
 
         <p class="mb-2">Appel :</p>
 
@@ -260,7 +316,7 @@
     </section>
 
     <section>
-        <h2 id="readdocument">readDocument</h2>
+        <h3 id="readdocument">readDocument</h3>
 
         <p class="mb-2">
             <code class={codeClass}>readDocument</code> lit un nœud du corpus en Markdown, à partir de son
@@ -268,7 +324,7 @@
             <code class={codeClass}>next_offset</code>. Il utilise le rôle lecteur et n'accepte pas de SQL.
         </p>
 
-        <h3>Paramètres</h3>
+        <h4>Paramètres</h4>
 
         <table class="my-4 text-sm">
             <thead>
@@ -312,7 +368,7 @@
             </tbody>
         </table>
 
-        <h3>Réponse</h3>
+        <h4>Réponse</h4>
 
         <p class="mb-2">
             Le texte est du Markdown brut. Sa première ligne est un commentaire HTML avec les métadonnées de pagination.
@@ -327,7 +383,7 @@
             <code class={codeClass}>readDocument</code>.
         </p>
 
-        <h3>Exemple</h3>
+        <h4>Exemple</h4>
 
         <p class="mb-2">Appel :</p>
 
@@ -340,7 +396,7 @@
     </section>
 
     <section>
-        <h2 id="listcollections">listCollections</h2>
+        <h3 id="listcollections">listCollections</h3>
 
         <p class="mb-2">
             <code class={codeClass}>listCollections</code> liste les collections du propriétaire du jeton. Chaque entrée
@@ -349,7 +405,7 @@
             <code class={codeClass}>readCollection</code>.
         </p>
 
-        <h3>Paramètres</h3>
+        <h4>Paramètres</h4>
 
         <table class="my-4 text-sm">
             <thead>
@@ -380,7 +436,7 @@
             </tbody>
         </table>
 
-        <h3>Réponse</h3>
+        <h4>Réponse</h4>
 
         <p class="mb-2">
             La réponse contient <code class={codeClass}>collections</code>, puis les valeurs
@@ -388,7 +444,7 @@
             pleine, d'autres collections existent peut-être : augmentez <code class={codeClass}>offset</code>.
         </p>
 
-        <h3>Exemple</h3>
+        <h4>Exemple</h4>
 
         <p class="mb-2">Appel :</p>
 
@@ -402,7 +458,7 @@
     </section>
 
     <section>
-        <h2 id="readcollection">readCollection</h2>
+        <h3 id="readcollection">readCollection</h3>
 
         <p class="mb-2">
             <code class={codeClass}>readCollection</code> lit une collection à partir d'une seule référence :
@@ -416,7 +472,7 @@
             <code class={codeClass}>available: false</code>.
         </p>
 
-        <h3>Paramètres</h3>
+        <h4>Paramètres</h4>
 
         <table class="my-4 text-sm">
             <thead>
@@ -473,7 +529,7 @@
             </tbody>
         </table>
 
-        <h3>Réponse</h3>
+        <h4>Réponse</h4>
 
         <p class="mb-2">
             Le corps est du texte brut, tiré du HTML sémantique de la page. Quand
@@ -481,7 +537,7 @@
             avec cette valeur pour lire la suite.
         </p>
 
-        <h3>Exemple</h3>
+        <h4>Exemple</h4>
 
         <p class="mb-2">Appel :</p>
 
@@ -495,10 +551,10 @@
     </section>
 
     <section>
-        <h2 id="readonlysqlquery">readOnlySqlQuery</h2>
+        <h3 id="readonlysqlquery">readOnlySqlQuery</h3>
 
         <section>
-            <h3>Accès SQL en lecture seule par conception</h3>
+            <h4>Accès SQL en lecture seule par conception</h4>
 
             <p class="mb-2">L'accès SQL est limité en lecture par ces deux mécanismes :</p>
 
@@ -516,7 +572,7 @@
         </section>
 
         <section>
-            <h3>Recherche vectorielle avec readOnlySqlQuery</h3>
+            <h4>Recherche vectorielle avec readOnlySqlQuery</h4>
 
             <p class="mb-2">
                 Il est possible de générer des embeddings directement en SQL à l'aide de la fonction
@@ -544,7 +600,7 @@
             <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.sqlExample}</pre>
         </section>
 
-        <h3>Tables disponibles</h3>
+        <h4>Tables disponibles</h4>
 
         {#if data.schema}
             <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{data.schema}</pre>
@@ -553,37 +609,5 @@
                 Le schéma est indisponible car le rôle lecteur MCP n'est pas configuré.
             </p>
         {/if}
-    </section>
-
-    <section>
-        <h2 id="utilisation">Utilisation</h2>
-
-        <p class="mb-2">Lister les outils :</p>
-
-        <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-2">{snippets.curlList}</pre>
-
-        <p class="mb-4 text-sm text-gray-500">
-            Utilisez le slash final : l'identifiant de ressource OAuth est /mcp/readonly/. L'endpoint répond aussi sans
-            le slash.
-        </p>
-    </section>
-
-    <section>
-        <h2 id="configuration">Configuration dans un Harness</h2>
-
-        <h3>OpenCode</h3>
-
-        <p class="mb-2">Ajoutez ceci à votre opencode.jsonc :</p>
-
-        <pre class="bg-gray-100 p-4 rounded-md overflow-x-auto text-xs font-mono mb-4">{snippets.opencodeConfig}</pre>
-
-        <h3>Claude Desktop</h3>
-
-        <p class="mb-2">
-            Dans Claude Desktop, ouvrez Settings → Connectors → Add custom connector et saisissez l'URL
-            <code class={codeClass}>{snippets.endpoint}</code>. Ajoutez ensuite un en-tête statique
-            <code class={codeClass}>Authorization</code> avec la valeur
-            <code class={codeClass}>Bearer &lt;votre jeton&gt;</code>.
-        </p>
     </section>
 </main>

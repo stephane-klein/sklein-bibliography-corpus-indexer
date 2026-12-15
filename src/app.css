@@ -44,6 +44,14 @@
     margin-bottom: 0.5rem;
 }
 
+.doc h4 {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: #4b5563;
+    margin-top: 1.25rem;
+    margin-bottom: 0.4rem;
+}
+
 /* The UnoCSS preflight turns list markers off, so the documentation prose
    takes the usual marker back. */
 .doc ul {
@@ -68,6 +76,10 @@
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+.doc-toc ul ul {
+    padding-left: 1rem;
 }
 
 .doc-toc li {
