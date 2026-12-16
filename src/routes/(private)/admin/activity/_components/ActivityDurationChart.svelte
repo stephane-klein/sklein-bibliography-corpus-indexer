@@ -1,7 +1,7 @@
 <script>
     import { BarChart } from "layerchart";
     import { m } from "#lib/paraglide/messages.js";
-    import { integerScale } from "./chart-scale.js";
+    import { integerScale } from "../../../_components/chart-scale.js";
 
     let { distribution, totalVisits } = $props();
 

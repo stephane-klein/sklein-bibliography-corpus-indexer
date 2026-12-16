@@ -3591,3 +3591,240 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- Counts the anonymous daily active totals for one Europe/Paris day from
+-- user_activity.last_seen_at and upserts the row in site_daily_stats.
+-- Idempotent: running twice for the same day replaces the row.
+CREATE OR REPLACE FUNCTION upsert_site_daily_stats(_day date)
+RETURNS jsonb
+LANGUAGE sql
+AS $$
+    WITH bounds AS (
+        SELECT
+            _day AS day,
+            ((_day - 29)::timestamp AT TIME ZONE 'Europe/Paris') AS start_30d,
+            ((_day - 6)::timestamp AT TIME ZONE 'Europe/Paris') AS start_7d,
+            (_day::timestamp AT TIME ZONE 'Europe/Paris') AS start_day,
+            ((_day + 1)::timestamp AT TIME ZONE 'Europe/Paris') AS end_day
+    ),
+    totals AS (
+        SELECT
+            count(*) FILTER (
+                WHERE ua.last_seen_at >= b.start_day
+                  AND ua.last_seen_at < b.end_day
+            )::integer AS active_users,
+            count(*) FILTER (
+                WHERE ua.last_seen_at >= b.start_7d
+                  AND ua.last_seen_at < b.end_day
+            )::integer AS active_users_7d,
+            count(*) FILTER (
+                WHERE ua.last_seen_at >= b.start_30d
+                  AND ua.last_seen_at < b.end_day
+            )::integer AS active_users_30d
+        FROM user_activity ua
+        JOIN users u ON u.id = ua.user_id AND u.is_active
+        CROSS JOIN bounds b
+    )
+    INSERT INTO site_daily_stats (
+        day,
+        active_users,
+        active_users_7d,
+        active_users_30d
+    )
+    SELECT b.day, t.active_users, t.active_users_7d, t.active_users_30d
+    FROM totals t
+    CROSS JOIN bounds b
+    ON CONFLICT (day) DO UPDATE SET
+        active_users = EXCLUDED.active_users,
+        active_users_7d = EXCLUDED.active_users_7d,
+        active_users_30d = EXCLUDED.active_users_30d
+    RETURNING jsonb_build_object(
+        'day', to_char(day, 'YYYY-MM-DD'),
+        'activeUsers', active_users,
+        'activeUsers7d', active_users_7d,
+        'activeUsers30d', active_users_30d
+    );
+$$;
+
+COMMENT ON FUNCTION upsert_site_daily_stats(date)
+    IS 'Counts active accounts seen on _day (Europe/Paris), on the 7 days ending that day, and on the 30 days ending that day, then upserts the anonymous row in site_daily_stats. Idempotent per day.';
+
+-- Used by route: src/routes/(private)/stats/+page.server.js
+CREATE OR REPLACE FUNCTION get_stats_page_data()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH bounds AS (
+        SELECT
+            today_paris,
+            (today_paris::timestamp AT TIME ZONE 'Europe/Paris') AS today_start,
+            ((today_paris - 6)::timestamp AT TIME ZONE 'Europe/Paris') AS start_7d,
+            ((today_paris - 29)::timestamp AT TIME ZONE 'Europe/Paris') AS start_30d
+        FROM (
+            SELECT (now() AT TIME ZONE 'Europe/Paris')::date AS today_paris
+        ) AS today
+    ),
+    live_active AS (
+        SELECT
+            count(*) FILTER (WHERE ua.last_seen_at >= b.today_start)::integer AS today,
+            count(*) FILTER (WHERE ua.last_seen_at >= b.start_7d)::integer AS week,
+            count(*) FILTER (WHERE ua.last_seen_at >= b.start_30d)::integer AS month30
+        FROM user_activity ua
+        JOIN users u ON u.id = ua.user_id AND u.is_active
+        CROSS JOIN bounds b
+    ),
+    totals AS (
+        SELECT
+            (SELECT count(*)::integer FROM users WHERE is_active) AS total_users,
+            (SELECT month30 FROM live_active) AS active_users_30d,
+            (SELECT today FROM live_active) AS active_users_today,
+            (
+                SELECT s.active_users
+                FROM site_daily_stats s, bounds b
+                WHERE s.day = b.today_paris - 1
+            ) AS active_users_yesterday
+    ),
+    daily_days AS (
+        SELECT (b.today_paris - 29 + g.i)::date AS day
+        FROM bounds b
+        CROSS JOIN generate_series(0, 29) AS g(i)
+    ),
+    daily_new_users AS (
+        SELECT
+            (u.created_at AT TIME ZONE 'Europe/Paris')::date AS day,
+            count(*)::integer AS n
+        FROM users u, bounds b
+        WHERE u.is_active
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= b.today_paris - 29
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date <= b.today_paris
+        GROUP BY 1
+    ),
+    daily_invitations AS (
+        SELECT
+            (i.created_at AT TIME ZONE 'Europe/Paris')::date AS day,
+            count(*)::integer AS n
+        FROM invitations i, bounds b
+        WHERE (i.created_at AT TIME ZONE 'Europe/Paris')::date >= b.today_paris - 29
+          AND (i.created_at AT TIME ZONE 'Europe/Paris')::date <= b.today_paris
+        GROUP BY 1
+    ),
+    daily AS (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'day', to_char(d.day, 'YYYY-MM-DD'),
+                'activeUsers', CASE
+                    WHEN d.day = b.today_paris THEN live.today
+                    ELSE s.active_users
+                END,
+                'newUsers', COALESCE(n.n, 0),
+                'invitationsSent', COALESCE(i.n, 0)
+            )
+            ORDER BY d.day
+        ) AS data
+        FROM daily_days d
+        CROSS JOIN bounds b
+        CROSS JOIN live_active live
+        LEFT JOIN site_daily_stats s ON s.day = d.day
+        LEFT JOIN daily_new_users n ON n.day = d.day
+        LEFT JOIN daily_invitations i ON i.day = d.day
+    ),
+    weekly_weeks AS (
+        SELECT (date_trunc('week', b.today_paris)::date - 77 + g.i * 7)::date AS week_start
+        FROM bounds b
+        CROSS JOIN generate_series(0, 11) AS g(i)
+    ),
+    weekly_new_users AS (
+        SELECT
+            date_trunc('week', (u.created_at AT TIME ZONE 'Europe/Paris')::date)::date AS week_start,
+            count(*)::integer AS n
+        FROM users u, bounds b
+        WHERE u.is_active
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= date_trunc('week', b.today_paris)::date - 77
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date < date_trunc('week', b.today_paris)::date + 7
+        GROUP BY 1
+    ),
+    weekly AS (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'weekStart', to_char(w.week_start, 'YYYY-MM-DD'),
+                'activeUsers', CASE
+                    WHEN w.week_start = date_trunc('week', b.today_paris)::date THEN live.week
+                    ELSE snap.active_users_7d
+                END,
+                'newUsers', COALESCE(n.n, 0)
+            )
+            ORDER BY w.week_start
+        ) AS data
+        FROM weekly_weeks w
+        CROSS JOIN bounds b
+        CROSS JOIN live_active live
+        LEFT JOIN LATERAL (
+            SELECT s.active_users_7d
+            FROM site_daily_stats s, bounds b
+            WHERE s.day >= w.week_start
+              AND s.day < w.week_start + 7
+              AND s.day < b.today_paris
+            ORDER BY s.day DESC
+            LIMIT 1
+        ) snap ON true
+        LEFT JOIN weekly_new_users n ON n.week_start = w.week_start
+    ),
+    monthly_months AS (
+        SELECT (date_trunc('month', b.today_paris)::date + make_interval(months => g.i))::date AS month_start
+        FROM bounds b
+        CROSS JOIN generate_series(-5, 0) AS g(i)
+    ),
+    monthly_new_users AS (
+        SELECT
+            date_trunc('month', (u.created_at AT TIME ZONE 'Europe/Paris')::date)::date AS month_start,
+            count(*)::integer AS n
+        FROM users u, bounds b
+        WHERE u.is_active
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= date_trunc('month', b.today_paris)::date - interval '5 months'
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date < date_trunc('month', b.today_paris)::date + interval '1 month'
+        GROUP BY 1
+    ),
+    monthly AS (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'monthStart', to_char(m.month_start, 'YYYY-MM-DD'),
+                'activeUsers', CASE
+                    WHEN m.month_start = date_trunc('month', b.today_paris)::date THEN live.month30
+                    ELSE snap.active_users_30d
+                END,
+                'newUsers', COALESCE(n.n, 0)
+            )
+            ORDER BY m.month_start
+        ) AS data
+        FROM monthly_months m
+        CROSS JOIN bounds b
+        CROSS JOIN live_active live
+        LEFT JOIN LATERAL (
+            SELECT s.active_users_30d
+            FROM site_daily_stats s, bounds b
+            WHERE s.day >= m.month_start
+              AND s.day < (m.month_start + interval '1 month')::date
+              AND s.day < b.today_paris
+            ORDER BY s.day DESC
+            LIMIT 1
+        ) snap ON true
+        LEFT JOIN monthly_new_users n ON n.month_start = m.month_start
+    )
+    SELECT jsonb_build_object(
+        'totals', (
+            SELECT jsonb_build_object(
+                'totalUsers', total_users,
+                'activeUsers30d', active_users_30d,
+                'activeUsersToday', active_users_today,
+                'activeUsersYesterday', active_users_yesterday
+            )
+            FROM totals
+        ),
+        'daily', (SELECT COALESCE(data, '[]'::jsonb) FROM daily),
+        'weekly', (SELECT COALESCE(data, '[]'::jsonb) FROM weekly),
+        'monthly', (SELECT COALESCE(data, '[]'::jsonb) FROM monthly)
+    );
+$$;
+
+COMMENT ON FUNCTION get_stats_page_data()
+    IS 'Returns the anonymous /stats page document: active and new account totals, the last 30 days ending today day by day, the last 12 weeks and the last 6 months, with invitation totals per day. Today''s active counts and the current week and month active counts are computed live from user_activity.last_seen_at. Earlier active counts come from site_daily_stats and are null when no daily snapshot exists yet.';

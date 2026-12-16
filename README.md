@@ -251,6 +251,11 @@ decides what is written at capture time. There is no page-level detail and no
 automatic purge for now; data is kept until account deletion, a lower level or a
 withdrawal. See [`docs/agents/activity.md`](docs/agents/activity.md).
 
+The signed-in `/stats` page shows anonymous traffic totals: active and new
+accounts and invitations sent, with daily, weekly and monthly charts. Past active
+counts come from `site_daily_stats`, written daily without user identifiers; see
+[`docs/agents/stats.md`](docs/agents/stats.md).
+
 A consuming project can still call
 `get_user_effective_consent(_user_id, _consent_id, _locale)` and apply the value
 in its own stored function or job.
@@ -402,8 +407,9 @@ For a separate worker, run `pnpm worker` in development or `entrypoint.sh worker
 in production. In development, `pitchfork start worker` starts the same daemon.
 
 Handlers are declared in `src/lib/server/jobs/handlers.js` and cron schedules in
-`src/lib/server/jobs/schedules.js`. No cron task is defined yet. Call `enqueueJob`
-from server code; there is no jobs REST endpoint.
+`src/lib/server/jobs/schedules.js`. The `stats.daily` schedule records yesterday's
+anonymous traffic totals at 00:15 Europe/Paris. Call `enqueueJob` from server
+code; there is no jobs REST endpoint.
 
 ### Command-line client
 

@@ -96,6 +96,14 @@
                     >
                         {m.footer_api()}
                     </a>
+                    {#if page.data.user}
+                        <a
+                            href="/stats"
+                            class="text-gray-500 no-underline hover:underline"
+                        >
+                            {m.footer_stats()}
+                        </a>
+                    {/if}
                     {#each data.footerPages ?? [] as footerPage (footerPage.slug)}
                         <span class="inline-flex items-baseline gap-1">
                             <a

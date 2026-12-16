@@ -86,8 +86,9 @@ lock timeout.
 
 ## Cron
 
-`SCHEDULES` in `src/lib/server/jobs/schedules.js` declares the schedules. It is
-empty until a feature adds a cron task. At worker start, `syncSchedules` calls
+`SCHEDULES` in `src/lib/server/jobs/schedules.js` declares the schedules. It
+defines `stats.daily` at `15 0 * * *` in `Europe/Paris` to record yesterday's
+anonymous activity totals. At worker start, `syncSchedules` calls
 `register_scheduled_task` for each entry and `delete_scheduled_tasks_except` for
 the names that disappeared. The SQL function preserves `next_run_at` when the
 cron expression and the timezone did not change.
@@ -176,7 +177,7 @@ SELECT state, count(*) FROM jobs GROUP BY state ORDER BY state;
 -- The jobs of one kind, newest first
 SELECT id, state, attempts, last_error, created_at
 FROM jobs
-WHERE kind = 'demo.wait'
+WHERE kind = 'stats.daily'
 ORDER BY id DESC
 LIMIT 20;
 

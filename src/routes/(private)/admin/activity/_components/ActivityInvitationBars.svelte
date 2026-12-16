@@ -3,7 +3,7 @@
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { m } from "#lib/paraglide/messages.js";
     import { formatActivityDateOnly, formatActivityShortDate } from "#lib/shared/activity-format.js";
-    import { integerScale } from "./chart-scale.js";
+    import { integerScale } from "../../../_components/chart-scale.js";
 
     let { days } = $props();
 

@@ -32,4 +32,5 @@ Files are loaded on demand by the agent toolchain.
 - [`opds.md`](./opds.md) — the KOReader OPDS catalog
 - [`pages.md`](./pages.md) — instance content from RustFS: pages, slideshows, keys, frontmatter, visibility and footer
 - [`sql-functions.md`](./sql-functions.md) — stored functions (`sqls/functions.sql`) reloaded on every migrate
+- [`stats.md`](./stats.md) — anonymous traffic page, daily active totals and the `site_daily_stats` snapshots
 - [`storage.md`](./storage.md) — RustFS object storage, source file routes, Helm resources and backup
