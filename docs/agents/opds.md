@@ -9,7 +9,8 @@ export.
 
 - `GET /opds` — navigation feed. This is the URL to add in KOReader.
 - `GET /opds/books?page=N` — acquisition feed, 50 books per page.
-- `GET /opds/download/<file-id>` — EPUB or PDF download.
+- `GET /opds/download/<file-id>` — EPUB or PDF download. A successful download
+  increments the anonymous `opds` counter in `document_access_daily_stats`.
 
 An entry describes one book. A book with both an EPUB and a PDF has two
 acquisition links, and KOReader shows one button per format.

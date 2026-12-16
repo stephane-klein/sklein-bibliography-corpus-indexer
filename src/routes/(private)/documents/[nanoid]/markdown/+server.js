@@ -1,4 +1,5 @@
 import { requireUser } from "#lib/server/auth/require-user.js";
+import { recordDocumentAccess } from "#lib/server/document-stats.js";
 import { sql } from "#lib/server/pg.js";
 
 // The page keeps the trailing slash of every document URL. An endpoint does not
@@ -25,6 +26,7 @@ export async function GET(event) {
 
     const [node] = await sql`
         SELECT content,
+               slug,
                markdown_source_file IS NULL AS is_container
           FROM hierarchical_content_nodes
          WHERE nanoid = ${event.params.nanoid}
@@ -39,6 +41,8 @@ export async function GET(event) {
     if (node.is_container) {
         return textResponse("This document has no Markdown source\n", 404);
     }
+
+    await recordDocumentAccess({ nodeSlug: node.slug, channel: "markdown", userId: event.locals.user.id });
 
     return new Response(node.content, { headers: HEADERS });
 }

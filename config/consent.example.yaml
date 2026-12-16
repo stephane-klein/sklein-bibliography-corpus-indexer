@@ -41,6 +41,27 @@ consents:
           en: Nothing
           fr: Rien
 
+  - id: usage_visibility
+    version: 1
+    kind: single_choice
+    required: false
+    default: none
+    title:
+      en: Usage counters shared with the administrator
+      fr: Compteurs d'usage partagés avec l'administrateur
+    description:
+      en: The site can record your manual searches, document accesses and reading time per account to compute usage statistics. The statistics page shows only anonymous aggregates and groups of at least 5 accounts; no search text and no document title is shown. Data is kept until your account is deleted. You can change your mind at any time; choosing “Nothing” deletes your per-account usage counters.
+      fr: Le site peut enregistrer vos recherches manuelles, vos accès aux documents et votre temps de lecture par compte pour calculer des statistiques d'usage. La page de statistiques n'affiche que des agrégats anonymes et des groupes d'au moins 5 comptes ; aucun texte de recherche ni titre de document n'est affiché. Les données sont conservées jusqu'à la suppression de votre compte. Vous pouvez changer d'avis à tout moment ; choisir « Rien » supprime vos compteurs d'usage par compte.
+    options:
+      - id: detailed
+        label:
+          en: Detailed counters per account, used only for anonymous deciles
+          fr: Compteurs détaillés par compte, utilisés uniquement pour les déciles anonymes
+      - id: none
+        label:
+          en: Nothing
+          fr: Rien
+
   - id: user_respect_charter
     version: 1
     kind: boolean

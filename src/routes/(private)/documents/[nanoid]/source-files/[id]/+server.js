@@ -1,5 +1,6 @@
 import { problem } from "#lib/server/problem.js";
 import { requireUser } from "#lib/server/auth/require-user.js";
+import { recordDocumentAccess } from "#lib/server/document-stats.js";
 import { findSourceFile, streamSourceFile } from "#lib/server/source-files.js";
 import { isStorageConfigured } from "#lib/server/storage.js";
 
@@ -32,5 +33,15 @@ export async function GET(event) {
 
     // The PDF viewer page embeds the file in an iframe. EPUB cannot be rendered
     // by browsers, so it always keeps the attachment disposition.
-    return streamSourceFile(event, file, { inline: event.url.searchParams.get("inline") === "1" });
+    const response = await streamSourceFile(event, file, { inline: event.url.searchParams.get("inline") === "1" });
+
+    if (response.ok) {
+        await recordDocumentAccess({
+            nodeSlug: file.node_slug,
+            channel: "source_file",
+            userId: event.locals.user.id,
+        });
+    }
+
+    return response;
 }

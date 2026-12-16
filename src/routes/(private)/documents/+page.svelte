@@ -852,6 +852,11 @@
             name={DOCUMENTS_PAGE_SIZE_PARAM}
             value={data.pageSize}
         />
+        <input
+            type="hidden"
+            name="search"
+            value="1"
+        />
         {#if density.dense}
             <div class="dense-form">
                 <div class="dense-row">

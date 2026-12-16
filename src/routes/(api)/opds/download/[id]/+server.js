@@ -1,3 +1,4 @@
+import { recordDocumentAccess } from "#lib/server/document-stats.js";
 import { requireOpdsUser } from "#lib/server/opds-auth.js";
 import { problem } from "#lib/server/problem.js";
 import { findSourceFile, streamSourceFile } from "#lib/server/source-files.js";
@@ -21,5 +22,15 @@ export async function GET(event) {
         return problem(404, "Source file not found", event.request.url);
     }
 
-    return streamSourceFile(event, file);
+    const response = await streamSourceFile(event, file);
+
+    if (response.ok) {
+        await recordDocumentAccess({
+            nodeSlug: file.node_slug,
+            channel: "opds",
+            userId: auth.user?.id ?? null,
+        });
+    }
+
+    return response;
 }

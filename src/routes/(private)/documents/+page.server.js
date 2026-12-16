@@ -1,3 +1,4 @@
+import { recordManualSearch } from "#lib/server/document-stats.js";
 import { DOCUMENT_KINDS, listDocumentAuthors, searchDocuments } from "#lib/server/document-search.js";
 import {
     DOCUMENTS_PAGE_SIZE_COOKIE,
@@ -72,6 +73,7 @@ export async function load(event) {
     const requestedPage = Number.parseInt(event.url.searchParams.get("page") ?? "1", 10);
     const pageSize = readPageSize(event);
 
+    const startedAt = performance.now();
     const [data, authorOptions] = await Promise.all([
         searchDocuments({
             q,
@@ -85,6 +87,30 @@ export async function load(event) {
         }),
         listDocumentAuthors(),
     ]);
+    const durationMs = Math.round(performance.now() - startedAt);
+    const hasMetadataFilter = authors.length > 0 || title.length > 0 || kind.length > 0;
+    const mode = q
+        ? semantic
+            ? "semantic"
+            : "keywords"
+        : hasMetadataFilter || content !== "sources"
+          ? "filters"
+          : null;
+
+    // Only the form submit counts a search: pagination and page-size fits
+    // reuse the same URL without this marker.
+    if (event.url.searchParams.get("search") === "1" && data.page === 1 && mode) {
+        await recordManualSearch({
+            userId: event.locals.user?.id ?? null,
+            mode,
+            filterAuthors: authors.length > 0,
+            filterTitle: title.length > 0,
+            filterKind: kind.length > 0,
+            contentScope: content,
+            resultCount: data.total,
+            durationMs,
+        });
+    }
 
     return { ...data, authorOptions, q, authors, title, kind, content };
 }

@@ -5,6 +5,7 @@
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { chunkIndexFromHash, chunkRangeContains } from "#lib/shared/document-anchor.js";
     import { formatFileSize } from "#lib/shared/format-file-size.js";
+    import { startReadingTimer } from "./_components/reading-timer.js";
 
     let { data } = $props();
 
@@ -181,6 +182,14 @@
 
     afterNavigate(() => {
         applyHash();
+    });
+
+    $effect(() => {
+        if (data.contentNode.is_container) {
+            return;
+        }
+
+        return startReadingTimer(`/documents/${data.contentNode.nanoid}/reading/`);
     });
 
     onMount(() => {

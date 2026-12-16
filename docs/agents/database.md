@@ -80,7 +80,10 @@ logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
 `password_reset_tokens`, `magic_link_tokens`, `collections`, `collection_items`,
 `consent_config_versions`, `consent_answers`, `user_activity`,
 `consent_activity`, `activity_visits`, `activity_presence`, `activity_days`,
-`activity_admin_views`, `jobs`, `scheduled_tasks` and `site_daily_stats`.
+`activity_admin_views`, `jobs`, `scheduled_tasks`, `site_daily_stats`,
+`documents_search_events`, `document_access_daily_stats`,
+`document_reading_daily_stats`, `user_document_access_daily_stats` and
+`user_document_reading_daily_stats`.
 
 `content_node_source_files` stays logged too, as an exception (ADR 006). It
 links a book to its EPUB/PDF objects in RustFS. A permanent table cannot

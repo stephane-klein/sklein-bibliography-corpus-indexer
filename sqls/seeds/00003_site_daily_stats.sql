@@ -30,5 +30,4 @@ SELECT
     LEAST(n, active_users_candidate) AS active_users_7d,
     LEAST(n, active_users_candidate + 1) AS active_users_30d
 FROM active
-WHERE NOT EXISTS (SELECT 1 FROM site_daily_stats)
 ON CONFLICT (day) DO NOTHING;

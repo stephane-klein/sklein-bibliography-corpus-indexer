@@ -3648,27 +3648,229 @@ $$;
 COMMENT ON FUNCTION upsert_site_daily_stats(date)
     IS 'Counts active accounts seen on _day (Europe/Paris), on the 7 days ending that day, and on the 30 days ending that day, then upserts the anonymous row in site_daily_stats. Idempotent per day.';
 
+-- Prunes per-user usage counters when usage_visibility is withdrawn.
+CREATE OR REPLACE FUNCTION trigger_consent_answers_after_insert_prune_usage()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.statement_id = 'usage_visibility' AND NEW.kind = 'single_choice'
+       AND NEW.option_id IS DISTINCT FROM 'detailed' THEN
+        DELETE FROM user_document_access_daily_stats WHERE user_id = NEW.user_id;
+        DELETE FROM user_document_reading_daily_stats WHERE user_id = NEW.user_id;
+        UPDATE documents_search_events SET user_id = NULL WHERE user_id = NEW.user_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION trigger_consent_answers_after_insert_prune_usage()
+    IS 'Prunes user_document_access_daily_stats and user_document_reading_daily_stats and anonymizes documents_search_events when usage_visibility is withdrawn.';
+
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS record_document_access(text, text);
+DROP FUNCTION IF EXISTS record_document_reading(text, integer);
+DROP FUNCTION IF EXISTS get_stats_page_data();
+
+SET LOCAL client_min_messages = notice;
+
+-- Used by route: src/routes/(private)/documents/+page.server.js
+CREATE OR REPLACE FUNCTION record_manual_search(
+    _user_id text,
+    _mode text,
+    _filter_authors boolean,
+    _filter_title boolean,
+    _filter_kind boolean,
+    _content_scope text,
+    _result_count integer,
+    _duration_ms integer
+) RETURNS void
+LANGUAGE sql
+AS $$
+    INSERT INTO documents_search_events (
+        user_id,
+        mode,
+        filter_authors,
+        filter_title,
+        filter_kind,
+        content_scope,
+        result_count,
+        duration_ms
+    )
+    VALUES (
+        (
+            SELECT u.id
+              FROM users u
+             WHERE u.id = _user_id
+               AND get_user_effective_consent(
+                   _user_id => u.id,
+                   _consent_id => 'usage_visibility',
+                   _locale => 'en'
+               ) ->> 'value' = 'detailed'
+        ),
+        _mode,
+        _filter_authors,
+        _filter_title,
+        _filter_kind,
+        _content_scope,
+        _result_count,
+        _duration_ms
+    );
+$$;
+
+COMMENT ON FUNCTION record_manual_search(text, text, boolean, boolean, boolean, text, integer, integer)
+    IS 'Records one manual search counter row. user_id is kept only when usage_visibility consent is detailed; otherwise the row stays anonymous.';
+
+-- Used by document access routes through src/lib/server/document-stats.js.
+CREATE OR REPLACE FUNCTION record_document_access(_node_slug text, _channel text, _user_id text)
+RETURNS void
+LANGUAGE sql
+AS $$
+    WITH day_bounds AS (
+        SELECT (now() AT TIME ZONE 'Europe/Paris')::date AS day
+    ),
+    anonymous AS (
+        INSERT INTO document_access_daily_stats (
+            node_slug,
+            day,
+            channel,
+            access_count
+        )
+        SELECT
+            _node_slug,
+            day_bounds.day,
+            _channel,
+            1
+        FROM day_bounds
+        ON CONFLICT (node_slug, day, channel)
+        DO UPDATE SET access_count = document_access_daily_stats.access_count + 1
+        RETURNING 1
+    ),
+    attributed_user AS (
+        SELECT u.id AS user_id
+          FROM users u
+         WHERE u.id = _user_id
+           AND get_user_effective_consent(
+               _user_id => u.id,
+               _consent_id => 'usage_visibility',
+               _locale => 'en'
+           ) ->> 'value' = 'detailed'
+    ),
+    per_user AS (
+        INSERT INTO user_document_access_daily_stats (
+            user_id,
+            day,
+            channel,
+            access_count
+        )
+        SELECT
+            attributed_user.user_id,
+            day_bounds.day,
+            _channel,
+            1
+        FROM attributed_user, day_bounds
+        ON CONFLICT (user_id, day, channel)
+        DO UPDATE SET access_count = user_document_access_daily_stats.access_count + 1
+        RETURNING 1
+    )
+    SELECT NULL;
+$$;
+
+COMMENT ON FUNCTION record_document_access(text, text, text)
+    IS 'Increments the anonymous daily access counter for one document slug and channel on the current Europe/Paris day, and the per-user counter only when usage_visibility consent is detailed.';
+
+CREATE OR REPLACE FUNCTION record_document_reading(_node_slug text, _seconds integer, _user_id text)
+RETURNS boolean
+LANGUAGE sql
+AS $$
+    WITH accepted AS (
+        SELECT
+            _node_slug AS node_slug,
+            _seconds AS seconds,
+            (now() AT TIME ZONE 'Europe/Paris')::date AS day
+        WHERE _seconds BETWEEN 1 AND 7200
+    ),
+    anonymous AS (
+        INSERT INTO document_reading_daily_stats (
+            node_slug,
+            day,
+            read_seconds,
+            reading_sessions
+        )
+        SELECT
+            node_slug,
+            day,
+            seconds,
+            1
+        FROM accepted
+        ON CONFLICT (node_slug, day)
+        DO UPDATE SET
+            read_seconds = document_reading_daily_stats.read_seconds + EXCLUDED.read_seconds,
+            reading_sessions = document_reading_daily_stats.reading_sessions + 1
+        RETURNING 1
+    ),
+    attributed_user AS (
+        SELECT u.id AS user_id
+          FROM users u
+         WHERE u.id = _user_id
+           AND get_user_effective_consent(
+               _user_id => u.id,
+               _consent_id => 'usage_visibility',
+               _locale => 'en'
+           ) ->> 'value' = 'detailed'
+    ),
+    per_user AS (
+        INSERT INTO user_document_reading_daily_stats (
+            user_id,
+            day,
+            read_seconds,
+            reading_sessions
+        )
+        SELECT
+            attributed_user.user_id,
+            accepted.day,
+            accepted.seconds,
+            1
+        FROM attributed_user, accepted
+        ON CONFLICT (user_id, day)
+        DO UPDATE SET
+            read_seconds = user_document_reading_daily_stats.read_seconds + EXCLUDED.read_seconds,
+            reading_sessions = user_document_reading_daily_stats.reading_sessions + 1
+        RETURNING 1
+    )
+    SELECT EXISTS (SELECT 1 FROM accepted);
+$$;
+
+COMMENT ON FUNCTION record_document_reading(text, integer, text)
+    IS 'Adds a visible reading duration in seconds to the anonymous daily counter for one document slug on the current Europe/Paris day, and to the per-user counter only when usage_visibility consent is detailed. Accepts 1 to 7200 seconds and returns whether a row was recorded.';
+
 -- Used by route: src/routes/(private)/stats/+page.server.js
-CREATE OR REPLACE FUNCTION get_stats_page_data()
+CREATE OR REPLACE FUNCTION get_stats_page_data(_days integer)
 RETURNS jsonb
 LANGUAGE sql
 STABLE
 AS $$
-    WITH bounds AS (
+    WITH input AS (
+        SELECT CASE WHEN _days IN (7, 30, 90) THEN _days ELSE 30 END AS days
+    ),
+    bounds AS (
         SELECT
             today_paris,
-            (today_paris::timestamp AT TIME ZONE 'Europe/Paris') AS today_start,
-            ((today_paris - 6)::timestamp AT TIME ZONE 'Europe/Paris') AS start_7d,
-            ((today_paris - 29)::timestamp AT TIME ZONE 'Europe/Paris') AS start_30d
+            i.days,
+            (today_paris - (i.days - 1))::date AS start_day,
+            ((today_paris - (i.days - 1))::timestamp AT TIME ZONE 'Europe/Paris') AS start_period,
+            (today_paris::timestamp AT TIME ZONE 'Europe/Paris') AS today_start
         FROM (
             SELECT (now() AT TIME ZONE 'Europe/Paris')::date AS today_paris
         ) AS today
+        CROSS JOIN input i
     ),
     live_active AS (
         SELECT
             count(*) FILTER (WHERE ua.last_seen_at >= b.today_start)::integer AS today,
-            count(*) FILTER (WHERE ua.last_seen_at >= b.start_7d)::integer AS week,
-            count(*) FILTER (WHERE ua.last_seen_at >= b.start_30d)::integer AS month30
+            count(*) FILTER (WHERE ua.last_seen_at >= b.start_period)::integer AS period
         FROM user_activity ua
         JOIN users u ON u.id = ua.user_id AND u.is_active
         CROSS JOIN bounds b
@@ -3676,7 +3878,7 @@ AS $$
     totals AS (
         SELECT
             (SELECT count(*)::integer FROM users WHERE is_active) AS total_users,
-            (SELECT month30 FROM live_active) AS active_users_30d,
+            (SELECT period FROM live_active) AS active_users_period,
             (SELECT today FROM live_active) AS active_users_today,
             (
                 SELECT s.active_users
@@ -3685,9 +3887,10 @@ AS $$
             ) AS active_users_yesterday
     ),
     daily_days AS (
-        SELECT (b.today_paris - 29 + g.i)::date AS day
+        SELECT (b.today_paris - (b.days - 1) + g.i)::date AS day
         FROM bounds b
-        CROSS JOIN generate_series(0, 29) AS g(i)
+        CROSS JOIN generate_series(0, 89) AS g(i)
+        WHERE g.i < b.days
     ),
     daily_new_users AS (
         SELECT
@@ -3695,7 +3898,7 @@ AS $$
             count(*)::integer AS n
         FROM users u, bounds b
         WHERE u.is_active
-          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= b.today_paris - 29
+          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= b.start_day
           AND (u.created_at AT TIME ZONE 'Europe/Paris')::date <= b.today_paris
         GROUP BY 1
     ),
@@ -3704,7 +3907,7 @@ AS $$
             (i.created_at AT TIME ZONE 'Europe/Paris')::date AS day,
             count(*)::integer AS n
         FROM invitations i, bounds b
-        WHERE (i.created_at AT TIME ZONE 'Europe/Paris')::date >= b.today_paris - 29
+        WHERE (i.created_at AT TIME ZONE 'Europe/Paris')::date >= b.start_day
           AND (i.created_at AT TIME ZONE 'Europe/Paris')::date <= b.today_paris
         GROUP BY 1
     ),
@@ -3728,103 +3931,437 @@ AS $$
         LEFT JOIN daily_new_users n ON n.day = d.day
         LEFT JOIN daily_invitations i ON i.day = d.day
     ),
-    weekly_weeks AS (
-        SELECT (date_trunc('week', b.today_paris)::date - 77 + g.i * 7)::date AS week_start
-        FROM bounds b
-        CROSS JOIN generate_series(0, 11) AS g(i)
-    ),
-    weekly_new_users AS (
+    search_totals AS (
         SELECT
-            date_trunc('week', (u.created_at AT TIME ZONE 'Europe/Paris')::date)::date AS week_start,
-            count(*)::integer AS n
-        FROM users u, bounds b
-        WHERE u.is_active
-          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= date_trunc('week', b.today_paris)::date - 77
-          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date < date_trunc('week', b.today_paris)::date + 7
+            count(*)::integer AS searches,
+            count(DISTINCT user_id) FILTER (WHERE user_id IS NOT NULL)::integer AS active_accounts,
+            count(*) FILTER (WHERE mode = 'keywords')::integer AS keywords_searches,
+            count(*) FILTER (WHERE mode = 'semantic')::integer AS semantic_searches,
+            count(*) FILTER (WHERE mode = 'filters')::integer AS filter_searches,
+            count(*) FILTER (WHERE result_count = 0)::integer AS zero_result_searches,
+            count(*) FILTER (WHERE filter_authors)::integer AS filter_authors,
+            count(*) FILTER (WHERE filter_title)::integer AS filter_title,
+            count(*) FILTER (WHERE filter_kind)::integer AS filter_kind,
+            count(*) FILTER (WHERE content_scope = 'sources')::integer AS scope_sources,
+            count(*) FILTER (WHERE content_scope = 'derivatives')::integer AS scope_derivatives,
+            count(*) FILTER (WHERE content_scope = 'all')::integer AS scope_all,
+            count(*) FILTER (
+                WHERE NOT filter_authors
+                  AND NOT filter_title
+                  AND NOT filter_kind
+            )::integer AS no_metadata_filter,
+            COALESCE(
+                round((percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms))::numeric),
+                0
+            )::integer AS median_duration_ms,
+            COALESCE(
+                round((percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms))::numeric),
+                0
+            )::integer AS p95_duration_ms,
+            count(*) FILTER (WHERE result_count = 0)::integer AS bucket_zero,
+            count(*) FILTER (WHERE result_count BETWEEN 1 AND 5)::integer AS bucket_one_to_five,
+            count(*) FILTER (WHERE result_count BETWEEN 6 AND 20)::integer AS bucket_six_to_twenty,
+            count(*) FILTER (WHERE result_count > 20)::integer AS bucket_more_than_twenty
+        FROM documents_search_events, bounds b
+        WHERE created_at >= b.start_period
+    ),
+    search_daily_counts AS (
+        SELECT
+            (created_at AT TIME ZONE 'Europe/Paris')::date AS day,
+            count(*) FILTER (WHERE mode = 'keywords')::integer AS keywords,
+            count(*) FILTER (WHERE mode = 'semantic')::integer AS semantic,
+            count(*) FILTER (WHERE mode = 'filters')::integer AS filters
+        FROM documents_search_events, bounds b
+        WHERE created_at >= b.start_period
         GROUP BY 1
     ),
-    weekly AS (
+    search_daily AS (
         SELECT jsonb_agg(
             jsonb_build_object(
-                'weekStart', to_char(w.week_start, 'YYYY-MM-DD'),
-                'activeUsers', CASE
-                    WHEN w.week_start = date_trunc('week', b.today_paris)::date THEN live.week
-                    ELSE snap.active_users_7d
-                END,
-                'newUsers', COALESCE(n.n, 0)
+                'day', to_char(d.day, 'YYYY-MM-DD'),
+                'keywords', COALESCE(k.keywords, 0),
+                'semantic', COALESCE(k.semantic, 0),
+                'filters', COALESCE(k.filters, 0)
             )
-            ORDER BY w.week_start
+            ORDER BY d.day
         ) AS data
-        FROM weekly_weeks w
-        CROSS JOIN bounds b
-        CROSS JOIN live_active live
-        LEFT JOIN LATERAL (
-            SELECT s.active_users_7d
-            FROM site_daily_stats s, bounds b
-            WHERE s.day >= w.week_start
-              AND s.day < w.week_start + 7
-              AND s.day < b.today_paris
-            ORDER BY s.day DESC
-            LIMIT 1
-        ) snap ON true
-        LEFT JOIN weekly_new_users n ON n.week_start = w.week_start
+        FROM daily_days d
+        LEFT JOIN search_daily_counts k ON k.day = d.day
     ),
-    monthly_months AS (
-        SELECT (date_trunc('month', b.today_paris)::date + make_interval(months => g.i))::date AS month_start
-        FROM bounds b
-        CROSS JOIN generate_series(-5, 0) AS g(i)
+    search_deciles AS (
+        SELECT jsonb_build_object(
+            'accounts', COALESCE(sum(grouped.accounts), 0)::integer,
+            'totalActions', COALESCE(sum(grouped.actions), 0)::integer,
+            'groups', COALESCE(
+                jsonb_agg(
+                    jsonb_build_object(
+                        'rank', grouped.decile,
+                        'accounts', grouped.accounts,
+                        'actions', grouped.actions
+                    )
+                    ORDER BY grouped.decile
+                ),
+                '[]'::jsonb
+            )
+        ) AS data
+        FROM (
+            SELECT
+                ranked.decile,
+                count(*)::integer AS accounts,
+                sum(ranked.actions)::integer AS actions
+            FROM (
+                SELECT
+                    per_user.actions,
+                    ntile(10) OVER (ORDER BY per_user.actions DESC, per_user.user_id) AS decile
+                FROM (
+                    SELECT
+                        user_id,
+                        count(*)::integer AS actions
+                    FROM documents_search_events, bounds b
+                    WHERE user_id IS NOT NULL
+                      AND created_at >= b.start_period
+                    GROUP BY user_id
+                ) per_user
+            ) ranked
+            GROUP BY ranked.decile
+        ) grouped
     ),
-    monthly_new_users AS (
+    mcp_totals AS (
         SELECT
-            date_trunc('month', (u.created_at AT TIME ZONE 'Europe/Paris')::date)::date AS month_start,
-            count(*)::integer AS n
-        FROM users u, bounds b
-        WHERE u.is_active
-          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date >= date_trunc('month', b.today_paris)::date - interval '5 months'
-          AND (u.created_at AT TIME ZONE 'Europe/Paris')::date < date_trunc('month', b.today_paris)::date + interval '1 month'
+            count(*)::integer AS calls,
+            count(*) FILTER (WHERE success)::integer AS success_calls,
+            count(*) FILTER (WHERE NOT success)::integer AS error_calls,
+            count(DISTINCT user_id)::integer AS active_accounts,
+            COALESCE(round(sum(embedding_cost_usd), 6), 0) AS embedding_cost_usd,
+            count(*) FILTER (WHERE error_stage = 'validation')::integer AS validation_errors,
+            count(*) FILTER (WHERE error_stage = 'embedding')::integer AS embedding_errors,
+            count(*) FILTER (WHERE error_stage = 'database')::integer AS database_errors,
+            count(*) FILTER (WHERE truncated)::integer AS truncated_calls,
+            count(*) FILTER (
+                WHERE tool_name = 'semanticSearch'
+                  AND success
+                  AND result_count = 0
+            )::integer AS zero_result_searches
+        FROM mcp_access_log, bounds b
+        WHERE created_at >= b.start_period
+    ),
+    mcp_daily_counts AS (
+        SELECT
+            (created_at AT TIME ZONE 'Europe/Paris')::date AS day,
+            count(*)::integer AS calls
+        FROM mcp_access_log, bounds b
+        WHERE created_at >= b.start_period
         GROUP BY 1
     ),
-    monthly AS (
+    mcp_daily AS (
         SELECT jsonb_agg(
             jsonb_build_object(
-                'monthStart', to_char(m.month_start, 'YYYY-MM-DD'),
-                'activeUsers', CASE
-                    WHEN m.month_start = date_trunc('month', b.today_paris)::date THEN live.month30
-                    ELSE snap.active_users_30d
-                END,
-                'newUsers', COALESCE(n.n, 0)
+                'day', to_char(d.day, 'YYYY-MM-DD'),
+                'calls', COALESCE(c.calls, 0)
             )
-            ORDER BY m.month_start
+            ORDER BY d.day
         ) AS data
-        FROM monthly_months m
-        CROSS JOIN bounds b
-        CROSS JOIN live_active live
-        LEFT JOIN LATERAL (
-            SELECT s.active_users_30d
-            FROM site_daily_stats s, bounds b
-            WHERE s.day >= m.month_start
-              AND s.day < (m.month_start + interval '1 month')::date
-              AND s.day < b.today_paris
-            ORDER BY s.day DESC
-            LIMIT 1
-        ) snap ON true
-        LEFT JOIN monthly_new_users n ON n.month_start = m.month_start
+        FROM daily_days d
+        LEFT JOIN mcp_daily_counts c ON c.day = d.day
+    ),
+    mcp_tools AS (
+        SELECT COALESCE(
+            jsonb_agg(
+                jsonb_build_object(
+                    'tool', grouped.tool_name,
+                    'calls', grouped.calls,
+                    'successCalls', grouped.success_calls,
+                    'medianDurationMs', grouped.median_duration_ms
+                )
+                ORDER BY grouped.calls DESC, grouped.tool_name
+            ),
+            '[]'::jsonb
+        ) AS data
+        FROM (
+            SELECT
+                tool_name,
+                count(*)::integer AS calls,
+                count(*) FILTER (WHERE success)::integer AS success_calls,
+                COALESCE(
+                    round((percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms))::numeric),
+                    0
+                )::integer AS median_duration_ms
+            FROM mcp_access_log, bounds b
+            WHERE created_at >= b.start_period
+            GROUP BY tool_name
+        ) grouped
+    ),
+    mcp_deciles AS (
+        SELECT jsonb_build_object(
+            'accounts', COALESCE(sum(grouped.accounts), 0)::integer,
+            'totalActions', COALESCE(sum(grouped.actions), 0)::integer,
+            'groups', COALESCE(
+                jsonb_agg(
+                    jsonb_build_object(
+                        'rank', grouped.decile,
+                        'accounts', grouped.accounts,
+                        'actions', grouped.actions
+                    )
+                    ORDER BY grouped.decile
+                ),
+                '[]'::jsonb
+            )
+        ) AS data
+        FROM (
+            SELECT
+                ranked.decile,
+                count(*)::integer AS accounts,
+                sum(ranked.actions)::integer AS actions
+            FROM (
+                SELECT
+                    per_user.actions,
+                    ntile(10) OVER (ORDER BY per_user.actions DESC, per_user.user_id) AS decile
+                FROM (
+                    SELECT
+                        user_id,
+                        count(*)::integer AS actions
+                    FROM mcp_access_log, bounds b
+                    WHERE user_id IS NOT NULL
+                      AND created_at >= b.start_period
+                    GROUP BY user_id
+                ) per_user
+            ) ranked
+            GROUP BY ranked.decile
+        ) grouped
+    ),
+    access_totals AS (
+        SELECT
+            COALESCE(sum(access_count), 0)::integer AS accesses,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'page'), 0)::integer AS page_accesses,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'markdown'), 0)::integer AS markdown_downloads,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'source_file'), 0)::integer AS source_file_downloads,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'opds'), 0)::integer AS opds_downloads,
+            COALESCE(
+                sum(access_count) FILTER (WHERE channel IN ('markdown', 'source_file', 'opds')),
+                0
+            )::integer AS downloads,
+            count(DISTINCT node_slug)::integer AS distinct_documents
+        FROM document_access_daily_stats, bounds b
+        WHERE day >= b.start_day
+    ),
+    reading_totals AS (
+        SELECT
+            COALESCE(sum(read_seconds), 0)::integer AS read_seconds,
+            COALESCE(sum(reading_sessions), 0)::integer AS reading_sessions
+        FROM document_reading_daily_stats, bounds b
+        WHERE day >= b.start_day
+    ),
+    document_totals AS (
+        SELECT
+            a.accesses,
+            a.page_accesses,
+            a.markdown_downloads,
+            a.source_file_downloads,
+            a.opds_downloads,
+            a.downloads,
+            a.distinct_documents,
+            (SELECT count(*)::integer FROM hierarchical_content_nodes) AS corpus_documents,
+            (
+                SELECT count(DISTINCT user_id)::integer
+                FROM user_document_access_daily_stats, bounds b
+                WHERE day >= b.start_day
+            ) AS active_accounts,
+            (
+                SELECT count(DISTINCT user_id)::integer
+                FROM user_document_reading_daily_stats, bounds b
+                WHERE day >= b.start_day
+            ) AS reading_active_accounts,
+            r.read_seconds,
+            r.reading_sessions
+        FROM access_totals a, reading_totals r
+    ),
+    document_daily_counts AS (
+        SELECT
+            day,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'page'), 0)::integer AS page,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'markdown'), 0)::integer AS markdown,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'source_file'), 0)::integer AS source_file,
+            COALESCE(sum(access_count) FILTER (WHERE channel = 'opds'), 0)::integer AS opds
+        FROM document_access_daily_stats, bounds b
+        WHERE day >= b.start_day
+        GROUP BY day
+    ),
+    document_daily AS (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'day', to_char(d.day, 'YYYY-MM-DD'),
+                'page', COALESCE(c.page, 0),
+                'markdown', COALESCE(c.markdown, 0),
+                'sourceFile', COALESCE(c.source_file, 0),
+                'opds', COALESCE(c.opds, 0)
+            )
+            ORDER BY d.day
+        ) AS data
+        FROM daily_days d
+        LEFT JOIN document_daily_counts c ON c.day = d.day
+    ),
+    document_access_deciles AS (
+        SELECT jsonb_build_object(
+            'accounts', COALESCE(sum(grouped.accounts), 0)::integer,
+            'totalActions', COALESCE(sum(grouped.actions), 0)::integer,
+            'groups', COALESCE(
+                jsonb_agg(
+                    jsonb_build_object(
+                        'rank', grouped.decile,
+                        'accounts', grouped.accounts,
+                        'actions', grouped.actions
+                    )
+                    ORDER BY grouped.decile
+                ),
+                '[]'::jsonb
+            )
+        ) AS data
+        FROM (
+            SELECT
+                ranked.decile,
+                count(*)::integer AS accounts,
+                sum(ranked.actions)::integer AS actions
+            FROM (
+                SELECT
+                    per_user.actions,
+                    ntile(10) OVER (ORDER BY per_user.actions DESC, per_user.user_id) AS decile
+                FROM (
+                    SELECT
+                        user_id,
+                        sum(access_count)::integer AS actions
+                    FROM user_document_access_daily_stats, bounds b
+                    WHERE day >= b.start_day
+                    GROUP BY user_id
+                ) per_user
+            ) ranked
+            GROUP BY ranked.decile
+        ) grouped
+    ),
+    document_reading_deciles AS (
+        SELECT jsonb_build_object(
+            'accounts', COALESCE(sum(grouped.accounts), 0)::integer,
+            'totalActions', COALESCE(sum(grouped.actions), 0)::integer,
+            'groups', COALESCE(
+                jsonb_agg(
+                    jsonb_build_object(
+                        'rank', grouped.decile,
+                        'accounts', grouped.accounts,
+                        'actions', grouped.actions
+                    )
+                    ORDER BY grouped.decile
+                ),
+                '[]'::jsonb
+            )
+        ) AS data
+        FROM (
+            SELECT
+                ranked.decile,
+                count(*)::integer AS accounts,
+                sum(ranked.actions)::integer AS actions
+            FROM (
+                SELECT
+                    per_user.actions,
+                    ntile(10) OVER (ORDER BY per_user.actions DESC, per_user.user_id) AS decile
+                FROM (
+                    SELECT
+                        user_id,
+                        sum(read_seconds)::integer AS actions
+                    FROM user_document_reading_daily_stats, bounds b
+                    WHERE day >= b.start_day
+                    GROUP BY user_id
+                    HAVING sum(read_seconds) > 0
+                ) per_user
+            ) ranked
+            GROUP BY ranked.decile
+        ) grouped
     )
     SELECT jsonb_build_object(
         'totals', (
             SELECT jsonb_build_object(
                 'totalUsers', total_users,
-                'activeUsers30d', active_users_30d,
+                'activeUsersPeriod', active_users_period,
                 'activeUsersToday', active_users_today,
                 'activeUsersYesterday', active_users_yesterday
             )
             FROM totals
         ),
         'daily', (SELECT COALESCE(data, '[]'::jsonb) FROM daily),
-        'weekly', (SELECT COALESCE(data, '[]'::jsonb) FROM weekly),
-        'monthly', (SELECT COALESCE(data, '[]'::jsonb) FROM monthly)
+        'search', jsonb_build_object(
+            'totals', (
+                SELECT jsonb_build_object(
+                    'searches', searches,
+                    'activeAccounts', active_accounts,
+                    'keywordsSearches', keywords_searches,
+                    'semanticSearches', semantic_searches,
+                    'filterSearches', filter_searches,
+                    'zeroResultSearches', zero_result_searches,
+                    'filterAuthors', filter_authors,
+                    'filterTitle', filter_title,
+                    'filterKind', filter_kind,
+                    'scopeSources', scope_sources,
+                    'scopeDerivatives', scope_derivatives,
+                    'scopeAll', scope_all,
+                    'noMetadataFilter', no_metadata_filter,
+                    'medianDurationMs', median_duration_ms,
+                    'p95DurationMs', p95_duration_ms,
+                    'resultBuckets', jsonb_build_object(
+                        'zero', bucket_zero,
+                        'oneToFive', bucket_one_to_five,
+                        'sixToTwenty', bucket_six_to_twenty,
+                        'moreThanTwenty', bucket_more_than_twenty
+                    )
+                )
+                FROM search_totals
+            ),
+            'daily', (SELECT COALESCE(data, '[]'::jsonb) FROM search_daily),
+            'deciles', (SELECT data FROM search_deciles)
+        ),
+        'mcp', jsonb_build_object(
+            'totals', (
+                SELECT jsonb_build_object(
+                    'calls', calls,
+                    'successCalls', success_calls,
+                    'errorCalls', error_calls,
+                    'activeAccounts', active_accounts,
+                    'embeddingCostUsd', embedding_cost_usd,
+                    'validationErrors', validation_errors,
+                    'embeddingErrors', embedding_errors,
+                    'databaseErrors', database_errors,
+                    'truncatedCalls', truncated_calls,
+                    'zeroResultSearches', zero_result_searches
+                )
+                FROM mcp_totals
+            ),
+            'daily', (SELECT COALESCE(data, '[]'::jsonb) FROM mcp_daily),
+            'tools', (SELECT data FROM mcp_tools),
+            'deciles', (SELECT data FROM mcp_deciles)
+        ),
+        'documents', jsonb_build_object(
+            'totals', (
+                SELECT jsonb_build_object(
+                    'accesses', accesses,
+                    'pageAccesses', page_accesses,
+                    'markdownDownloads', markdown_downloads,
+                    'sourceFileDownloads', source_file_downloads,
+                    'opdsDownloads', opds_downloads,
+                    'downloads', downloads,
+                    'distinctDocuments', distinct_documents,
+                    'corpusDocuments', corpus_documents,
+                    'activeAccounts', active_accounts,
+                    'readingActiveAccounts', reading_active_accounts,
+                    'readSeconds', read_seconds,
+                    'readingSessions', reading_sessions
+                )
+                FROM document_totals
+            ),
+            'daily', (SELECT COALESCE(data, '[]'::jsonb) FROM document_daily),
+            'deciles', jsonb_build_object(
+                'access', (SELECT data FROM document_access_deciles),
+                'reading', (SELECT data FROM document_reading_deciles)
+            )
+        )
     );
 $$;
 
-COMMENT ON FUNCTION get_stats_page_data()
-    IS 'Returns the anonymous /stats page document: active and new account totals, the last 30 days ending today day by day, the last 12 weeks and the last 6 months, with invitation totals per day. Today''s active counts and the current week and month active counts are computed live from user_activity.last_seen_at. Earlier active counts come from site_daily_stats and are null when no daily snapshot exists yet.';
+COMMENT ON FUNCTION get_stats_page_data(integer)
+    IS 'Returns the anonymous /stats page document for 7, 30 or 90 days: active and new account totals and daily series; manual search counters, daily series and deciles; MCP call counters, daily series, per-tool breakdown and deciles; document access counters by channel, daily series, reading time totals and deciles. Deciles use only the per-user counters allowed by usage_visibility and return aggregated groups, never a user identifier.';

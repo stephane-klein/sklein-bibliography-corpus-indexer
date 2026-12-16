@@ -11,7 +11,7 @@ import { getS3Client, getStorageConfig, isStorageConfigured } from "#lib/server/
 export async function findSourceFile({ id, nanoid = null }) {
     if (nanoid) {
         const [file] = await sql`
-            SELECT f.object_key, f.file_name, f.content_type, f.byte_size
+            SELECT f.object_key, f.file_name, f.content_type, f.byte_size, n.slug AS node_slug
               FROM content_node_source_files f
               JOIN hierarchical_content_nodes n ON n.slug = f.node_slug
              WHERE n.nanoid = ${nanoid} AND f.id = ${id}
@@ -21,7 +21,7 @@ export async function findSourceFile({ id, nanoid = null }) {
     }
 
     const [file] = await sql`
-        SELECT f.object_key, f.file_name, f.content_type, f.byte_size
+        SELECT f.object_key, f.file_name, f.content_type, f.byte_size, n.slug AS node_slug
           FROM content_node_source_files f
           JOIN hierarchical_content_nodes n ON n.slug = f.node_slug
          WHERE f.id = ${id}

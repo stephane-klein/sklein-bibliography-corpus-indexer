@@ -247,6 +247,14 @@ The example `access_visibility` has three values: `precise`, `daily` and
 to store; `get_admin_user_activity_page_data` and `get_my_activity_page_data`
 read it to decide what to return.
 
+The optional `usage_visibility` consent (default `none`, values `detailed` and
+`none`) drives the per-user usage counters used for the anonymous deciles on
+`/stats`. `record_manual_search`, `record_document_access` and
+`record_document_reading` store a user identifier only when its effective value
+is `detailed`. The trigger `consent_answers_prune_usage` deletes the per-user
+tables and anonymizes search events when the answer is not `detailed`. See
+[`stats.md`](./stats.md).
+
 ## Custom HTML artifacts
 
 The current scope is the typed `/consent` page. If a project later needs a
