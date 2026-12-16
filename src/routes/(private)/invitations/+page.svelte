@@ -70,10 +70,18 @@
         return status;
     }
 
-    function accountNameDiffers(invitation) {
-        const invitedName = `${invitation.firstname} ${invitation.lastname}`.trim();
+    function invitationTitle(invitation) {
+        const declaredName = [invitation.firstname, invitation.lastname].filter(Boolean).join(" ");
 
-        return invitation.accepted_display_name && invitation.accepted_display_name !== invitedName;
+        return declaredName || invitation.accepted_display_name || invitation.email || "";
+    }
+
+    function accountNameDiffers(invitation) {
+        const declaredName = [invitation.firstname, invitation.lastname].filter(Boolean).join(" ");
+
+        return Boolean(
+            declaredName && invitation.accepted_display_name && invitation.accepted_display_name !== declaredName,
+        );
     }
 
     function statusClass(status) {
@@ -408,8 +416,7 @@
                             <div class="min-w-0">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="text-sm font-semibold text-gray-900">
-                                        {invitation.firstname}
-                                        {invitation.lastname}
+                                        {invitationTitle(invitation)}
                                     </span>
                                     {#if data.moderationEnabled && invitation.approved_at}
                                         <span

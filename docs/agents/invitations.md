@@ -30,7 +30,9 @@ moderator cannot change their own quota.
   including invitation quota changes; the own invitations of an administrator
   are approved at creation.
 - `invitations`: one row per link. It stores the invited person, the granted
-  quota, the moderation fields and the accepted account.
+  quota, the moderation fields and the accepted account. The admin user sync
+  records an already-accepted invitation, with `firstname` and `lastname` NULL
+  and `approved_at` NULL, when a payload declares `invited_by_email`.
 - `invitation_email_sends`: one row per invitation email handed to the SMTP
   server.
 
@@ -63,7 +65,8 @@ query calls it. Do not copy the order into JavaScript.
 
 - `invitation_status(...)` — the status contract.
 - `get_invitations_page_data(_user_id)` — one JSONB document for the inviter
-  page.
+  page. Its recursive tree carries `CYCLE` so a malformed cycle cannot loop.
+  The page uses the display name or email when an invitation has no name pair.
 - `create_invitation(...)` — checks the quota under a row lock, then inserts.
   With moderation it waits for an administrator, unless the inviter is an
   administrator.

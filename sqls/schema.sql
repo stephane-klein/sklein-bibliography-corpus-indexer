@@ -398,8 +398,8 @@ CREATE TABLE invitations (
     id                       BIGINT                   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     token                    TEXT                     NOT NULL UNIQUE DEFAULT generate_nanoid(32),
     inviter_user_id          TEXT                     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    firstname                TEXT                     NOT NULL,
-    lastname                 TEXT                     NOT NULL,
+    firstname                TEXT,
+    lastname                 TEXT,
     email                    TEXT,
     phone                    TEXT,
     locale                   TEXT,
@@ -418,10 +418,16 @@ CREATE TABLE invitations (
     moderated_by_user_id     TEXT                     REFERENCES users(id) ON DELETE SET NULL,
     inviter_notified_at      TIMESTAMP WITH TIME ZONE,
 
-    CONSTRAINT invitations_firstname_not_blank
-        CHECK (BTRIM(firstname) <> ''),
-    CONSTRAINT invitations_lastname_not_blank
-        CHECK (BTRIM(lastname) <> ''),
+    CONSTRAINT invitations_names_pair_check
+        CHECK (
+            (firstname IS NULL AND lastname IS NULL)
+            OR (
+                firstname IS NOT NULL
+                AND lastname IS NOT NULL
+                AND BTRIM(firstname) <> ''
+                AND BTRIM(lastname) <> ''
+            )
+        ),
     CONSTRAINT invitations_email_not_blank
         CHECK (email IS NULL OR BTRIM(email) <> ''),
     CONSTRAINT invitations_phone_not_blank
@@ -482,6 +488,12 @@ COMMENT ON TABLE invitations IS
 COMMENT ON COLUMN invitations.token IS
     'Capability secret carried by the invitation URL and stored in clear so the owner can copy the link again. Only the owner reads it from /invitations.';
 
+COMMENT ON COLUMN invitations.firstname IS
+    'First name entered by the inviter. NULL together with lastname for an accepted invitation recorded by the admin user sync, which has no name pair; display the account display_name or email instead.';
+
+COMMENT ON COLUMN invitations.lastname IS
+    'Last name entered by the inviter. NULL together with firstname for an accepted invitation recorded by the admin user sync; see firstname.';
+
 COMMENT ON COLUMN invitations.locale IS
     'Language chosen by the inviter for the invited account; NULL means no preference and the base locale (en) applies. The accept form can override it for the account.';
 
@@ -501,7 +513,7 @@ COMMENT ON COLUMN invitations.email_requested IS
     'The inviter asked for the invitation email to be sent. When moderation is on, the approval sends it.';
 
 COMMENT ON COLUMN invitations.approved_at IS
-    'Time the invitation was approved: at creation for an administrator, otherwise when a moderator approves it. NULL means the invitation is still waiting or was rejected.';
+    'Time the invitation was approved: at creation for an administrator, otherwise when a moderator approves it. NULL means the invitation is still waiting, was rejected, or was recorded already accepted by the admin user sync.';
 
 COMMENT ON COLUMN invitations.rejected_at IS
     'Time the admin rejected the invitation. A rejected invitation frees its quota slot.';

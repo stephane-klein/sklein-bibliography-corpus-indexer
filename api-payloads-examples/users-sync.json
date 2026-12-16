@@ -4,6 +4,8 @@
       "email": "alice@example.com",
       "display_name": "Alice Admin",
       "password": "password123",
+      "is_admin": true,
+      "invitation_quota": -1,
       "tokens": {
         "upsert": [
           {
@@ -22,7 +24,8 @@
     },
     {
       "email": "jean@example.com",
-      "display_name": "Jean Dupond"
+      "display_name": "Jean Dupond",
+      "invited_by_email": "alice@example.com"
     }
   ],
   "delete": [

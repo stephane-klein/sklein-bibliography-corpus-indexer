@@ -13,11 +13,23 @@ export const userFieldsSchema = object({
     oidc_subject: optional(string()),
 });
 
-// Only the bulk sync endpoint accepts tokens. The single-user create/update
-// endpoints keep using userFieldsSchema, so a `tokens` key sent there is still
-// ignored rather than silently applied to another user.
+// The role fields shared by the admin PATCH endpoint and the bulk sync, so the
+// two contracts cannot drift. The single-user create/update endpoints keep using
+// userFieldsSchema and do not accept them.
+const userRoleFields = {
+    is_active: optional(boolean()),
+    is_admin: optional(boolean()),
+    invitation_quota: optional(pipe(number(), integer(), minValue(-1))),
+};
+
+// Only the bulk sync endpoint accepts tokens and an invitation lineage. The
+// single-user create/update endpoints keep using userFieldsSchema, so a
+// `tokens` or `invited_by_email` key sent there is still ignored rather than
+// silently applied to another user.
 export const userSyncUpsertSchema = object({
     ...userFieldsSchema.entries,
+    ...userRoleFields,
+    invited_by_email: optional(pipe(string(), email())),
     tokens: optional(apiTokenSyncSchema),
 });
 
@@ -28,7 +40,5 @@ export const userPatchSchema = object({
     password: optional(pipe(string(), minLength(8))),
     oidc_issuer: optional(string()),
     oidc_subject: optional(string()),
-    is_active: optional(boolean()),
-    is_admin: optional(boolean()),
-    invitation_quota: optional(pipe(number(), integer(), minValue(-1))),
+    ...userRoleFields,
 });

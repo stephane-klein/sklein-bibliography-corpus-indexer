@@ -1361,7 +1361,7 @@ AS $$
                 END AS kind,
                 CASE
                     WHEN i.accepted_user_id IS NOT NULL THEN accepted_user.display_name
-                    ELSE i.firstname || ' ' || i.lastname
+                    ELSE COALESCE(NULLIF(concat_ws(' ', i.firstname, i.lastname), ''), i.email)
                 END AS label,
                 CASE
                     WHEN i.accepted_user_id IS NOT NULL THEN NULL
@@ -1403,6 +1403,7 @@ AS $$
             WHERE i.inviter_user_id = t.user_id
         ) child
     )
+    CYCLE node_key SET is_cycle USING cycle_path
     SELECT jsonb_build_object(
         'me', (
             SELECT jsonb_build_object(
@@ -1477,6 +1478,7 @@ AS $$
                 'unlimited', t.unlimited
             ) ORDER BY t.path)
             FROM tree t
+            WHERE NOT t.is_cycle
         ), '[]'::jsonb)
     );
 $$;

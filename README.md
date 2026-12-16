@@ -142,9 +142,14 @@ $ pnpm set-invitation-quota --email=user@example.com --quota=5
 $ pnpm set-invitation-quota --email=user@example.com --quota=0
 ```
 
-The admin API also accepts `invitation_quota` in `PATCH /api/v1/admin/users/{id}`
-(`-1` means unlimited). The user upsert (`PUT`) and the bulk sync do not change
-the quota, so a GitOps reconciliation cannot reset it by accident.
+The admin API accepts `invitation_quota` in `PATCH /api/v1/admin/users/{id}`
+(`-1` means unlimited) and in the bulk sync `PUT /api/v1/admin/users/sync`. The
+sync also accepts `is_admin`, `is_active` and `invited_by_email`. An omitted
+role field keeps the stored value on an existing account; declare `false` or
+`0` to take a right back. The single-user upsert (`PUT /api/v1/admin/users`)
+does not accept role fields. See the
+[Helm chart README](./helm/sklein-bibliography-corpus-indexer/README.md#declaring-roles-and-invitation-lineage)
+for the lineage rules.
 
 A moderator (`users.is_admin = true`) can change another user's quota on
 `/admin/users`. The page shows the current quota and the number of active

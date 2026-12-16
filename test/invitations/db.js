@@ -516,6 +516,71 @@ test(
     },
 );
 
+test(
+    "the private tree shows an imported accepted invitation and counts it in the quota",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const inviterId = await createUser(tx, { displayName: "Alice Admin", quota: 2 });
+            const inviteeId = await createUser(tx, { displayName: "Jean Dupond", quota: 0 });
+
+            await tx`
+                INSERT INTO invitations (
+                    inviter_user_id,
+                    accepted_user_id,
+                    email,
+                    accepted_at,
+                    approved_at
+                )
+                VALUES (${inviterId}, ${inviteeId}, 'jean@example.com', now(), NULL)
+            `;
+
+            const [row] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [
+                inviterId,
+            ]);
+            const data = row.data;
+
+            assert.equal(data.me.used, 1);
+            assert.equal(data.me.remaining, 1);
+
+            const imported = data.invitations.find((invitation) => invitation.accepted_display_name === "Jean Dupond");
+            assert.ok(imported);
+            assert.equal(imported.firstname, null);
+            assert.equal(imported.lastname, null);
+            assert.equal(imported.status, "accepted");
+
+            const importedNode = data.tree_nodes.find((node) => node.node_key === `user:${inviteeId}`);
+            assert.equal(importedNode.label, "Jean Dupond");
+        });
+    },
+);
+
+test("the private tree stops at a cycle in stored invitations", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`SET LOCAL statement_timeout = '5s'`;
+
+        const aId = await createUser(tx, { displayName: "A User", quota: 5 });
+        const bId = await createUser(tx, { displayName: "B User", quota: 5 });
+
+        await tx`
+            INSERT INTO invitations (inviter_user_id, accepted_user_id, firstname, lastname, accepted_at, approved_at)
+            VALUES (${aId}, ${bId}, 'B', 'User', now(), now())
+        `;
+        await tx`
+            INSERT INTO invitations (inviter_user_id, accepted_user_id, firstname, lastname, accepted_at, approved_at)
+            VALUES (${bId}, ${aId}, 'A', 'User', now(), now())
+        `;
+
+        const [row] = await tx.unsafe(`SELECT get_invitations_page_data(_user_id => $1::text) AS data`, [aId]);
+
+        assert.equal(row.data.tree_nodes.length, 3);
+        assert.equal(
+            row.data.tree_nodes.some((node) => node.kind === "user" && node.label === "A User"),
+            false,
+        );
+    });
+});
+
 test("get_admin_users_page_data returns quotas and active invitation counts", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const adminId = await createUser(tx, {

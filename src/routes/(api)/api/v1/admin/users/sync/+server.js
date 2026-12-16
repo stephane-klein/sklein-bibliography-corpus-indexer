@@ -9,6 +9,9 @@ const MAX_BATCH_SIZE = 1000;
 function conflictDetail(err) {
     if (err.constraint_name === "users_email_key") return "A user with this email already exists";
     if (err.constraint_name === "idx_users_oidc") return "A user with this OIDC pair already exists";
+    if (err.constraint_name === "idx_invitations_accepted_user_id") {
+        return "A user can have at most one accepted invitation";
+    }
     return "A token with this name or value already exists";
 }
 
@@ -26,7 +29,10 @@ async function applyUserSync(tx, plan) {
             display_name,
             password_hash,
             oidc_issuer,
-            oidc_subject
+            oidc_subject,
+            is_admin,
+            is_active,
+            invitation_quota
         )
         SELECT
             x."userId",
@@ -34,7 +40,10 @@ async function applyUserSync(tx, plan) {
             x."displayName",
             x."passwordHash",
             x."oidcIssuer",
-            x."oidcSubject"
+            x."oidcSubject",
+            x."isAdmin",
+            x."isActive",
+            x."invitationQuota"
         FROM jsonb_to_recordset(${tx.json(plan.userInserts)}::jsonb)
              AS x(
                  "userId" text,
@@ -42,7 +51,10 @@ async function applyUserSync(tx, plan) {
                  "displayName" text,
                  "passwordHash" text,
                  "oidcIssuer" text,
-                 "oidcSubject" text
+                 "oidcSubject" text,
+                 "isAdmin" boolean,
+                 "isActive" boolean,
+                 "invitationQuota" int
              )
     `;
 
@@ -51,14 +63,20 @@ async function applyUserSync(tx, plan) {
         SET display_name  = x."displayName",
             password_hash = x."passwordHash",
             oidc_issuer   = x."oidcIssuer",
-            oidc_subject  = x."oidcSubject"
+            oidc_subject  = x."oidcSubject",
+            is_admin         = x."isAdmin",
+            is_active        = x."isActive",
+            invitation_quota = x."invitationQuota"
         FROM jsonb_to_recordset(${tx.json(plan.userUpdates)}::jsonb)
              AS x(
                  email text,
                  "displayName" text,
                  "passwordHash" text,
                  "oidcIssuer" text,
-                 "oidcSubject" text
+                 "oidcSubject" text,
+                 "isAdmin" boolean,
+                 "isActive" boolean,
+                 "invitationQuota" int
              )
         WHERE u.email = x.email
     `;
@@ -103,6 +121,41 @@ async function applyUserSync(tx, plan) {
     await tx`
         DELETE FROM api_tokens
         WHERE id = ANY(${plan.tokenDeletes}::text[])
+    `;
+
+    // An imported lineage row is an already-accepted invitation. It has no
+    // name pair because the payload does not carry one, and approved_at
+    // stays NULL so it never appears in the moderation history. The
+    // accepted at time is the invitee account creation time when known.
+    await tx`
+        INSERT INTO invitations (
+            inviter_user_id,
+            accepted_user_id,
+            firstname,
+            lastname,
+            email,
+            created_at,
+            expires_at,
+            accepted_at,
+            granted_invitation_quota
+        )
+        SELECT
+            x."inviterUserId",
+            x."acceptedUserId",
+            NULL,
+            NULL,
+            x.email,
+            COALESCE(x."acceptedAt", now()),
+            COALESCE(x."acceptedAt", now()) + INTERVAL '15 days',
+            COALESCE(x."acceptedAt", now()),
+            0
+        FROM jsonb_to_recordset(${tx.json(plan.lineageCreates)}::jsonb)
+             AS x(
+                 "inviterUserId" text,
+                 "acceptedUserId" text,
+                 email text,
+                 "acceptedAt" timestamptz
+             )
     `;
 
     await tx`
@@ -186,7 +239,9 @@ export async function PUT(event) {
         const { summary, rawTokens, users } = await sql.begin(async (tx) => {
             const emails = [...upsertEmailSet, ...deleteEmails];
             const existingRows = await tx`
-                SELECT id, email, password_hash FROM users WHERE email IN ${tx(emails)}
+                SELECT id, email, password_hash, is_admin, is_active, invitation_quota, created_at
+                FROM users
+                WHERE email IN ${tx(emails)}
             `;
             const existingByEmail = new Map(existingRows.map((row) => [row.email, row]));
 
@@ -238,12 +293,80 @@ export async function PUT(event) {
                 existingTokenRows.map((row) => [`${row.user_id}\u0000${row.name}`, row]),
             );
 
+            const invitedByEmails = [
+                ...new Set(preparedUpsertItems.map((item) => item.invitedByEmail).filter(Boolean)),
+            ];
+            const inviteeEmailsWithDeletedInviter = invitedByEmails.filter((email) => seenDeleteEmails.has(email));
+            if (inviteeEmailsWithDeletedInviter.length > 0) {
+                throw new SyncError(
+                    422,
+                    `invited_by_email references a user deleted in the same batch: ${inviteeEmailsWithDeletedInviter[0]}`,
+                );
+            }
+
+            // The inviter may be created or updated in this batch, so its id is
+            // already in userIdByEmail. Load the other inviters before the plan.
+            const inviterEmailsOutsideBatch = invitedByEmails.filter((email) => !userIdByEmail.has(email));
+            const inviterRows =
+                inviterEmailsOutsideBatch.length > 0
+                    ? await tx`
+                          SELECT id, email FROM users WHERE email IN ${tx(inviterEmailsOutsideBatch)}
+                      `
+                    : [];
+            const inviterIdByEmail = new Map([
+                ...invitedByEmails
+                    .filter((email) => userIdByEmail.has(email))
+                    .map((email) => [email, userIdByEmail.get(email)]),
+                ...inviterRows.map((row) => [row.email, row.id]),
+            ]);
+
+            const acceptedRows =
+                userIds.length > 0
+                    ? await tx`
+                          SELECT accepted_user_id, inviter_user_id
+                          FROM invitations
+                          WHERE accepted_user_id IN ${tx(userIds)}
+                      `
+                    : [];
+            const existingAcceptedByUserId = new Map(
+                acceptedRows.map((row) => [row.accepted_user_id, row.inviter_user_id]),
+            );
+
+            // Follow the existing parent edges above the declared inviters so
+            // planUserSync can refuse an edge that would close a cycle.
+            const inviterIds = [
+                ...new Set(invitedByEmails.map((email) => inviterIdByEmail.get(email)).filter(Boolean)),
+            ];
+            const ancestorRows =
+                inviterIds.length > 0
+                    ? await tx.unsafe(
+                          `WITH RECURSIVE ancestors AS (
+                               SELECT accepted_user_id, inviter_user_id
+                               FROM invitations
+                               WHERE accepted_user_id = ANY($1::text[])
+                               UNION
+                               SELECT i.accepted_user_id, i.inviter_user_id
+                               FROM invitations i
+                               JOIN ancestors a ON i.accepted_user_id = a.inviter_user_id
+                           )
+                           SELECT accepted_user_id, inviter_user_id
+                           FROM ancestors`,
+                          [inviterIds],
+                      )
+                    : [];
+            const ancestorParentByUserId = new Map(
+                ancestorRows.map((row) => [row.accepted_user_id, row.inviter_user_id]),
+            );
+
             const plan = planUserSync({
                 items: preparedUpsertItems,
                 userIdByEmail,
                 deleteEmails,
                 existingUsers: existingByEmail,
                 existingTokens: existingTokenByUserAndName,
+                inviterIdByEmail,
+                existingAcceptedByUserId,
+                ancestorParentByUserId,
             });
 
             await applyUserSync(tx, plan);
@@ -261,6 +384,7 @@ export async function PUT(event) {
                 created: summary.created,
                 updated: summary.updated,
                 deleted: summary.deleted,
+                lineages: summary.lineages,
                 tokens: summary.tokens,
                 raw_tokens: rawTokens,
                 users,
