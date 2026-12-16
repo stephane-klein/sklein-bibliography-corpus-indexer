@@ -2,6 +2,7 @@
 title: Confidentialité
 lang: fr
 visibility: public
+slides: privacy
 footer: true
 order: 15
 author: John Doe

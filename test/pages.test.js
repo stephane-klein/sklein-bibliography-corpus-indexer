@@ -154,6 +154,36 @@ Body.
     assert.equal(parsed.readingMinutes, null);
 });
 
+test("parsePageSource reads the optional slideshow slug", () => {
+    const source = `---
+title: Confidentialité
+lang: fr
+visibility: public
+slides: privacy
+---
+
+Body.
+`;
+    const parsed = parsePageSource("fr/privacy.md", source);
+
+    assert.equal(parsed.slides, "privacy");
+    assert.equal(parsePageSource("fr/privacy.md", source.replace("slides: privacy\n", "")).slides, null);
+});
+
+test("parsePageSource rejects an invalid slideshow slug", () => {
+    const source = `---
+title: Confidentialité
+lang: fr
+visibility: public
+slides: "Not Valid"
+---
+
+Body.
+`;
+
+    assert.equal(parsePageSource("fr/privacy.md", source), null);
+});
+
 test("parsePageSource rejects an empty author, an invalid day or a bad reading time", () => {
     const pageWith = (field) => `---\ntitle: About\nlang: en\nvisibility: public\n${field}\n---\n\nBody.\n`;
 

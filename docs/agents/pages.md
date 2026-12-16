@@ -28,6 +28,7 @@ Every file starts with YAML frontmatter:
 | `title`           | yes      | Page title and footer label                                          |
 | `lang`            | yes      | `en` or `fr`; it must match the key folder                           |
 | `visibility`      | yes      | `public` or `authenticated`                                          |
+| `slides`          | no       | Slideshow slug linked from the page; no link when absent             |
 | `footer`          | no       | `true` adds the page to the footer, default `false`                  |
 | `order`           | no       | Footer order, lowest first, default `0`                              |
 | `author`          | no       | Author name shown in the page header                                 |
@@ -42,6 +43,7 @@ type: page
 title: À propos
 lang: fr
 visibility: public
+slides: presentation
 footer: true
 order: 10
 author: Stéphane Klein
@@ -54,7 +56,10 @@ Texte de la page.
 
 The page header shows the author, an avatar with the author's initials, then the
 publication day and the reading time when the frontmatter provides them. A page
-without `author` shows no header.
+without `author` shows no byline.
+
+When the page frontmatter sets `slides`, the header shows a link to
+`/slides/<slug>/`. The link is in the page, not in the footer.
 
 An invalid file is logged and skipped. The route then returns 404.
 
@@ -82,10 +87,10 @@ There are two key forms:
   names the slideshow URL. With `slug: about`, the URL is `/slides/about/`.
   The slug may differ from the folder; for example `slug: presentation` gives
   `/slides/presentation/` while the slideshow stays attached to `about`.
-- `fr/foobar.md` with `type: slide` is a standalone slideshow. Its URL comes
-  from the frontmatter `slug`, not from the file name. It has no page unless the
-  frontmatter carries `page: about`. The page URL `/foobar/` returns 404 because
-  the document is not a page.
+- A flat file such as `fr/presentation.md` with `type: slide` is a standalone
+  slideshow. Its URL comes from the frontmatter `slug`, not from the file name.
+  It has no page unless the frontmatter carries `page: about`. The page URL
+  `/presentation/` returns 404 because the document is not a page.
 
 The body holds the slides, separated by a `---` line with a blank line before
 and after:
@@ -114,7 +119,8 @@ A `---` inside a fenced code block does not split the slideshow. A Setext
 heading (`Title` followed by `---`) is not a separator either, because it has no
 blank line before the rule.
 
-The footer shows the page links only. It does not show a link to a slideshow.
+The footer shows the page links only. It does not show a link to a slideshow. A
+page shows its slideshow link only when its frontmatter sets `slides`.
 
 The Close button uses `return_url` first, then a valid `?return=` query, then
 `/<page>/`, then `/`.
@@ -218,11 +224,12 @@ $ mise run upload-dev-pages -- --dry-run
 $ mise run upload-dev-pages path/to/pages -- --dry-run
 ```
 
-The fixtures cover `/about/`, `/mentions-legales/`, `/espace-membres/` and
-`/colophon/`. Sign in to read `/espace-membres/`; an anonymous visitor gets the
-403 message. They also include both slideshow forms: `fr/about/slides.md` and
-`en/about/slides.md` are attached to the About page, and `fr/foobar.md` is a
-standalone slideshow at `/slides/foobar/`.
+The fixtures cover `/about/`, `/privacy/`, `/mentions-legales/`,
+`/espace-membres/` and `/colophon/`. Sign in to read `/espace-membres/`; an
+anonymous visitor gets the 403 message. They also include the attached slideshow
+form: `fr/about/slides.md` and `en/about/slides.md` are attached to the About
+page, and `fr/privacy/slides.md` is attached to the Privacy page and linked from
+the French Privacy page through `slides: privacy`.
 
 ## Troubleshooting
 
@@ -232,6 +239,8 @@ standalone slideshow at `/slides/foobar/`.
   `rustfs` pod and the `rustfs-init` Job.
 - **The footer shows no dynamic page** — set `footer: true` in the frontmatter,
   then check that the file is in the pages bucket.
+- **A page shows no slideshow link** — set `slides: <slug>` in the page
+  frontmatter, where `<slug>` is the slideshow `slug`.
 - **The footer shows a page in the other language** — the slug is missing in the
   current language. Add the same slug under the current language folder.
 - **A page or slideshow change does not appear** — the cache is still warm. Call

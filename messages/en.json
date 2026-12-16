@@ -28,6 +28,7 @@
   "pages_login_cta": "Sign in",
   "page_published_on": "Published on {date}",
   "page_reading_time": "{minutes} min read",
+  "page_slides_link": "Open slides",
   "login_title": "Sign in",
   "login_email_label": "Email",
   "login_password_label": "Password",

@@ -28,6 +28,7 @@ export async function load({ params, locals }) {
             title: page.title,
             lang: page.lang,
             html: page.html,
+            slides: page.slides,
             author: page.author,
             publishedLabel: page.publishedAt === null ? null : formatDay(page.publishedAt, locale),
             readingMinutes: page.readingMinutes,
