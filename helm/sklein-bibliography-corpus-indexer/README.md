@@ -66,6 +66,13 @@ Never enable the seed in production.
 
 ## How it works
 
+### Job worker
+
+The chart sets `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE` on the web
+container. The default `worker.mode` is `in-process`, so the web pod also runs
+the PostgreSQL job queue worker. Set `worker.mode` to an empty string to disable
+it.
+
 ### RustFS object storage
 
 The chart deploys RustFS in single-node single-disk mode. It stores the EPUB and

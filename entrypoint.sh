@@ -26,6 +26,10 @@ case "$COMMAND" in
         shift
         exec node $_NODE_FLAGS src/create-api-token.js "$@"
         ;;
+    worker)
+        node $_NODE_FLAGS src/migrate.js
+        exec node $_NODE_FLAGS src/worker.js
+        ;;
     serve|"")
         node $_NODE_FLAGS src/migrate.js
         exec node $_NODE_FLAGS /app/build/index.js

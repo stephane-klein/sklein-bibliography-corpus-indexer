@@ -46,6 +46,12 @@ proxy_port = 8025
 ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT1/readyz", timeout = "30s" }
 auto = ["stop"]
 
+[daemons.worker]
+run = "pnpm worker"
+stop_signal = { signal = "SIGTERM", timeout = "30s" }
+depends = ["migrate"]
+auto = ["stop"]
+
 [daemons.webapp]
 run = "fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
 stop_signal = { signal = "SIGTERM", timeout = "10s" }

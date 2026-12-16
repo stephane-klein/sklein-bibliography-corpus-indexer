@@ -234,7 +234,7 @@ rule: it comes from the YAML and is resolved per locale. The `access_visibility`
 Agent knowledge is split into three layers: `AGENTS.md` for always-on rules,
 `.agents/skills/` for procedures, and `docs/agents/` for reference. Architecture
 decisions live in `docs/decisions/`. See
-[`docs/agents/agent-documentation.md`](docs/agents/agent-documentation.md).
+[`docs/agents/agent-documentation.md`](docs/agents/agent-documentation.md). Job handlers must be idempotent; the web process starts a worker only with `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE=in-process`; the nominal worker is `entrypoint.sh worker`. See [`docs/agents/jobs.md`](docs/agents/jobs.md).
 
 - [`docs/agents/`](docs/agents/) — operational snapshots of subsystems, loaded on demand
 - [`docs/decisions/`](docs/decisions/) — architecture decision records

@@ -22,6 +22,7 @@ import { sql } from "#lib/server/pg.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
 import { runWithMetrics as runWithS3Metrics, summarize as summarizeS3Metrics } from "#lib/server/s3-metrics.js";
 import { installShutdown } from "#lib/server/lifecycle.js";
+import { startJobWorker } from "#lib/server/jobs/worker.js";
 import { logAutheliaConfig } from "#lib/server/auth/oidc.js";
 import { problem } from "#lib/server/problem.js";
 import { verifySmtpConnection } from "#lib/server/email/mailer.js";
@@ -30,6 +31,16 @@ export const init = async () => {
     installShutdown({ dev });
     logAutheliaConfig();
     verifySmtpConnection();
+
+    if (process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE === "in-process") {
+        startJobWorker()
+            .then((worker) => {
+                logger.info({ workerId: worker.workerId }, "Job worker started in the web process");
+            })
+            .catch((error) => {
+                logger.error({ error }, "Failed to start the job worker");
+            });
+    }
 
     // An invalid mounted file stops the process at boot, before the first
     // request. The listener then reloads every change written in the database.

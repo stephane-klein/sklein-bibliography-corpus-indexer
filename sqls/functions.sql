@@ -3320,3 +3320,274 @@ $$;
 
 COMMENT ON FUNCTION set_content_chunk_start_seconds(TEXT, JSONB)
     IS 'Set content_chunks.start_seconds for one Markdown document from a JSON array of {chunk_index, start_seconds}, without touching content or embeddings.';
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Job queue
+-- Called by src/lib/server/jobs/worker.js. Server code inserts into `jobs`
+-- directly; the AFTER INSERT trigger wakes the workers.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+CREATE OR REPLACE FUNCTION claim_job(_worker_id text)
+RETURNS SETOF jobs
+LANGUAGE sql
+AS $$
+    WITH next_job AS (
+        SELECT id
+        FROM jobs
+        WHERE state = 'pending'
+          AND run_at <= now()
+          AND attempts < max_attempts
+        ORDER BY run_at, id
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+    )
+    UPDATE jobs
+    SET state = 'running',
+        attempts = attempts + 1,
+        started_at = now(),
+        locked_at = now(),
+        locked_by = _worker_id
+    FROM next_job
+    WHERE jobs.id = next_job.id
+    RETURNING jobs.*;
+$$;
+
+COMMENT ON FUNCTION claim_job(text)
+    IS 'Claims the oldest due pending job for one worker, or returns no row.';
+
+CREATE OR REPLACE FUNCTION complete_job(
+    _id bigint,
+    _worker_id text,
+    _attempts integer,
+    _result jsonb DEFAULT NULL
+) RETURNS boolean
+LANGUAGE sql
+AS $$
+    WITH completed AS (
+        UPDATE jobs
+        SET state = 'succeeded',
+            result = _result,
+            finished_at = now(),
+            locked_at = NULL,
+            locked_by = NULL
+        WHERE id = _id
+          AND state = 'running'
+          AND locked_by = _worker_id
+          AND attempts = _attempts
+        RETURNING 1
+    )
+    SELECT EXISTS (SELECT 1 FROM completed);
+$$;
+
+COMMENT ON FUNCTION complete_job(bigint, text, integer, jsonb)
+    IS 'Marks a running job succeeded; returns false when the worker no longer owns that attempt.';
+
+CREATE OR REPLACE FUNCTION fail_job(
+    _id bigint,
+    _worker_id text,
+    _attempts integer,
+    _error text,
+    _retry_at timestamp with time zone
+) RETURNS text
+LANGUAGE sql
+AS $$
+    WITH failed AS (
+        UPDATE jobs
+        SET state = CASE
+                WHEN attempts >= max_attempts THEN 'failed'
+                ELSE 'pending'
+            END,
+            run_at = CASE
+                WHEN attempts >= max_attempts THEN run_at
+                ELSE COALESCE(_retry_at, now())
+            END,
+            last_error = left(_error, 2000),
+            started_at = CASE
+                WHEN attempts >= max_attempts THEN started_at
+                ELSE NULL
+            END,
+            locked_at = NULL,
+            locked_by = NULL,
+            finished_at = CASE
+                WHEN attempts >= max_attempts THEN now()
+                ELSE NULL
+            END
+        WHERE id = _id
+          AND state = 'running'
+          AND locked_by = _worker_id
+          AND attempts = _attempts
+        RETURNING state
+    )
+    SELECT state FROM failed;
+$$;
+
+COMMENT ON FUNCTION fail_job(bigint, text, integer, text, timestamp with time zone)
+    IS 'Marks a running job failed; returns pending for a retry or failed when attempts are exhausted.';
+
+CREATE OR REPLACE FUNCTION heartbeat_job(
+    _id bigint,
+    _worker_id text
+) RETURNS boolean
+LANGUAGE sql
+AS $$
+    WITH touched AS (
+        UPDATE jobs
+        SET locked_at = now()
+        WHERE id = _id
+          AND state = 'running'
+          AND locked_by = _worker_id
+        RETURNING 1
+    )
+    SELECT EXISTS (SELECT 1 FROM touched);
+$$;
+
+COMMENT ON FUNCTION heartbeat_job(bigint, text)
+    IS 'Refreshes the lock of a running job; returns false when the worker no longer owns it.';
+
+CREATE OR REPLACE FUNCTION requeue_expired_jobs(
+    _locked_before timestamp with time zone
+) RETURNS TABLE (id bigint, state text)
+LANGUAGE sql
+AS $$
+    UPDATE jobs
+    SET state = CASE
+            WHEN attempts >= max_attempts THEN 'failed'
+            ELSE 'pending'
+        END,
+        run_at = CASE
+            WHEN attempts >= max_attempts THEN run_at
+            ELSE now()
+        END,
+        last_error = COALESCE(last_error, 'worker lock expired'),
+        started_at = CASE
+            WHEN attempts >= max_attempts THEN started_at
+            ELSE NULL
+        END,
+        locked_at = NULL,
+        locked_by = NULL,
+        finished_at = CASE
+            WHEN attempts >= max_attempts THEN now()
+            ELSE NULL
+        END
+    WHERE state = 'running'
+      AND locked_at < _locked_before
+    RETURNING jobs.id, jobs.state;
+$$;
+
+COMMENT ON FUNCTION requeue_expired_jobs(timestamp with time zone)
+    IS 'Releases jobs whose heartbeat stopped; safe to run from several workers at once.';
+
+CREATE OR REPLACE FUNCTION stop_job(_id bigint)
+RETURNS text
+LANGUAGE sql
+AS $$
+    WITH stopped AS (
+        UPDATE jobs
+        SET state = 'failed',
+            last_error = 'stopped by an operator',
+            locked_at = NULL,
+            locked_by = NULL,
+            finished_at = now()
+        WHERE id = _id
+          AND state IN ('pending', 'running')
+        RETURNING state
+    )
+    SELECT state FROM stopped;
+$$;
+
+COMMENT ON FUNCTION stop_job(bigint)
+    IS 'Stops a pending or running job and marks it failed; returns the new state, or no row when the job was already finished.';
+
+CREATE OR REPLACE FUNCTION enqueue_due_scheduled_task(
+    _name text,
+    _expected_next_run_at timestamp with time zone,
+    _next_run_at timestamp with time zone
+) RETURNS bigint
+LANGUAGE sql
+AS $$
+    WITH claimed AS (
+        UPDATE scheduled_tasks
+        SET next_run_at = _next_run_at,
+            last_occurrence_at = _expected_next_run_at
+        WHERE name = _name
+          AND next_run_at = _expected_next_run_at
+        RETURNING kind, payload, _expected_next_run_at AS run_at
+    )
+    INSERT INTO jobs (kind, payload, run_at)
+    SELECT kind, payload, run_at FROM claimed
+    RETURNING id;
+$$;
+
+COMMENT ON FUNCTION enqueue_due_scheduled_task(text, timestamp with time zone, timestamp with time zone)
+    IS 'Atomically advances one schedule and enqueues its occurrence; the compare-and-swap prevents duplicates.';
+
+CREATE OR REPLACE FUNCTION register_scheduled_task(
+    _name text,
+    _kind text,
+    _cron text,
+    _timezone text,
+    _payload jsonb,
+    _next_run_at timestamp with time zone
+) RETURNS void
+LANGUAGE sql
+AS $$
+    INSERT INTO scheduled_tasks (
+        name,
+        kind,
+        cron,
+        timezone,
+        payload,
+        next_run_at
+    )
+    VALUES (
+        _name,
+        _kind,
+        _cron,
+        _timezone,
+        _payload,
+        _next_run_at
+    )
+    ON CONFLICT (name) DO UPDATE
+    SET kind = EXCLUDED.kind,
+        cron = EXCLUDED.cron,
+        timezone = EXCLUDED.timezone,
+        payload = EXCLUDED.payload,
+        next_run_at = CASE
+            WHEN scheduled_tasks.cron IS DISTINCT FROM EXCLUDED.cron
+              OR scheduled_tasks.timezone IS DISTINCT FROM EXCLUDED.timezone
+            THEN EXCLUDED.next_run_at
+            ELSE scheduled_tasks.next_run_at
+        END
+    WHERE scheduled_tasks.kind IS DISTINCT FROM EXCLUDED.kind
+       OR scheduled_tasks.cron IS DISTINCT FROM EXCLUDED.cron
+       OR scheduled_tasks.timezone IS DISTINCT FROM EXCLUDED.timezone
+       OR scheduled_tasks.payload IS DISTINCT FROM EXCLUDED.payload;
+$$;
+
+COMMENT ON FUNCTION register_scheduled_task(text, text, text, text, jsonb, timestamp with time zone)
+    IS 'Upserts a schedule from the worker definition; preserves next_run_at when the expression did not change.';
+
+CREATE OR REPLACE FUNCTION delete_scheduled_tasks_except(_names text[])
+RETURNS integer
+LANGUAGE sql
+AS $$
+    WITH deleted AS (
+        DELETE FROM scheduled_tasks
+        WHERE NOT (name = ANY(_names))
+        RETURNING 1
+    )
+    SELECT count(*)::int FROM deleted;
+$$;
+
+COMMENT ON FUNCTION delete_scheduled_tasks_except(text[])
+    IS 'Removes schedules that are no longer defined in the worker; returns the number deleted.';
+
+CREATE OR REPLACE FUNCTION trigger_jobs_after_insert_notify()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM pg_notify('jobs_ready', '');
+    RETURN NEW;
+END;
+$$;

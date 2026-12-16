@@ -34,6 +34,11 @@ consent:
   config: {}
   existingConfigMap: ""
 
+# Job worker. `in-process` starts the worker inside the web process. Leave
+# empty to start no worker in the web process.
+worker:
+  mode: in-process
+
 app:
   image:
     repository: ghcr.io/stephane-klein/sklein-bibliography-corpus-indexer

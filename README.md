@@ -370,6 +370,13 @@ variable is unset or empty.
     maximum length of one `vectorize()` text. Default `2000`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_LARGE_RESULT_ROWS` — row count
     that triggers the large-result warning. Default `50`.
+- **Jobs**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE` — set to `in-process` to
+    start the job worker inside the web process. Default empty.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_HEARTBEAT_SECONDS` — heartbeat
+    interval while a job runs. Default `30`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_LOCK_TIMEOUT_SECONDS` — delay before
+    a stopped heartbeat is recovered. Default `120`.
 - **Runtime**
   - `NODE_ENV` — `production` switches the logs from `debug` to `info` and marks
     the session cookie `Secure`. No default; any other value behaves like
@@ -381,6 +388,22 @@ variable is unset or empty.
   - `ADDRESS_HEADER` — header that carries the client IP (adapter-node). No
     default; set it to `x-forwarded-for` behind a reverse proxy so the login
     throttle sees the real client IP.
+
+### Jobs and cron
+
+The queue is stored in PostgreSQL. See
+[ADR 012](docs/decisions/2026-12_012-postgresql-job-queue.md) and
+[`docs/agents/jobs.md`](docs/agents/jobs.md).
+
+The web process starts no worker by default. The Helm chart sets `worker.mode` to
+`in-process`, so the deployed web pod runs the worker. Outside the chart, set
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE=in-process` on the web process.
+For a separate worker, run `pnpm worker` in development or `entrypoint.sh worker`
+in production. In development, `pitchfork start worker` starts the same daemon.
+
+Handlers are declared in `src/lib/server/jobs/handlers.js` and cron schedules in
+`src/lib/server/jobs/schedules.js`. No cron task is defined yet. Call `enqueueJob`
+from server code; there is no jobs REST endpoint.
 
 ### Command-line client
 

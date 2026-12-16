@@ -269,8 +269,8 @@ them.
 
 ### Exceptions to rule 1 — Compose instead of looping
 
-No approved exception today. A long-running loop that reads an unbounded stream
-would be one; the project has none.
+- **Long-running loop** — `src/lib/server/jobs/worker.js` (`runLoop`). The
+  worker reads an unbounded stream of jobs and exits on shutdown.
 
 ### Exceptions to rule 2 — Do not mutate
 

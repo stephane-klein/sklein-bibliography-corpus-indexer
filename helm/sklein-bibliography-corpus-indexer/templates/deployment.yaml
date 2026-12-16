@@ -101,6 +101,8 @@ spec:
               value: {{ .Values.invitations.enabled | quote }}
             - name: INVITATIONS_MODERATION_ENABLED
               value: {{ .Values.invitationsModeration.enabled | quote }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE
+              value: {{ .Values.worker.mode | quote }}
             {{- if .Values.consent.enabled }}
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG
               value: /etc/sklein-bibliography-corpus-indexer/consent.yaml

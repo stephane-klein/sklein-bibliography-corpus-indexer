@@ -79,8 +79,8 @@ to stop early.
 logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
 `password_reset_tokens`, `magic_link_tokens`, `collections`, `collection_items`,
 `consent_config_versions`, `consent_answers`, `user_activity`,
-`consent_activity`, `activity_visits`, `activity_presence`, `activity_days` and
-`activity_admin_views`.
+`consent_activity`, `activity_visits`, `activity_presence`, `activity_days`,
+`activity_admin_views`, `jobs` and `scheduled_tasks`.
 
 `content_node_source_files` stays logged too, as an exception (ADR 006). It
 links a book to its EPUB/PDF objects in RustFS. A permanent table cannot

@@ -1,0 +1,342 @@
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+
+import { logger } from "#lib/server/logger.js";
+import { onShutdown } from "#lib/server/lifecycle.js";
+import { JOB_HANDLERS } from "./handlers.js";
+import { SCHEDULES } from "./schedules.js";
+import { nextRetryAt, nextScheduledRun } from "./time.js";
+import { sql } from "#lib/server/pg.js";
+
+const DEFAULT_HEARTBEAT_MS = 30_000;
+const DEFAULT_LOCK_TIMEOUT_MS = 120_000;
+const DEFAULT_POLL_MS = 5_000;
+const SCHEDULER_TICK_MS = 30_000;
+const RECOVERY_TICK_MS = 60_000;
+const SCHEDULER_BATCH_SIZE = 20;
+const SHUTDOWN_GRACE_MS = 5_000;
+
+function readSecondsEnv(name, fallbackMs) {
+    const raw = process.env[name];
+
+    if (raw === undefined) return fallbackMs;
+
+    const seconds = Number(raw);
+
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : fallbackMs;
+}
+
+function createWorkerId() {
+    return `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
+}
+
+function getState() {
+    return (globalThis["job-worker.state"] ??= {
+        running: false,
+        workerId: null,
+        stop: null,
+        current: null,
+    });
+}
+
+function withTimeout(promise, ms) {
+    let timer;
+
+    return Promise.race([
+        promise,
+        new Promise((resolve) => {
+            timer = setTimeout(resolve, ms);
+        }),
+    ]).finally(() => clearTimeout(timer));
+}
+
+function createWakeSignal() {
+    let resolveWait = null;
+
+    return {
+        notify() {
+            resolveWait?.();
+        },
+        wait(ms, signal) {
+            return new Promise((resolve) => {
+                let settled = false;
+                const finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    signal.removeEventListener("abort", finish);
+                    resolveWait = null;
+                    resolve();
+                };
+                const timer = setTimeout(finish, ms);
+
+                resolveWait = finish;
+                signal.addEventListener("abort", finish, { once: true });
+
+                if (signal.aborted) finish();
+            });
+        },
+    };
+}
+
+export async function startJobWorker(options = {}) {
+    const state = getState();
+
+    if (state.running) return state;
+
+    const workerId = options.workerId ?? createWorkerId();
+    const heartbeatMs =
+        options.heartbeatMs ??
+        readSecondsEnv("SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_HEARTBEAT_SECONDS", DEFAULT_HEARTBEAT_MS);
+    const lockTimeoutMs =
+        options.lockTimeoutMs ??
+        readSecondsEnv("SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_LOCK_TIMEOUT_SECONDS", DEFAULT_LOCK_TIMEOUT_MS);
+    const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+    const abort = new AbortController();
+    const wake = createWakeSignal();
+    const listen = await sql.listen("jobs_ready", () => wake.notify());
+
+    try {
+        await syncSchedules();
+        await requeueExpiredJobs(lockTimeoutMs);
+    } catch (error) {
+        await listen.unlisten();
+        throw error;
+    }
+
+    const schedulerTimer = setInterval(() => {
+        void runSchedulerTick().catch((error) => logger.error({ error }, "Job scheduler tick failed"));
+    }, SCHEDULER_TICK_MS);
+    const recoveryTimer = setInterval(() => {
+        void requeueExpiredJobs(lockTimeoutMs).catch((error) => logger.error({ error }, "Job recovery tick failed"));
+    }, RECOVERY_TICK_MS);
+
+    let loopDone = null;
+
+    state.running = true;
+    state.workerId = workerId;
+    state.stop = async ({ graceMs = SHUTDOWN_GRACE_MS } = {}) => {
+        if (!state.running) return;
+
+        state.running = false;
+        abort.abort();
+        state.current?.abort.abort();
+        wake.notify();
+
+        await withTimeout(loopDone ?? Promise.resolve(), graceMs);
+
+        clearInterval(schedulerTimer);
+        clearInterval(recoveryTimer);
+        await listen.unlisten();
+        state.stop = null;
+    };
+
+    onShutdown(() => state.stop?.());
+
+    loopDone = runLoop({ workerId, heartbeatMs, pollMs, wake, signal: abort.signal });
+    void loopDone.catch((error) => logger.error({ error }, "Job worker loop stopped"));
+
+    return state;
+}
+
+async function syncSchedules() {
+    const now = new Date();
+
+    await Promise.all(
+        SCHEDULES.map(async (schedule) => {
+            const nextRunAt = nextScheduledRun(schedule.cron, now, now, schedule.timezone);
+
+            if (nextRunAt === null) {
+                throw new Error(`Schedule ${schedule.name} has no future occurrence`);
+            }
+
+            await sql.unsafe(
+                `SELECT register_scheduled_task(
+                    _name => $1::text,
+                    _kind => $2::text,
+                    _cron => $3::text,
+                    _timezone => $4::text,
+                    _payload => $5::jsonb,
+                    _next_run_at => $6::timestamptz
+                )`,
+                [schedule.name, schedule.kind, schedule.cron, schedule.timezone, schedule.payload, nextRunAt],
+            );
+        }),
+    );
+
+    await sql.unsafe("SELECT delete_scheduled_tasks_except(_names => $1::text[])", [
+        SCHEDULES.map((schedule) => schedule.name),
+    ]);
+}
+
+async function requeueExpiredJobs(lockTimeoutMs) {
+    const rows = await sql.unsafe(
+        `SELECT id, state
+         FROM requeue_expired_jobs(
+             _locked_before => now() - make_interval(secs => $1::int)
+         )`,
+        [Math.ceil(lockTimeoutMs / 1000)],
+    );
+
+    if (rows.length > 0) {
+        logger.warn({ count: rows.length }, "Requeued expired jobs");
+    }
+
+    return rows;
+}
+
+async function runSchedulerTick() {
+    const dueSchedules = await sql`
+        SELECT
+            name,
+            cron,
+            timezone,
+            next_run_at
+        FROM scheduled_tasks
+        WHERE next_run_at <= now()
+        ORDER BY next_run_at
+        LIMIT ${SCHEDULER_BATCH_SIZE}
+    `;
+
+    await Promise.all(
+        dueSchedules.map(async (schedule) => {
+            const nextRunAt = nextScheduledRun(schedule.cron, schedule.next_run_at, new Date(), schedule.timezone);
+
+            if (nextRunAt === null) {
+                logger.error({ schedule: schedule.name }, "Schedule has no future occurrence");
+                return;
+            }
+
+            const [job] = await sql.unsafe(
+                `SELECT enqueue_due_scheduled_task(
+                    _name => $1::text,
+                    _expected_next_run_at => $2::timestamptz,
+                    _next_run_at => $3::timestamptz
+                ) AS id`,
+                [schedule.name, schedule.next_run_at, nextRunAt],
+            );
+
+            if (job?.id !== null && job?.id !== undefined) {
+                logger.debug({ jobId: job.id, schedule: schedule.name }, "Enqueued scheduled job");
+            }
+        }),
+    );
+}
+
+async function runLoop({ workerId, heartbeatMs, pollMs, wake, signal }) {
+    while (!signal.aborted) {
+        try {
+            const [job] = await claimJob(workerId);
+
+            if (!job) {
+                await wake.wait(pollMs, signal);
+                continue;
+            }
+
+            await runJob(job, { workerId, heartbeatMs });
+        } catch (error) {
+            logger.error({ error }, "Job worker loop failed");
+            await wake.wait(pollMs, signal);
+        }
+    }
+}
+
+async function claimJob(workerId) {
+    return sql.unsafe(
+        `SELECT *
+         FROM claim_job(_worker_id => $1::text)`,
+        [workerId],
+    );
+}
+
+async function runJob(job, { workerId, heartbeatMs }) {
+    const state = getState();
+    const controller = new AbortController();
+    const heartbeat = setInterval(() => {
+        void heartbeatJob(job.id, workerId)
+            .then((owned) => {
+                if (!owned) {
+                    logger.warn({ jobId: job.id }, "Job claim lost; aborting the handler");
+                    controller.abort();
+                }
+            })
+            .catch((error) => {
+                logger.error({ error, jobId: job.id }, "Job heartbeat failed; aborting the handler");
+                controller.abort();
+            });
+    }, heartbeatMs);
+
+    state.current = { abort: controller, jobId: job.id };
+
+    try {
+        const handler = JOB_HANDLERS[job.kind];
+
+        if (!handler) {
+            throw new Error(`Unknown job kind: ${job.kind}`);
+        }
+
+        const result = await handler(job.payload, {
+            job,
+            signal: controller.signal,
+            workerId,
+        });
+        const completed = await completeJob(job.id, workerId, job.attempts, result ?? null);
+
+        if (!completed) {
+            logger.warn({ jobId: job.id }, "Job completion rejected; the claim was lost");
+        }
+    } catch (error) {
+        const retryAt = nextRetryAt(job.attempts);
+        const failedState = await failJob(job.id, workerId, job.attempts, formatError(error), retryAt);
+
+        logger.warn({ error, failedState, jobId: job.id }, "Job failed");
+    } finally {
+        clearInterval(heartbeat);
+        state.current = null;
+    }
+}
+
+async function heartbeatJob(jobId, workerId) {
+    const [row] = await sql.unsafe(
+        `SELECT heartbeat_job(
+            _id => $1::bigint,
+            _worker_id => $2::text
+        ) AS owned`,
+        [jobId, workerId],
+    );
+
+    return row?.owned === true;
+}
+
+async function completeJob(jobId, workerId, attempts, result) {
+    const [row] = await sql.unsafe(
+        `SELECT complete_job(
+            _id => $1::bigint,
+            _worker_id => $2::text,
+            _attempts => $3::int,
+            _result => $4::jsonb
+        ) AS completed`,
+        [jobId, workerId, attempts, result],
+    );
+
+    return row?.completed === true;
+}
+
+async function failJob(jobId, workerId, attempts, errorMessage, retryAt) {
+    const [row] = await sql.unsafe(
+        `SELECT fail_job(
+            _id => $1::bigint,
+            _worker_id => $2::text,
+            _attempts => $3::int,
+            _error => $4::text,
+            _retry_at => $5::timestamptz
+        ) AS state`,
+        [jobId, workerId, attempts, errorMessage, retryAt],
+    );
+
+    return row?.state ?? null;
+}
+
+function formatError(error) {
+    return error instanceof Error ? (error.stack ?? error.message) : String(error);
+}
