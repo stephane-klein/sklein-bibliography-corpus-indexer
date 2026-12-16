@@ -6,7 +6,7 @@ footer: true
 order: 15
 ---
 
-## Est-ce que quelqu'un peut accéder à mes informations privées présentes sur la page « Journal d'accès MCP » ?
+## Est-ce que quelqu'un peut accéder à vos informations privées présentes sur la page « Journal d'accès MCP » ?
 
 Les autres utilisateurs de ce site ne peuvent pas voir vos requêtes présentes sur la page [Journal d'accès MCP](/mcp/log/).
 

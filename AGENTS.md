@@ -211,14 +211,11 @@ here too.** The Scalar API reference UI at `/api/reference` consumes this spec.
 
 ## i18n — Paraglide JS
 
-User-facing text goes through Paraglide JS (`@inlang/paraglide-js`). Add every
-new key to `messages/en.json` and `messages/fr.json`, call it with
-`m.key_name()`, then run `pnpm build` to regenerate `src/lib/paraglide/`. Prefix
-keys per page or section (`login_title`). Long-form documentation pages are the
-exception: one component per language, selected with `getLocale()`.
+User-facing text goes through Paraglide JS (`@inlang/paraglide-js`). Add every new key to `messages/en.json` and `messages/fr.json`, call it with `m.key_name()`, then run `pnpm build` to regenerate `src/lib/paraglide/`. Prefix keys per page or section (`login_title`). Long-form documentation pages are the exception: one component per language, selected with `getLocale()`. See [`docs/agents/i18n.md`](docs/agents/i18n.md) and [ADR 001](docs/decisions/2026-07_001-paraglide-i18n.md).
 
-See [`docs/agents/i18n.md`](docs/agents/i18n.md) and
-[ADR 001](docs/decisions/2026-07_001-paraglide-i18n.md).
+### UI copy voice
+
+Page titles and navigation labels are neutral nouns without possessives: `Consentements et réponses`, `Applications connectées`, `Profil`. Text addressed to the user uses the second person: `vous`, `votre`, `vos`. Do not write `Mon` or `Mes` in the interface. When a message quotes a page title, use the exact neutral title. English follows the same rule: neutral titles and labels, then `you` and `your` in the text. The application name `Sklein Bibliography Corpus Indexer` is a brand and is not affected.
 
 ## Consent collection
 

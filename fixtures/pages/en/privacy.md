@@ -6,7 +6,7 @@ footer: true
 order: 15
 ---
 
-## Can anyone access my private information on the MCP access log page?
+## Can anyone access your private information on the MCP access log page?
 
 Other users of this site cannot see your queries on the [MCP access log](/mcp/log/) page.
 
