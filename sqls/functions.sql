@@ -2502,12 +2502,662 @@ $$;
 COMMENT ON FUNCTION get_consent_gate_state(text, text)
     IS 'Returns the hook, banner and OPDS summary for one user: blocking, pendingCount and the first pending consent grace.';
 
--- Called by authHandle and requireOpdsUser after a successful authentication.
--- The advisory lock serializes concurrent requests for the same user; the gap
--- decides whether a new connection increments the counters.
+-- Prunes activity rows that a new access_visibility answer no longer allows.
+-- The trigger is declared on consent_answers by migration 00045.
+CREATE OR REPLACE FUNCTION trigger_consent_answers_after_insert_prune_activity()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.statement_id = 'access_visibility' AND NEW.kind = 'single_choice' THEN
+        IF NEW.option_id = 'none' THEN
+            DELETE FROM activity_visits WHERE user_id = NEW.user_id;
+            DELETE FROM activity_days WHERE user_id = NEW.user_id;
+        ELSIF NEW.option_id IS DISTINCT FROM 'precise' THEN
+            DELETE FROM activity_visits WHERE user_id = NEW.user_id;
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION trigger_consent_answers_after_insert_prune_activity()
+    IS 'Prunes activity_visits, activity_presence and activity_days when an access_visibility answer is lowered or withdrawn.';
+
+-- Returns the last days of presence as one JSON array of days. Each day holds
+-- merged 15-minute ranges in minutes from midnight (Europe/Paris). The range
+-- grouping relies on the alignment check on activity_presence.bucket_start.
+CREATE OR REPLACE FUNCTION get_user_presence_days(
+    _user_id text,
+    _days integer
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH bounds AS (
+        SELECT
+            ((now() AT TIME ZONE 'Europe/Paris')::date - (_days - 1))::timestamp
+                AT TIME ZONE 'Europe/Paris' AS window_start,
+            (now() AT TIME ZONE 'Europe/Paris')::date AS today
+    ),
+    buckets AS (
+        SELECT DISTINCT
+            (p.bucket_start AT TIME ZONE 'Europe/Paris')::date AS day,
+            (EXTRACT(EPOCH FROM (
+                (p.bucket_start AT TIME ZONE 'Europe/Paris')
+                - date_trunc('day', p.bucket_start AT TIME ZONE 'Europe/Paris')
+            )) / 60)::integer AS minute
+        FROM activity_presence p
+        JOIN activity_visits v ON v.id = p.visit_id
+        CROSS JOIN bounds b
+        WHERE v.user_id = _user_id
+          AND p.bucket_start >= b.window_start
+          AND p.bucket_start < ((b.today + 1)::timestamp AT TIME ZONE 'Europe/Paris')
+    ),
+    numbered AS (
+        SELECT
+            day,
+            minute,
+            minute - 15 * row_number() OVER (PARTITION BY day ORDER BY minute) AS grp
+        FROM buckets
+    ),
+    ranges AS (
+        SELECT
+            day,
+            min(minute)::integer AS from_minute,
+            (max(minute) + 15)::integer AS to_minute
+        FROM numbered
+        GROUP BY day, grp
+    ),
+    days AS (
+        SELECT b.today - g.i AS day
+        FROM bounds b, generate_series(0, _days - 1) AS g(i)
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'day', to_char(d.day, 'YYYY-MM-DD'),
+        'segments', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'from', r.from_minute,
+                'to', r.to_minute
+            ) ORDER BY r.from_minute)
+            FROM ranges r
+            WHERE r.day = d.day
+        ), '[]'::jsonb)
+    ) ORDER BY d.day DESC), '[]'::jsonb)
+    FROM days d;
+$$;
+
+COMMENT ON FUNCTION get_user_presence_days(text, integer)
+    IS 'Internal helper: the last _days days with their merged 15-minute presence ranges in Europe/Paris, as one JSON array.';
+
+-- Returns the two most frequent two-hour presence slots over the last _days
+-- days. Each slot counts the number of distinct active days, not buckets.
+CREATE OR REPLACE FUNCTION get_user_habitual_slots(
+    _user_id text,
+    _days integer
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH bounds AS (
+        SELECT
+            ((now() AT TIME ZONE 'Europe/Paris')::date - (_days - 1))::timestamp
+                AT TIME ZONE 'Europe/Paris' AS window_start
+    ),
+    slots AS (
+        SELECT
+            ((EXTRACT(HOUR FROM p.bucket_start AT TIME ZONE 'Europe/Paris')::integer) / 2) * 2 AS from_hour,
+            count(DISTINCT (p.bucket_start AT TIME ZONE 'Europe/Paris')::date)::integer AS active_days
+        FROM activity_presence p
+        JOIN activity_visits v ON v.id = p.visit_id
+        CROSS JOIN bounds b
+        WHERE v.user_id = _user_id
+          AND p.bucket_start >= b.window_start
+        GROUP BY 1
+    ),
+    top_slots AS (
+        SELECT from_hour, active_days
+        FROM slots
+        ORDER BY active_days DESC, from_hour ASC
+        LIMIT 2
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'fromHour', from_hour,
+        'toHour', from_hour + 2,
+        'days', active_days
+    ) ORDER BY active_days DESC, from_hour ASC), '[]'::jsonb)
+    FROM top_slots;
+$$;
+
+COMMENT ON FUNCTION get_user_habitual_slots(text, integer)
+    IS 'Internal helper: the two most frequent two-hour presence slots over the last _days days, with the number of active days.';
+
+-- Shared by the admin user page and the user own activity page. The consent
+-- level decides which sections contain data; a daily or none account gets no
+-- visits, presence or habitual slots.
+CREATE OR REPLACE FUNCTION get_user_activity_details(
+    _user_id text,
+    _from timestamp with time zone,
+    _to timestamp with time zone
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH consent_doc AS (
+        SELECT get_user_effective_consent(_user_id, 'access_visibility', 'en') AS doc
+    ),
+    level AS (
+        SELECT COALESCE(doc->>'value', 'none') AS value
+        FROM consent_doc
+    ),
+    visits AS (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'startedAt', to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'lastSeenAt', to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'durationSeconds', EXTRACT(EPOCH FROM (last_seen_at - started_at))::integer
+        ) ORDER BY started_at DESC), '[]'::jsonb) AS data
+        FROM (
+            SELECT started_at, last_seen_at
+            FROM activity_visits
+            WHERE user_id = _user_id
+              AND started_at >= _from
+              AND started_at <= _to
+            ORDER BY started_at DESC
+            LIMIT 50
+        ) v
+    ),
+    days AS (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'day', to_char(day, 'YYYY-MM-DD'),
+            'visitCount', visit_count
+        ) ORDER BY day DESC), '[]'::jsonb) AS data
+        FROM (
+            SELECT day, visit_count
+            FROM activity_days
+            WHERE user_id = _user_id
+              AND day >= (_from AT TIME ZONE 'Europe/Paris')::date
+              AND day <= (_to AT TIME ZONE 'Europe/Paris')::date
+            ORDER BY day DESC
+            LIMIT 400
+        ) d
+    )
+    SELECT jsonb_build_object(
+        'consent', jsonb_build_object(
+            'state', COALESCE((SELECT doc->>'state' FROM consent_doc), 'optional'),
+            'value', (SELECT value FROM level),
+            'source', COALESCE((SELECT doc->>'source' FROM consent_doc), 'none'),
+            'answeredAt', (SELECT doc->'answer'->>'answeredAt' FROM consent_doc),
+            'version', (SELECT doc->'answer'->>'version' FROM consent_doc)
+        ),
+        'visits', CASE
+            WHEN (SELECT value FROM level) = 'precise' THEN (SELECT data FROM visits)
+            ELSE '[]'::jsonb
+        END,
+        'presenceDays', CASE
+            WHEN (SELECT value FROM level) = 'precise' THEN get_user_presence_days(_user_id, 14)
+            ELSE '[]'::jsonb
+        END,
+        'habitualSlots', CASE
+            WHEN (SELECT value FROM level) = 'precise' THEN get_user_habitual_slots(_user_id, 30)
+            ELSE '[]'::jsonb
+        END,
+        'days', CASE
+            WHEN (SELECT value FROM level) IN ('precise', 'daily') THEN (SELECT data FROM days)
+            ELSE '[]'::jsonb
+        END
+    );
+$$;
+
+COMMENT ON FUNCTION get_user_activity_details(text, timestamp with time zone, timestamp with time zone)
+    IS 'Internal helper: the consent-gated activity document for one user: consent summary, recent visits, 14-day presence, habitual slots and daily counts.';
+
+-- Used by route: src/routes/(private)/admin/users/[id]/activity/+page.server.js
+-- The function is VOLATILE because it records the administrator consultation
+-- in activity_admin_views (except when the administrator opens their own page).
+CREATE OR REPLACE FUNCTION get_admin_user_activity_page_data(
+    _admin_user_id text,
+    _target_user_id text,
+    _from timestamp with time zone,
+    _to timestamp with time zone
+) RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+AS $$
+DECLARE
+    target users%ROWTYPE;
+    details jsonb;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM users
+        WHERE id = _admin_user_id
+          AND is_admin
+    ) THEN
+        RETURN jsonb_build_object('forbidden', true);
+    END IF;
+
+    SELECT * INTO target
+    FROM users
+    WHERE id = _target_user_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('forbidden', false, 'found', false);
+    END IF;
+
+    IF _admin_user_id <> _target_user_id THEN
+        INSERT INTO activity_admin_views (
+            admin_user_id,
+            target_user_id,
+            viewed_on,
+            view_count
+        )
+        VALUES (
+            _admin_user_id,
+            _target_user_id,
+            (now() AT TIME ZONE 'Europe/Paris')::date,
+            1
+        )
+        ON CONFLICT (admin_user_id, target_user_id, viewed_on)
+        DO UPDATE SET view_count = activity_admin_views.view_count + 1;
+    END IF;
+
+    details := get_user_activity_details(_target_user_id, _from, _to);
+
+    RETURN details || jsonb_build_object(
+        'forbidden', false,
+        'found', true,
+        'target', jsonb_build_object(
+            'id', target.id,
+            'email', target.email,
+            'display_name', target.display_name,
+            'is_active', target.is_active,
+            'is_admin', target.is_admin,
+            'created_at', to_char(target.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION get_admin_user_activity_page_data(text, text, timestamp with time zone, timestamp with time zone)
+    IS 'Returns the admin user activity page document for the last 30 days plus target identity and consent state; records the consultation in activity_admin_views when the admin is not the target.';
+
+-- Used by route: src/routes/(private)/my/activity/+page.server.js
+CREATE OR REPLACE FUNCTION get_my_activity_page_data(_user_id text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH details AS (
+        SELECT get_user_activity_details(_user_id, now() - interval '30 days', now()) AS doc
+    ),
+    admin_views AS (
+        SELECT
+            v.viewed_on,
+            v.view_count,
+            u.display_name,
+            u.email
+        FROM activity_admin_views v
+        JOIN users u ON u.id = v.admin_user_id
+        WHERE v.target_user_id = _user_id
+        ORDER BY v.viewed_on DESC, u.email
+        LIMIT 100
+    )
+    SELECT doc || jsonb_build_object(
+        'adminViews', jsonb_build_object(
+            'total', COALESCE((
+                SELECT sum(view_count)::integer
+                FROM activity_admin_views
+                WHERE target_user_id = _user_id
+            ), 0),
+            'rows', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'viewedOn', to_char(viewed_on, 'YYYY-MM-DD'),
+                    'viewCount', view_count,
+                    'adminName', display_name,
+                    'adminEmail', email
+                ) ORDER BY viewed_on DESC, email)
+                FROM admin_views
+            ), '[]'::jsonb)
+        )
+    )
+    FROM details;
+$$;
+
+COMMENT ON FUNCTION get_my_activity_page_data(text)
+    IS 'Returns the user own activity document for the last 30 days plus the administrator consultations of their activity page.';
+
+-- Used by route: src/routes/(private)/admin/activity/+page.server.js
+-- Active accounts and coverage come from the effective access_visibility value.
+-- The hour heatmap omits cells with fewer than 3 distinct accounts.
+CREATE OR REPLACE FUNCTION get_admin_activity_page_data(
+    _admin_user_id text,
+    _from timestamp with time zone,
+    _to timestamp with time zone
+) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    today_paris date;
+    result jsonb;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM users
+        WHERE id = _admin_user_id
+          AND is_admin
+    ) THEN
+        RETURN jsonb_build_object('forbidden', true);
+    END IF;
+
+    today_paris := (now() AT TIME ZONE 'Europe/Paris')::date;
+
+    WITH active_users AS (
+        SELECT
+            u.id,
+            COALESCE(c.doc->>'value', 'none') AS level
+        FROM users u
+        LEFT JOIN LATERAL (
+            SELECT get_user_effective_consent(u.id, 'access_visibility', 'en') AS doc
+        ) c ON true
+        WHERE u.is_active
+    ),
+    coverage AS (
+        SELECT
+            count(*) FILTER (WHERE level = 'precise')::integer AS precise,
+            count(*) FILTER (WHERE level = 'daily')::integer AS daily,
+            count(*) FILTER (WHERE level NOT IN ('precise', 'daily'))::integer AS none,
+            count(*)::integer AS total
+        FROM active_users
+    ),
+    active_counts AS (
+        SELECT
+            count(DISTINCT ad.user_id) FILTER (WHERE ad.day = today_paris)::integer AS today,
+            count(DISTINCT ad.user_id) FILTER (WHERE ad.day >= today_paris - 6)::integer AS week,
+            count(DISTINCT ad.user_id) FILTER (WHERE ad.day >= today_paris - 29)::integer AS month
+        FROM activity_days ad
+        JOIN active_users au ON au.id = ad.user_id
+        WHERE au.level IN ('precise', 'daily')
+    ),
+    daily_days AS (
+        SELECT today_paris - g.i AS day
+        FROM generate_series(0, 13) AS g(i)
+    ),
+    daily_counts AS (
+        SELECT ad.day, count(*)::integer AS n
+        FROM activity_days ad
+        JOIN active_users au ON au.id = ad.user_id
+        WHERE au.level IN ('precise', 'daily')
+          AND ad.day >= today_paris - 13
+          AND ad.day <= today_paris
+        GROUP BY ad.day
+    ),
+    daily_active AS (
+        SELECT jsonb_agg(jsonb_build_object(
+            'day', to_char(d.day, 'YYYY-MM-DD'),
+            'count', COALESCE(c.n, 0)
+        ) ORDER BY d.day) AS data
+        FROM daily_days d
+        LEFT JOIN daily_counts c ON c.day = d.day
+    ),
+    precise_visits AS (
+        SELECT
+            v.user_id,
+            EXTRACT(EPOCH FROM (v.last_seen_at - v.started_at))::bigint AS duration
+        FROM activity_visits v
+        JOIN active_users au ON au.id = v.user_id AND au.level = 'precise'
+        WHERE v.started_at >= _from
+          AND v.started_at <= _to
+    ),
+    visit_stats AS (
+        SELECT
+            count(*)::integer AS count,
+            COALESCE(ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY duration))::bigint, 0) AS median_seconds,
+            COALESCE(sum(duration), 0)::bigint AS total_seconds
+        FROM precise_visits
+    ),
+    duration_buckets AS (
+        SELECT
+            CASE
+                WHEN duration < 120 THEN 'under_2'
+                WHEN duration < 600 THEN '2_10'
+                WHEN duration < 1800 THEN '10_30'
+                WHEN duration < 3600 THEN '30_60'
+                ELSE 'over_60'
+            END AS key
+        FROM precise_visits
+    ),
+    bucket_totals AS (
+        SELECT key, count(*)::integer AS count
+        FROM duration_buckets
+        GROUP BY key
+    ),
+    bucket_keys AS (
+        SELECT * FROM (VALUES
+            ('under_2', 1),
+            ('2_10', 2),
+            ('10_30', 3),
+            ('30_60', 4),
+            ('over_60', 5)
+        ) AS k(key, ord)
+    ),
+    distribution AS (
+        SELECT jsonb_agg(jsonb_build_object(
+            'key', k.key,
+            'count', COALESCE(b.count, 0)
+        ) ORDER BY k.ord) AS data
+        FROM bucket_keys k
+        LEFT JOIN bucket_totals b ON b.key = k.key
+    ),
+    period_days AS (
+        SELECT ad.user_id, sum(ad.visit_count)::integer AS visits
+        FROM activity_days ad
+        JOIN active_users au ON au.id = ad.user_id
+        WHERE au.level IN ('precise', 'daily')
+          AND ad.day >= (_from AT TIME ZONE 'Europe/Paris')::date
+          AND ad.day <= (_to AT TIME ZONE 'Europe/Paris')::date
+        GROUP BY ad.user_id
+    ),
+    frequency AS (
+        SELECT
+            count(*)::integer AS active_users,
+            COALESCE(ROUND(avg(visits), 2), 0) AS average_visits,
+            count(*) FILTER (WHERE visits = 1)::integer AS one_visit_users,
+            count(*) FILTER (WHERE visits >= 3)::integer AS three_plus_users
+        FROM period_days
+    ),
+    heat AS (
+        SELECT
+            EXTRACT(ISODOW FROM (p.bucket_start AT TIME ZONE 'Europe/Paris'))::integer AS weekday,
+            EXTRACT(HOUR FROM (p.bucket_start AT TIME ZONE 'Europe/Paris'))::integer AS hour_of_day,
+            count(DISTINCT v.user_id)::integer AS users
+        FROM activity_presence p
+        JOIN activity_visits v ON v.id = p.visit_id
+        JOIN active_users au ON au.id = v.user_id AND au.level = 'precise'
+        WHERE p.bucket_start >= _from
+          AND p.bucket_start <= _to
+        GROUP BY 1, 2
+        HAVING count(DISTINCT v.user_id) >= 3
+    ),
+    heatmap AS (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'weekday', weekday,
+            'hour', hour_of_day,
+            'users', users
+        ) ORDER BY weekday, hour_of_day), '[]'::jsonb) AS data
+        FROM heat
+    ),
+    overview_period AS (
+        SELECT
+            (_to AT TIME ZONE 'Europe/Paris')::date AS to_day,
+            GREATEST(1, ROUND(EXTRACT(EPOCH FROM (_to - _from)) / 86400))::integer AS days
+    ),
+    overview_bounds AS (
+        SELECT
+            (op.to_day - op.days + 1) AS from_day,
+            op.to_day,
+            ((op.to_day - op.days + 1)::timestamp AT TIME ZONE 'Europe/Paris') AS from_ts
+        FROM overview_period op
+    ),
+    chart_days AS (
+        SELECT (ob.from_day + g.i) AS day
+        FROM overview_bounds ob
+        CROSS JOIN overview_period op
+        CROSS JOIN LATERAL generate_series(0, op.days - 1) AS g(i)
+    ),
+    invitation_sends AS (
+        SELECT
+            ies.invitation_id,
+            (ies.sent_at AT TIME ZONE 'Europe/Paris')::date AS day
+        FROM invitation_email_sends ies
+        CROSS JOIN overview_bounds ob
+        WHERE ies.sent_at >= ob.from_ts
+          AND ies.sent_at <= _to
+    ),
+    invitation_stats AS (
+        SELECT
+            count(*)::integer AS sent,
+            count(DISTINCT ies.invitation_id) FILTER (WHERE i.accepted_at IS NOT NULL)::integer
+                AS accepted
+        FROM invitation_sends ies
+        LEFT JOIN invitations i ON i.id = ies.invitation_id
+    ),
+    invitation_daily_counts AS (
+        SELECT day, count(*)::integer AS count
+        FROM invitation_sends
+        GROUP BY day
+    ),
+    invitation_daily AS (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'day', to_char(d.day, 'YYYY-MM-DD'),
+            'count', COALESCE(c.count, 0)
+        ) ORDER BY d.day), '[]'::jsonb) AS data
+        FROM chart_days d
+        LEFT JOIN invitation_daily_counts c ON c.day = d.day
+    ),
+    account_rows AS (
+        SELECT
+            (u.created_at AT TIME ZONE 'Europe/Paris')::date AS day,
+            EXISTS (
+                SELECT 1
+                FROM invitations i
+                WHERE i.accepted_user_id = u.id
+                  AND i.accepted_at IS NOT NULL
+            ) AS invited
+        FROM users u
+        CROSS JOIN overview_bounds ob
+        WHERE u.created_at >= ob.from_ts
+          AND u.created_at <= _to
+    ),
+    account_stats AS (
+        SELECT
+            count(*)::integer AS created,
+            count(*) FILTER (WHERE invited)::integer AS invited
+        FROM account_rows
+    ),
+    account_daily_counts AS (
+        SELECT
+            day,
+            count(*) FILTER (WHERE invited)::integer AS invited,
+            count(*) FILTER (WHERE NOT invited)::integer AS other
+        FROM account_rows
+        GROUP BY day
+    ),
+    account_daily AS (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'day', to_char(d.day, 'YYYY-MM-DD'),
+            'invited', COALESCE(c.invited, 0),
+            'other', COALESCE(c.other, 0)
+        ) ORDER BY d.day), '[]'::jsonb) AS data
+        FROM chart_days d
+        LEFT JOIN account_daily_counts c ON c.day = d.day
+    )
+    SELECT jsonb_build_object(
+        'forbidden', false,
+        'from', to_char(_from AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'to', to_char(_to AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'today', to_char(today_paris, 'YYYY-MM-DD'),
+        'coverage', (
+            SELECT jsonb_build_object(
+                'precise', precise,
+                'daily', daily,
+                'none', none,
+                'total', total
+            )
+            FROM coverage
+        ),
+        'active', (
+            SELECT jsonb_build_object(
+                'today', today,
+                'week', week,
+                'month', month
+            )
+            FROM active_counts
+        ),
+        'dailyActive', (SELECT data FROM daily_active),
+        'visits', (
+            SELECT jsonb_build_object(
+                'count', count,
+                'medianSeconds', median_seconds,
+                'totalSeconds', total_seconds
+            )
+            FROM visit_stats
+        ),
+        'distribution', (SELECT data FROM distribution),
+        'frequency', (
+            SELECT jsonb_build_object(
+                'activeUsers', active_users,
+                'averageVisits', average_visits,
+                'oneVisitUsers', one_visit_users,
+                'threePlusUsers', three_plus_users
+            )
+            FROM frequency
+        ),
+        'hourHeatmap', (SELECT data FROM heatmap),
+        'invitations', (
+            SELECT jsonb_build_object(
+                'sent', s.sent,
+                'accepted', s.accepted,
+                'daily', (SELECT data FROM invitation_daily)
+            )
+            FROM invitation_stats s
+        ),
+        'accounts', (
+            SELECT jsonb_build_object(
+                'created', s.created,
+                'invited', s.invited,
+                'daily', (SELECT data FROM account_daily)
+            )
+            FROM account_stats s
+        )
+    ) INTO result;
+
+    RETURN result;
+END;
+$$;
+
+COMMENT ON FUNCTION get_admin_activity_page_data(text, timestamp with time zone, timestamp with time zone)
+    IS 'Returns the admin activity overview document: consent coverage, active counts, daily active counts, visit duration metrics, duration distribution, frequency, hour heatmap (cells under 3 accounts omitted), invitation sends and account creations for the period.';
+
+
+-- Called by authHandle and requireOpdsUser after a successful authentication
+-- when the activity throttle allows it. The advisory lock serializes concurrent
+-- requests for the same user; the connection gap decides whether connection
+-- counters are incremented. When _browser_session is true, the effective
+-- access_visibility consent decides what presence is written: precise writes
+-- visits, 15-minute buckets and days; daily writes days only; none writes nothing.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS record_user_activity(text, interval);
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION record_user_activity(
     _user_id text,
-    _connection_gap interval
+    _connection_gap interval,
+    _visit_gap interval,
+    _browser_session boolean
 ) RETURNS jsonb
 LANGUAGE plpgsql
 AS $$
@@ -2515,6 +3165,11 @@ DECLARE
     previous timestamp with time zone;
     latest_document jsonb;
     is_connection boolean;
+    consent_level text;
+    is_new_visit boolean;
+    starts_visit boolean := false;
+    current_visit_id bigint;
+    day_paris date;
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('consent_activity:' || _user_id)::bigint);
 
@@ -2562,9 +3217,72 @@ BEGIN
         END IF;
     END IF;
 
-    INSERT INTO user_activity (user_id, last_seen_at)
-    VALUES (_user_id, now())
-    ON CONFLICT (user_id) DO UPDATE SET last_seen_at = now();
+    IF _browser_session THEN
+        SELECT COALESCE(
+            get_user_effective_consent(_user_id, 'access_visibility', 'en')->>'value',
+            'none'
+        ) INTO consent_level;
+
+        is_new_visit := previous IS NULL OR previous <= now() - _visit_gap;
+        day_paris := (now() AT TIME ZONE 'Europe/Paris')::date;
+
+        IF consent_level = 'precise' THEN
+            IF NOT is_new_visit THEN
+                SELECT id INTO current_visit_id
+                FROM activity_visits
+                WHERE user_id = _user_id
+                  AND last_seen_at > now() - _visit_gap
+                ORDER BY last_seen_at DESC
+                LIMIT 1;
+            END IF;
+
+            IF current_visit_id IS NULL THEN
+                INSERT INTO activity_visits (user_id, started_at, last_seen_at)
+                VALUES (_user_id, now(), now())
+                RETURNING id INTO current_visit_id;
+                starts_visit := true;
+            ELSE
+                UPDATE activity_visits
+                SET last_seen_at = now()
+                WHERE id = current_visit_id;
+            END IF;
+
+            INSERT INTO activity_presence (visit_id, bucket_start)
+            VALUES (
+                current_visit_id,
+                to_timestamp(floor(extract(epoch FROM now()) / 900) * 900)
+            )
+            ON CONFLICT DO NOTHING;
+        ELSIF consent_level = 'daily' THEN
+            starts_visit := is_new_visit;
+        END IF;
+
+        IF consent_level IN ('precise', 'daily') THEN
+            IF starts_visit THEN
+                INSERT INTO activity_days (user_id, day, visit_count)
+                VALUES (_user_id, day_paris, 1)
+                ON CONFLICT (user_id, day)
+                DO UPDATE SET visit_count = activity_days.visit_count + 1;
+            ELSE
+                INSERT INTO activity_days (user_id, day, visit_count)
+                VALUES (_user_id, day_paris, 1)
+                ON CONFLICT (user_id, day) DO NOTHING;
+            END IF;
+        END IF;
+    END IF;
+
+    INSERT INTO user_activity (user_id, last_seen_at, last_browser_at)
+    VALUES (
+        _user_id,
+        now(),
+        CASE WHEN _browser_session THEN now() END
+    )
+    ON CONFLICT (user_id) DO UPDATE SET
+        last_seen_at = now(),
+        last_browser_at = CASE
+            WHEN _browser_session THEN now()
+            ELSE user_activity.last_browser_at
+        END;
 
     RETURN jsonb_build_object(
         'connection', is_connection,
@@ -2573,8 +3291,8 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION record_user_activity(text, interval)
-    IS 'Records the last authenticated activity, increments the connection counters of pending connection-grace consents after the inactivity gap, and returns {connection, lastSeenAt}.';
+COMMENT ON FUNCTION record_user_activity(text, interval, interval, boolean)
+    IS 'Records the last authenticated activity, increments connection-grace counters after the inactivity gap, writes consent-gated presence when _browser_session is true (precise: visits, buckets, days; daily: days; none: nothing), and returns {connection, lastSeenAt}.';
 
 -- Metadata-only upgrade for video transcripts: sets content_chunks.start_seconds
 -- from an explicit list of {chunk_index, start_seconds}. The UPDATE touches no

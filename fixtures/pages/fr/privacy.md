@@ -4,10 +4,19 @@ lang: fr
 visibility: public
 footer: true
 order: 15
+author: John Doe
+published_at: 2026-12-16
+reading_minutes: 2
 ---
+
+## Quels sont les activités enregistré par l'application ?
+
+La fonctionnalité d’audit d’activité enregistre uniquement les données que vous avez autorisées dans la section consentements.
+
+En tant qu’administrateur du site, je (John Doe, john@example.com) m’engage à ne jamais utiliser les journaux du serveur ou du reverse proxy pour reconstituer, mesurer ou agréger l’activité des comptes. Je m’engage aussi à ne pas exploiter d’autres données disponibles dans la base pour reconstituer une activité que votre consentement ne permet pas. Les journaux techniques me servent uniquement à la sécurité et au diagnostic des pannes.
 
 ## Est-ce que quelqu'un peut accéder à vos informations privées présentes sur la page « Journal d'accès MCP » ?
 
 Les autres utilisateurs de ce site ne peuvent pas voir vos requêtes présentes sur la page [Journal d'accès MCP](/mcp/log/).
 
-L'administrateur du site, Stéphane Klein, n'a pas de page d'administration dédiée pour les consulter. Toutefois, il a un accès direct à la base de données. Par conséquent, il peut techniquement accéder à vos données privées, mais il s'interdit de le faire. Ce qu'il faut retenir, c'est qu'il n'a pas d'accès simple à votre journal. Cela évite qu'il le consulte par simple curiosité pulsionnelle 😉.
+En tant qu'administrateur du site, je (John Doe, john@example.com) n'ai pas de page d'administration dédiée pour les consulter. Toutefois, j'ai un accès direct à la base de données. Par conséquent, je peux techniquement accéder à vos données privées, mais je m'interdis de le faire. Ce qu'il faut retenir, c'est que je n'ai pas d'accès simple à votre journal. Cela évite que je le consulte par simple curiosité pulsionnelle 😉.

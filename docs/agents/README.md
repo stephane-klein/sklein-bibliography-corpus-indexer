@@ -15,6 +15,7 @@ discrepancy, it should flag it.
 
 Files are loaded on demand by the agent toolchain.
 
+- [`activity.md`](./activity.md) — consent-gated activity audit: tables, capture, deletion, admin and user pages
 - [`agent-documentation.md`](./agent-documentation.md) — where agent rules, skills and reference docs live
 - [`api-schemas.md`](./api-schemas.md) — request-body schemas (valibot) shared by the REST API routes and the OpenAPI generator
 - [`application-architecture.md`](./application-architecture.md) — the application architecture: label truth, the graph, writes, database schema, naming

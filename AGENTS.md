@@ -227,8 +227,7 @@ area, the MCP API and the OPDS routes are gated by `consentHandle` in
 invitation acceptance first lands on `/consent/welcome`, which requires an
 answer to every required consent; `users.consent_welcome_completed_at` records
 the one-time step. The consent text is the controlled exception to the Paraglide
-rule: it comes from the YAML and is resolved per locale. Read
-[`docs/agents/consent.md`](docs/agents/consent.md) before changing the consent.
+rule: it comes from the YAML and is resolved per locale. The `access_visibility` consent drives the activity audit (`/admin/activity`, `/admin/users/[id]/activity`, `/my/activity`): presence is written only at the level the user chose. Read [`docs/agents/consent.md`](docs/agents/consent.md) and [`docs/agents/activity.md`](docs/agents/activity.md) before changing the consent or the activity tables.
 
 ## Supplementary Documentation
 

@@ -63,13 +63,20 @@ export async function getUserEffectiveConsent(userId, consentId, locale) {
     return row.data;
 }
 
-export async function recordUserActivity(userId, connectionGapHours) {
+// The visit gap splits presence visits. It is separate from the connection gap
+// that drives the consent grace counter. The browser-session flag keeps API
+// token requests out of the presence history.
+const ACTIVITY_VISIT_GAP = "30 minutes";
+
+export async function recordUserActivity(userId, connectionGapHours, browserSession) {
     const [row] = await sql.unsafe(
         `SELECT record_user_activity(
             _user_id => $1::text,
-            _connection_gap => $2::interval
+            _connection_gap => $2::interval,
+            _visit_gap => $3::interval,
+            _browser_session => $4::boolean
         ) AS data`,
-        [userId, `${connectionGapHours} hours`],
+        [userId, `${connectionGapHours} hours`, ACTIVITY_VISIT_GAP, browserSession],
     );
 
     return row.data;

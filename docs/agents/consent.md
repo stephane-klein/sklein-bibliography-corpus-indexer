@@ -51,11 +51,9 @@ banner_snooze_minutes: 30 # optional, default 30, 1..1440
 
 consents:
   - id: access_visibility
-    version: 1
+    version: 2
     kind: single_choice
-    required: true
-    grace:
-      days: 7
+    required: false
     default: none
     title: { en: ..., fr: ... }
     description: { en: ..., fr: ... }
@@ -135,7 +133,7 @@ the consent mandatory.
 | :----------------------------------- | :----------------------------------------------------------------- |
 | `consent_config_versions`            | Append-only configuration history; the latest row is current       |
 | `consent_answers`                    | Append-only consent proof; the latest row per statement is current |
-| `user_activity`                      | One row per user: `last_seen_at`                                   |
+| `user_activity`                      | One row per user: `last_seen_at` and `last_browser_at`             |
 | `consent_activity`                   | Connection counter per user, consent and current version           |
 | `users.consent_welcome_completed_at` | One-time welcome screen completion; `NULL` means it is required    |
 | `get_consent_config()`               | The latest configuration                                           |
@@ -145,11 +143,13 @@ the consent mandatory.
 | `get_user_consents_page_data(...)`   | `/my/consents` page document                                       |
 | `get_user_effective_consent(...)`    | One consent for a consuming page or job                            |
 | `get_consent_gate_state(...)`        | Hook, banner and OPDS summary                                      |
-| `record_user_activity(...)`          | Last activity and connection counters                              |
+| `record_user_activity(...)`          | Last activity, connection counters and consent-gated presence      |
 
 The schema is in `sqls/migrations/00040_consent.sql`. The one-time welcome
 column is in `sqls/migrations/00041_consent_welcome.sql`. The functions live in
-`sqls/functions.sql` and are reloaded by every `pnpm migrate`.
+`sqls/functions.sql` and are reloaded by every `pnpm migrate`. The
+`access_visibility` consent drives the activity audit: its tables, functions,
+pages and deletion rules are in [`activity.md`](./activity.md).
 
 ## The gate and the banner
 
@@ -223,8 +223,8 @@ only.
 
 ## Consuming a consent
 
-The application collects and exposes the consent. It does not implement the
-audit page, session capture or visibility rules. A page function or a job calls
+The application uses `access_visibility` in the activity audit described in
+[`activity.md`](./activity.md). A page function or a job calls
 `get_user_effective_consent(_user_id, _consent_id, _locale)` inside its own
 stored function:
 
@@ -242,9 +242,10 @@ answer, and the labels. A page that needs several consents can call it for each,
 or read the full details through an internal page function. The consent id is a
 code contract: renaming it in the YAML requires a code change.
 
-The example `access_visibility` is a declaration. The application stores the
-choice; it does not decide yet how to display the last activity. There is no
-admin audit page here.
+The example `access_visibility` has three values: `precise`, `daily` and
+`none`. `record_user_activity` reads it at write time to decide what presence
+to store; `get_admin_user_activity_page_data` and `get_my_activity_page_data`
+read it to decide what to return.
 
 ## Custom HTML artifacts
 
@@ -266,11 +267,14 @@ custom HTML artifact, the chosen direction is:
 - `test/consent/welcome.test.js` — the one-time welcome gate.
 - `test/consent/db.js` — configuration sync, state functions, activity and
   counters against a real database (`pnpm test:db`).
+- `test/activity/db.js` — activity capture per consent level, pruning, admin
+  views and page documents (`pnpm test:db`).
 
 ## Limits
 
 - No questionnaire, no free text, no multiple choice, no conditional question.
-- No usage in the application: no audit page, no session capture.
+- The activity audit has no page-level detail and no automatic purge; see
+  [`activity.md`](./activity.md).
 - No custom HTML artifact yet.
 - The YAML file is the GitOps input; the database is the runtime truth after the
   first sync.

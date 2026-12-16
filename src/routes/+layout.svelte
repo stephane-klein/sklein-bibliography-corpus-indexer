@@ -13,6 +13,7 @@
     } from "#lib/shared/documents-density.js";
     import "uno.css";
     import "../app.css";
+    import "../lib/chart-theme.css";
     import TechInfoPopup from "#lib/client/TechInfoPopup.svelte";
     import SiteHeader from "#lib/client/SiteHeader.svelte";
 

@@ -17,7 +17,7 @@ import {
 async function checkOpdsConsent(event, user) {
     const config = await getConsentConfig();
 
-    await recordUserActivity(user.id, config.connectionGapHours);
+    await recordUserActivity(user.id, config.connectionGapHours, false);
 
     if (config.consents.length === 0) {
         return null;

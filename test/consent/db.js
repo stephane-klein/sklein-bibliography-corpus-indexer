@@ -97,9 +97,11 @@ test("syncs a configuration, computes the gate and records connections", async (
         const [connection] = await tx.unsafe(
             `SELECT record_user_activity(
                 _user_id => $1::text,
-                _connection_gap => $2::interval
+                _connection_gap => $2::interval,
+                _visit_gap => $3::interval,
+                _browser_session => $4::boolean
             ) AS data`,
-            [userId, "2 hours"],
+            [userId, "2 hours", "30 minutes", false],
         );
         assert.equal(connection.data.connection, true);
 
@@ -112,9 +114,11 @@ test("syncs a configuration, computes the gate and records connections", async (
         const [sameVisit] = await tx.unsafe(
             `SELECT record_user_activity(
                 _user_id => $1::text,
-                _connection_gap => $2::interval
+                _connection_gap => $2::interval,
+                _visit_gap => $3::interval,
+                _browser_session => $4::boolean
             ) AS data`,
-            [userId, "2 hours"],
+            [userId, "2 hours", "30 minutes", false],
         );
         assert.equal(sameVisit.data.connection, false);
 
@@ -123,9 +127,11 @@ test("syncs a configuration, computes the gate and records connections", async (
         const [nextVisit] = await tx.unsafe(
             `SELECT record_user_activity(
                 _user_id => $1::text,
-                _connection_gap => $2::interval
+                _connection_gap => $2::interval,
+                _visit_gap => $3::interval,
+                _browser_session => $4::boolean
             ) AS data`,
-            [userId, "2 hours"],
+            [userId, "2 hours", "30 minutes", false],
         );
         assert.equal(nextVisit.data.connection, true);
 

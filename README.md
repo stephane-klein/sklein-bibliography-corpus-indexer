@@ -236,14 +236,30 @@ change without a version bump keeps the old answers valid, by design. Keep the
 `id` stable when the wording changes.
 
 `consent_answers`, `user_activity` and `consent_activity` store the proof and
-the minimal state: no event history, one last-activity row per user and one
-connection counter per current consent version. A connection is a visit after
+the minimal state: one last-activity row per user and one connection counter
+per current consent version. A connection is a visit after
 `connection_gap_hours` (2h by default) without authenticated activity, measured
 on `user_activity.last_seen_at`.
 
-The application exposes `get_user_effective_consent(_user_id, _consent_id,
-_locale)` to pages and jobs. The `access_visibility` example is only a
-declaration; the application does not implement the visibility rules.
+The `access_visibility` consent drives the activity audit. The administrator
+sees site usage, visit durations and presence time ranges on `/admin/activity`
+and per account on `/admin/users/[id]/activity`. Each user sees the same data
+and the list of administrator consultations on `/my/activity`. The consent has
+three optional levels: `precise` (visits and 15-minute presence slots), `daily`
+(active days and visit count) and `none` (nothing recorded). The effective value
+decides what is written at capture time. There is no page-level detail and no
+automatic purge for now; data is kept until account deletion, a lower level or a
+withdrawal. See [`docs/agents/activity.md`](docs/agents/activity.md).
+
+A consuming project can still call
+`get_user_effective_consent(_user_id, _consent_id, _locale)` and apply the value
+in its own stored function or job.
+
+After deploying this configuration to an existing database, apply the updated
+YAML with `pnpm consent:sync`: the mounted file is ignored once the database has
+a configuration. The privacy statement about the audit lives in the instance
+`privacy` page; the repository fixtures are in
+`fixtures/pages/en/privacy.md` and `fixtures/pages/fr/privacy.md`.
 
 The gate covers the private pages, the MCP read-only API and the OPDS routes.
 The OPDS clients authenticate with HTTP Basic after the hook, so

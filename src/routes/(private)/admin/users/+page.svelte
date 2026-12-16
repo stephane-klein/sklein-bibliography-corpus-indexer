@@ -241,20 +241,28 @@
                                     {user.active_invitation_count}
                                 </td>
                                 <td class="border-b border-gray-200 py-2 pr-2 text-right">
-                                    {#if user.id === data.currentUserId}
-                                        <span class="text-xs italic text-gray-500">
-                                            {m.admin_users_action_self()}
-                                        </span>
-                                    {:else}
-                                        <button
-                                            id={`edit-quota-${user.id}`}
-                                            type="button"
-                                            class="cursor-pointer text-xs font-semibold text-blue-600 hover:underline"
-                                            onclick={() => openEditor(user.id)}
+                                    <div class="flex flex-wrap items-center justify-end gap-2.5">
+                                        <a
+                                            href={`/admin/users/${user.id}/activity`}
+                                            class="text-xs font-semibold text-blue-600 no-underline hover:underline"
                                         >
-                                            {m.admin_users_action_edit()}
-                                        </button>
-                                    {/if}
+                                            {m.admin_users_action_activity()}
+                                        </a>
+                                        {#if user.id === data.currentUserId}
+                                            <span class="text-xs italic text-gray-500">
+                                                {m.admin_users_action_self()}
+                                            </span>
+                                        {:else}
+                                            <button
+                                                id={`edit-quota-${user.id}`}
+                                                type="button"
+                                                class="cursor-pointer text-xs font-semibold text-blue-600 hover:underline"
+                                                onclick={() => openEditor(user.id)}
+                                            >
+                                                {m.admin_users_action_edit()}
+                                            </button>
+                                        {/if}
+                                    </div>
                                 </td>
                             </tr>
                         {/if}

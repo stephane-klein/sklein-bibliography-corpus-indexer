@@ -28,5 +28,12 @@
             {m.nav_moderation()}{#if pendingModerationCount > 0}
                 ({pendingModerationCount}){/if}
         </a>
+        <a
+            href="/admin/activity"
+            aria-current={isCurrent("/admin/activity") ? "page" : undefined}
+            class={navLinkClass(isCurrent("/admin/activity"))}
+        >
+            {m.nav_activity()}
+        </a>
     </nav>
 </div>

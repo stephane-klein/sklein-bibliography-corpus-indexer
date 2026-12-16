@@ -60,7 +60,7 @@ export async function validateSession(sessionId) {
                u.is_admin,
                u.is_active,
                u.consent_welcome_completed_at,
-               a.last_seen_at
+               a.last_browser_at
         FROM sessions s
         INNER JOIN users u ON u.id = s.user_id
         LEFT JOIN user_activity a ON a.user_id = u.id
@@ -90,7 +90,7 @@ export async function validateSession(sessionId) {
     return {
         id: session.id,
         renewed: Boolean(session.renewed),
-        lastSeenAt: session.last_seen_at,
+        lastSeenAt: session.last_browser_at,
         user: {
             id: session.user_id,
             email: session.email,

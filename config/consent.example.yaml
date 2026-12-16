@@ -8,7 +8,7 @@
 #
 # Keep the id stable when the wording changes and bump the version. A new id is
 # a new question, even when the text is identical: the old answer is ignored.
-revision: "2026-12-11T09:00:00Z"
+revision: "2026-12-16T12:00:00Z"
 
 # System policy. All three keys are optional; the values below are the defaults.
 connection_gap_hours: 2
@@ -17,39 +17,29 @@ banner_snooze_minutes: 30
 
 consents:
   - id: access_visibility
-    version: 1
+    version: 2
     kind: single_choice
-    required: true
-    grace:
-      days: 7
+    required: false
     default: none
     title:
-      en: What the administrator may see
-      fr: Ce que l'administrateur peut voir
+      en: Activity shared with the administrator
+      fr: Activité partagée avec l'administrateur
     description:
-      en: Choose what the site administrator may see about your activity. Until you answer, nothing is shared.
-      fr: Choisissez ce que l'administrateur du site peut voir de votre activité. Tant que vous n'avez pas répondu, rien n'est partagé.
+      en: The site can record your visits and show them to the administrator. Choose the level of detail. Nothing is recorded until you answer. You can change your mind at any time. Choosing “Active days” after “Precise times” deletes visits and daily presence time slots; choosing “Nothing” deletes all activity data. Data is kept until your account is deleted.
+      fr: Le site peut enregistrer vos visites et les montrer à l'administrateur. Choisissez le niveau de détail. Rien n'est enregistré tant que vous n'avez pas répondu. Vous pouvez changer d'avis à tout moment. Choisir « Jours d'activité » après « Horaires précis » supprime les visites et les créneaux horaires de présence dans la journée ; choisir « Rien » supprime toutes les données d'activité. Les données sont conservées jusqu'à la suppression de votre compte.
     options:
       - id: precise
         label:
-          en: Exact sign-in and activity times
-          fr: Dates et heures précises de connexion et d'activité
-      - id: day
+          en: "Precise times: visit start and end, duration, daily presence time slots (15-minute blocks)"
+          fr: "Horaires précis : début et fin des visites, durée, créneaux horaires de présence dans la journée (tranches de 15 minutes)"
+      - id: daily
         label:
-          en: Date of the last activity, to the day
-          fr: Date de la dernière activité, au jour près
-      - id: week
-        label:
-          en: Week of the last activity
-          fr: Semaine de la dernière activité
-      - id: month
-        label:
-          en: Month of the last activity
-          fr: Mois de la dernière activité
+          en: "Active days: days and number of visits only, no times and no duration"
+          fr: "Jours d'activité : uniquement les jours et le nombre de visites, sans horaire ni durée"
       - id: none
         label:
           en: Nothing
-          fr: Rien du tout
+          fr: Rien
 
   - id: user_respect_charter
     version: 1

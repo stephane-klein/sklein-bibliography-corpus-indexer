@@ -88,6 +88,9 @@ async function authHandle({ event, resolve }) {
     event.locals.lastSeenAt = null;
     event.locals.authFailure = null;
 
+    // API token requests update the security activity, but they are not browser
+    // presence and must not enter the consent-gated activity history.
+    let browserSession = false;
     const sessionId = event.cookies.get(SESSION_COOKIE_NAME);
 
     if (sessionId) {
@@ -102,6 +105,7 @@ async function authHandle({ event, resolve }) {
             event.locals.authMethod = "session";
             event.locals.authKind = "session";
             event.locals.lastSeenAt = session.lastSeenAt;
+            browserSession = true;
         } else {
             event.cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
         }
@@ -163,7 +167,7 @@ async function authHandle({ event, resolve }) {
         const activityIsStale = !lastSeenAt || Date.now() - new Date(lastSeenAt).getTime() >= throttleMs;
 
         if (activityIsStale) {
-            await recordUserActivity(user.id, config.connectionGapHours);
+            await recordUserActivity(user.id, config.connectionGapHours, browserSession);
         }
     }
 
