@@ -1,61 +1,32 @@
+# Skip whole files before regex matching. A prefilter returns true to skip its
+# input. It only sees the source attributes, such as the path.
+prefilter = '''
+matchesAny(attributes["path"], [
+    `\.secret$`,
+    `(?:^|/)build/`,
+    `(?:^|/)\.svelte-kit/`,
+    `(?:^|/)project\.inlang/cache/`,
+    `(?:^|/)deployment-playground/authelia/key\.pem$`,
+    `(?:^|/)deployment-playground/authelia/configuration\.yml$`,
+])
+'''
+
+# A filter returns true to discard a finding. The anchored patterns avoid
+# hiding a real secret that merely contains one of these words.
+filter = '''
+matchesAny(finding.secret, [
+    `YOUR_MCP_TOKEN`,
+    `playground-admin-token-change-me-in-prod`,
+    `^(?:password|password123|admin123|change-me-mcp-reader|postgres|node src/hash-password\.js|Forgot password\?|Change password|Mot de passe oublié \?|Changer le mot de passe)$`,
+    `^change-me-rustfs-dev-secret$`,
+])
+|| (
+    matchesAny(attributes["path"], [`(?:^|/)test/`])
+    && matchesAny(finding.secret, [
+        `^(?:correct horse battery staple|pa:ss:word|mot de passe|new-password|clear-password)$`,
+    ])
+)
+'''
+
 [extend]
 useDefault = true
-
-[[allowlists]]
-description = "Allow .secret files (local-only, never committed)"
-paths = [
-    "\\.secret$"
-]
-
-[[allowlists]]
-description = "Generated files: build output, SvelteKit output, Paraglide cache"
-paths = [
-    '''(?:^|/)build/''',
-    '''(?:^|/)\.svelte-kit/''',
-    '''(?:^|/)project\.inlang/cache/''',
-]
-
-[[allowlists]]
-description = "Documentation placeholder, not a secret"
-regexes = [
-    '''YOUR_MCP_TOKEN''',
-]
-
-[[allowlists]]
-description = "Throwaway credentials of the local deployment playground"
-paths = [
-    '''(?:^|/)deployment-playground/authelia/key\.pem$''',
-    '''(?:^|/)deployment-playground/authelia/configuration\.yml$''',
-]
-regexes = [
-    '''playground-admin-token-change-me-in-prod''',
-]
-
-# Betterleaks reports generic secret rules that Gitleaks did not have. These
-# values are local development placeholders, i18n labels and a package script,
-# never real credentials. The regexes are anchored to avoid hiding a real
-# secret that merely contains one of these words.
-[[allowlists]]
-description = "Local development placeholders and labels, not secrets"
-regexes = [
-    '''^(?:password|password123|admin123|change-me-mcp-reader|postgres|node src/hash-password\.js|Forgot password\?|Change password|Mot de passe oublié \?|Changer le mot de passe)$''',
-]
-
-[[allowlists]]
-description = "Local RustFS development credential, never a real secret"
-regexes = [
-    '''^change-me-rustfs-dev-secret$''',
-]
-
-# The Basic auth and user sync plan tests need fake passwords to cover colon
-# handling, UTF-8 and the raw password fields. These exact values are fixtures,
-# never credentials. The AND condition keeps the allowlist inside test/.
-[[allowlists]]
-description = "Fake passwords used by the tests, never credentials"
-condition = "AND"
-paths = [
-    '''(?:^|/)test/''',
-]
-regexes = [
-    '''^(?:correct horse battery staple|pa:ss:word|mot de passe|new-password|clear-password)$''',
-]

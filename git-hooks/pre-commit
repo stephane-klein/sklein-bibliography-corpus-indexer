@@ -9,7 +9,7 @@ fi
 
 echo "Running betterleaks to check for secrets leaks..."
 
-mise exec -- betterleaks git --no-banner --pre-commit --staged -v
+git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | mise exec -- betterleaks stdin --no-banner --redact --git-diff
 
 echo "No leaks detected by betterleaks."
 exit 0
