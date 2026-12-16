@@ -53,13 +53,17 @@
                             <button
                                 type="button"
                                 aria-pressed={dense}
-                                onclick={() => setDense(true)}>{m.interface_density_dense()}</button
+                                onclick={() => setDense(true)}
                             >
+                                {m.interface_density_dense()}
+                            </button>
                             <button
                                 type="button"
                                 aria-pressed={!dense}
-                                onclick={() => setDense(false)}>{m.interface_density_detailed()}</button
+                                onclick={() => setDense(false)}
                             >
+                                {m.interface_density_detailed()}
+                            </button>
                         </span>
                     </div>
                 {/if}
@@ -75,22 +79,30 @@
                 <nav class="flex flex-wrap items-center gap-2">
                     <a
                         href="/mcp"
-                        class="text-gray-500 no-underline hover:underline">{m.footer_mcp()}</a
+                        class="text-gray-500 no-underline hover:underline"
                     >
+                        {m.footer_mcp()}
+                    </a>
                     <a
                         href="/opds"
-                        class="text-gray-500 no-underline hover:underline">{m.footer_opds()}</a
+                        class="text-gray-500 no-underline hover:underline"
                     >
+                        {m.footer_opds()}
+                    </a>
                     <a
                         href="/api/reference"
-                        class="text-gray-500 no-underline hover:underline">{m.footer_api()}</a
+                        class="text-gray-500 no-underline hover:underline"
                     >
+                        {m.footer_api()}
+                    </a>
                     {#each data.footerPages ?? [] as footerPage (footerPage.slug)}
                         <span class="inline-flex items-baseline gap-1">
                             <a
                                 href={`/${footerPage.slug}/`}
-                                class="text-gray-500 no-underline hover:underline">{footerPage.title}</a
+                                class="text-gray-500 no-underline hover:underline"
                             >
+                                {footerPage.title}
+                            </a>
                             {#if footerPage.slideshow}
                                 <a
                                     href={`/slides/${footerPage.slideshow.slug}/?return=${encodeURIComponent(
@@ -99,8 +111,10 @@
                                     class="text-gray-400 no-underline hover:underline"
                                     aria-label={m.footer_slides_link_label({
                                         title: footerPage.slideshow.title,
-                                    })}>{m.footer_slides_link()}</a
+                                    })}
                                 >
+                                    {m.footer_slides_link()}
+                                </a>
                             {/if}
                         </span>
                     {/each}
@@ -116,8 +130,9 @@
                                     onclick={() => setLocale(locale)}
                                     title={localeTitles[locale]}
                                     class="bg-transparent border-none cursor-pointer p-0 font-inherit text-inherit hover:underline"
-                                    >{localeLabels[locale]}</button
                                 >
+                                    {localeLabels[locale]}
+                                </button>
                             {/if}
                         {/each}
                     </nav>

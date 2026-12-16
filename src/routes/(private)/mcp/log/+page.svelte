@@ -177,14 +177,18 @@
         {m.mcp_log_subtitle()}
         <a
             href="/mcp/"
-            class="text-blue-600 hover:underline">{m.mcp_doc_link()}</a
+            class="text-blue-600 hover:underline"
         >
+            {m.mcp_doc_link()}
+        </a>
         {#if privacyPage}
             <span class="text-gray-300">·</span>
             <a
                 href={`/${privacyPage.slug}/`}
-                class="text-blue-600 hover:underline">{m.mcp_log_privacy_link()}</a
+                class="text-blue-600 hover:underline"
             >
+                {m.mcp_log_privacy_link()}
+            </a>
         {/if}
     </p>
 
@@ -193,8 +197,10 @@
         {#each data.presets as preset (preset.key)}
             <a
                 href={preset.href}
-                class="text-blue-600 hover:underline">{presetLabels[preset.key]()}</a
+                class="text-blue-600 hover:underline"
             >
+                {presetLabels[preset.key]()}
+            </a>
             <span class="text-gray-300">·</span>
         {/each}
     </div>
@@ -206,8 +212,10 @@
     >
         <label
             for="from"
-            class="text-gray-600">{m.mcp_log_from()}</label
+            class="text-gray-600"
         >
+            {m.mcp_log_from()}
+        </label>
         <input
             type="date"
             id="from"
@@ -217,8 +225,10 @@
         />
         <label
             for="to"
-            class="text-gray-600">{m.mcp_log_to()}</label
+            class="text-gray-600"
         >
+            {m.mcp_log_to()}
+        </label>
         <input
             type="date"
             id="to"
@@ -276,56 +286,70 @@
                         <span class="mcp-log-summary mcp-log-grid">
                             <span
                                 class="mcp-log-when"
-                                title={fmtTime(row.created_at)}>{fmtCompactTime(row.created_at)}</span
+                                title={fmtTime(row.created_at)}
                             >
+                                {fmtCompactTime(row.created_at)}
+                            </span>
                             <span class="mcp-log-content">
                                 <span
                                     class="mcp-log-chevron"
-                                    aria-hidden="true">▸</span
+                                    aria-hidden="true"
                                 >
+                                    ▸
+                                </span>
                                 <span
                                     class="mcp-log-purpose"
-                                    title={row.purpose ?? ""}>{row.purpose ?? "—"}</span
+                                    title={row.purpose ?? ""}
                                 >
+                                    {row.purpose ?? "—"}
+                                </span>
                             </span>
                             <span class="mcp-log-count">
                                 <span>{formatResults(row)}</span>
                                 {#if isHybrid(row)}
                                     <span
                                         class="inline-block px-1.5 py-0.5 text-xs font-semibold rounded-sm bg-blue-100 text-blue-700"
-                                        >{m.mcp_log_hybrid()}</span
                                     >
+                                        {m.mcp_log_hybrid()}
+                                    </span>
                                 {/if}
                                 {#if semanticFallback(row)}
                                     <span
                                         class="inline-block px-1.5 py-0.5 text-xs font-semibold rounded-sm bg-amber-100 text-amber-700"
-                                        title={semanticFallback(row)}>{m.mcp_log_bm25_only()}</span
+                                        title={semanticFallback(row)}
                                     >
+                                        {m.mcp_log_bm25_only()}
+                                    </span>
                                 {/if}
                             </span>
-                            <span class="mcp-log-duration"
-                                >{row.duration_ms != null ? `${row.duration_ms} ms` : "—"}</span
-                            >
+                            <span class="mcp-log-duration">
+                                {row.duration_ms != null ? `${row.duration_ms} ms` : "—"}
+                            </span>
                             <span class="mcp-log-tool">
                                 <span class="font-mono text-xs text-gray-700 whitespace-nowrap">{row.tool_name}</span>
                             </span>
                             <span
                                 class="mcp-log-vectorization"
-                                title={vectorizationTitle(row)}>{vectorizationSummary(row)}</span
+                                title={vectorizationTitle(row)}
                             >
+                                {vectorizationSummary(row)}
+                            </span>
                             <span class="mcp-log-status">
                                 {#if row.truncated}
                                     <span
                                         class="inline-block px-1.5 py-0.5 text-xs font-semibold rounded-sm bg-amber-100 text-amber-700"
-                                        title={m.mcp_log_truncated()}>{m.mcp_log_truncated()}</span
+                                        title={m.mcp_log_truncated()}
                                     >
+                                        {m.mcp_log_truncated()}
+                                    </span>
                                 {/if}
                                 <span
                                     class="inline-block px-1.5 py-0.5 text-xs font-semibold rounded-sm
                                     {row.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}"
                                     title={row.error_stage ? m.mcp_log_error_stage({ stage: row.error_stage }) : ""}
-                                    >{row.success ? m.mcp_log_status_ok() : m.mcp_log_status_error()}</span
                                 >
+                                    {row.success ? m.mcp_log_status_ok() : m.mcp_log_status_error()}
+                                </span>
                             </span>
                         </span>
                     </summary>
@@ -347,9 +371,9 @@
                                 {formatArguments(row)}
                                 {#if hasArguments(row)}
                                     <details class="mt-1">
-                                        <summary class="cursor-pointer text-xs text-blue-600 hover:underline"
-                                            >JSON</summary
-                                        >
+                                        <summary class="cursor-pointer text-xs text-blue-600 hover:underline">
+                                            JSON
+                                        </summary>
                                         <pre class="mcp-log-json">{argumentsJson(row)}</pre>
                                     </details>
                                 {/if}
@@ -361,14 +385,17 @@
                                 {#if isHybrid(row)}
                                     <span
                                         class="ml-1 inline-block px-1.5 py-0.5 text-xs font-semibold rounded-sm bg-blue-100 text-blue-700"
-                                        >{m.mcp_log_hybrid()}</span
                                     >
+                                        {m.mcp_log_hybrid()}
+                                    </span>
                                 {/if}
                                 {#if semanticFallback(row)}
                                     <span
                                         class="ml-1 inline-block px-1.5 py-0.5 text-xs font-semibold rounded-sm bg-amber-100 text-amber-700"
-                                        title={semanticFallback(row)}>{m.mcp_log_bm25_only()}</span
+                                        title={semanticFallback(row)}
                                     >
+                                        {m.mcp_log_bm25_only()}
+                                    </span>
                                 {/if}
                             </dd>
 
@@ -396,8 +423,10 @@
                             <span>
                                 <span
                                     class="text-gray-400"
-                                    title={m.mcp_log_session_hint()}>{m.mcp_log_col_session()}:</span
+                                    title={m.mcp_log_session_hint()}
                                 >
+                                    {m.mcp_log_col_session()}:
+                                </span>
                                 {#if row.client_session_id}
                                     <span class="font-mono break-all">{row.client_session_id}</span>
                                 {:else}
@@ -422,21 +451,29 @@
             <nav class="mt-5 text-sm flex items-center gap-2 text-gray-600">
                 <a
                     href={pagerUrl(1)}
-                    class="text-blue-600 hover:underline">{m.mcp_log_first()}</a
+                    class="text-blue-600 hover:underline"
                 >
+                    {m.mcp_log_first()}
+                </a>
                 <a
                     href={pagerUrl(Math.max(1, data.page - 1))}
-                    class="text-blue-600 hover:underline">{m.mcp_log_prev()}</a
+                    class="text-blue-600 hover:underline"
                 >
+                    {m.mcp_log_prev()}
+                </a>
                 <span>{m.mcp_log_page({ page: data.page, count: data.pageCount })}</span>
                 <a
                     href={pagerUrl(Math.min(data.pageCount, data.page + 1))}
-                    class="text-blue-600 hover:underline">{m.mcp_log_next()}</a
+                    class="text-blue-600 hover:underline"
                 >
+                    {m.mcp_log_next()}
+                </a>
                 <a
                     href={pagerUrl(data.pageCount)}
-                    class="text-blue-600 hover:underline">{m.mcp_log_last()}</a
+                    class="text-blue-600 hover:underline"
                 >
+                    {m.mcp_log_last()}
+                </a>
             </nav>
         {/if}
     {/if}

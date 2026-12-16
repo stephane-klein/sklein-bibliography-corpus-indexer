@@ -301,29 +301,37 @@
     {#if node.state === "ready"}
         <span
             class="font-semibold text-green-600"
-            title={readyHint()}>✓</span
+            title={readyHint()}
         >
+            ✓
+        </span>
     {:else if node.state === "none"}
         <span
             class="inline-block rounded-sm border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700"
-            title={m.documents_outline_none_hint()}>{m.documents_outline_none()}</span
+            title={m.documents_outline_none_hint()}
         >
+            {m.documents_outline_none()}
+        </span>
     {:else if node.state === "stale"}
         <span
             class="inline-block rounded-sm border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700"
-            title={staleHint()}>{m.documents_outline_stale()}</span
+            title={staleHint()}
         >
+            {m.documents_outline_stale()}
+        </span>
     {:else if node.state === "partial"}
         <span
             class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600"
             title={m.documents_outline_partial_hint({ model: data.embeddingModel })}
-            >{m.documents_outline_partial()}</span
         >
+            {m.documents_outline_partial()}
+        </span>
     {:else if node.state === "pending"}
         <span
             class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600"
-            >{m.documents_outline_pending()}</span
         >
+            {m.documents_outline_pending()}
+        </span>
     {/if}
 {/snippet}
 
@@ -337,12 +345,14 @@
             >
                 <a
                     href="/documents/{node.nanoid}/"
-                    class="text-blue-600 no-underline hover:underline">{node.title}</a
+                    class="text-blue-600 no-underline hover:underline"
                 >
+                    {node.title}
+                </a>
             </th>
-            <td class="py-1.5 pr-2 text-right tabular-nums whitespace-nowrap align-top text-gray-700"
-                >{formatNumber(node.tokens)}</td
-            >
+            <td class="py-1.5 pr-2 text-right tabular-nums whitespace-nowrap align-top text-gray-700">
+                {formatNumber(node.tokens)}
+            </td>
             <td class="py-1.5 pr-2 text-center align-top whitespace-nowrap">{@render stateCell(node)}</td>
         </tr>
         {@render outlineRows(node.children, depth + 1)}
@@ -358,8 +368,10 @@
             <a
                 href="/documents/{navigation.book.nanoid}/"
                 class="book-band-title font-semibold text-gray-900 no-underline hover:underline"
-                title={navigation.book.title}>{navigation.book.title}</a
+                title={navigation.book.title}
             >
+                {navigation.book.title}
+            </a>
         </p>
         {#if bookMetaParts().length > 0}
             <p class="mt-1 text-sm text-gray-500">{bookMetaParts().join(" · ")}</p>
@@ -368,8 +380,10 @@
             <p class="mt-1 text-sm">
                 <a
                     href={data.contentNode.source_url}
-                    class="text-blue-600 break-all no-underline hover:underline">{data.contentNode.source_url}</a
+                    class="text-blue-600 break-all no-underline hover:underline"
                 >
+                    {data.contentNode.source_url}
+                </a>
             </p>
         {/if}
         {#if navigation.ancestors.length > 0}
@@ -383,14 +397,17 @@
                             {#if index > 0}
                                 <span
                                     class="text-gray-400"
-                                    aria-hidden="true">›</span
+                                    aria-hidden="true"
                                 >
+                                    ›
+                                </span>
                             {/if}
                             <a
                                 href="/documents/{ancestor.nanoid}/"
                                 class="text-gray-600 no-underline hover:text-blue-600 hover:underline"
-                                >{ancestor.title}</a
                             >
+                                {ancestor.title}
+                            </a>
                         </li>
                     {/each}
                 </ol>
@@ -410,8 +427,9 @@
                 rel="prev"
                 class="book-pager-start"
                 aria-label={m.documents_nav_previous_aria({ title: navigation.previous.title })}
-                >← {m.documents_nav_previous()}</a
             >
+                ← {m.documents_nav_previous()}
+            </a>
         {/if}
 
         {#if navigation.parent}
@@ -419,8 +437,9 @@
                 href="/documents/{navigation.parent.nanoid}/"
                 class="book-pager-center"
                 aria-label={m.documents_nav_parent_aria({ title: navigation.parent.title })}
-                >↑ {m.documents_nav_parent()}</a
             >
+                ↑ {m.documents_nav_parent()}
+            </a>
         {/if}
 
         {#if navigation.next}
@@ -428,8 +447,10 @@
                 href="/documents/{navigation.next.nanoid}/"
                 rel="next"
                 class="book-pager-end"
-                aria-label={m.documents_nav_next_aria({ title: navigation.next.title })}>{m.documents_nav_next()} →</a
+                aria-label={m.documents_nav_next_aria({ title: navigation.next.title })}
             >
+                {m.documents_nav_next()} →
+            </a>
         {/if}
     </nav>
 {/snippet}
@@ -437,8 +458,10 @@
 <main class="page px-5 pt-7 pb-16">
     <a
         href="/documents"
-        class="text-sm text-blue-600 no-underline hover:underline">{m.documents_back()}</a
+        class="text-sm text-blue-600 no-underline hover:underline"
     >
+        {m.documents_back()}
+    </a>
 
     {#if navigation}
         {@render bookBand()}
@@ -454,8 +477,10 @@
             <a
                 href="/documents/{data.contentNode.nanoid}/markdown/"
                 class="shrink-0 text-sm text-blue-600 no-underline hover:underline"
-                title={m.documents_detail_markdown_hint()}>{m.documents_detail_markdown()}</a
+                title={m.documents_detail_markdown_hint()}
             >
+                {m.documents_detail_markdown()}
+            </a>
         {/if}
     </div>
 
@@ -487,18 +512,22 @@
                 {#if data.contentNode.source_url}
                     <a
                         href={data.contentNode.source_url}
-                        class="text-blue-600 break-all no-underline hover:underline">{data.contentNode.source_url}</a
+                        class="text-blue-600 break-all no-underline hover:underline"
                     >
+                        {data.contentNode.source_url}
+                    </a>
                 {:else if data.contentNode.source_kind === "epub"}
                     <span
                         class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                        >{m.documents_source_epub()}</span
                     >
+                        {m.documents_source_epub()}
+                    </span>
                 {:else if data.contentNode.source_kind === "pdf"}
                     <span
                         class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                        >{m.documents_source_pdf()}</span
                     >
+                        {m.documents_source_pdf()}
+                    </span>
                 {:else}
                     —
                 {/if}
@@ -517,23 +546,31 @@
                         <span class="text-gray-900">{file.file_name}</span>
                         <span
                             class="text-gray-400"
-                            aria-hidden="true">|</span
+                            aria-hidden="true"
                         >
+                            |
+                        </span>
                         {#if file.content_type === "application/pdf"}
                             <a
                                 href="/documents/{data.contentNode.nanoid}/source-files/{file.id}/view/"
-                                class="text-blue-600 no-underline hover:underline">{m.documents_source_files_view()}</a
+                                class="text-blue-600 no-underline hover:underline"
                             >
+                                {m.documents_source_files_view()}
+                            </a>
                             <span
                                 class="text-gray-400"
-                                aria-hidden="true">|</span
+                                aria-hidden="true"
                             >
+                                |
+                            </span>
                         {/if}
                         <a
                             href="/documents/{data.contentNode.nanoid}/source-files/{file.id}/"
                             class="text-blue-600 no-underline hover:underline"
-                            download={file.file_name}>{m.documents_source_files_download()}</a
+                            download={file.file_name}
                         >
+                            {m.documents_source_files_download()}
+                        </a>
                         <span class="text-gray-500">{file.content_type === "application/pdf" ? "PDF" : "EPUB"}</span>
                         <span class="text-gray-500">{formatFileSize(file.byte_size)}</span>
                     </li>
@@ -552,12 +589,15 @@
                     <li class="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-sm">
                         <a
                             href="/documents/{source.nanoid}/"
-                            class="text-blue-600 no-underline hover:underline">{source.title}</a
+                            class="text-blue-600 no-underline hover:underline"
                         >
+                            {source.title}
+                        </a>
                         <span
                             class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                            >{sourceRoleLabel(source.role)}</span
                         >
+                            {sourceRoleLabel(source.role)}
+                        </span>
                     </li>
                 {/each}
             </ul>
@@ -591,18 +631,21 @@
                                 <th
                                     scope="col"
                                     class="text-left text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                                    >{m.documents_column_title()}</th
                                 >
+                                    {m.documents_column_title()}
+                                </th>
                                 <th
                                     scope="col"
                                     class="text-right text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                                    >{m.documents_outline_tokens()}</th
                                 >
+                                    {m.documents_outline_tokens()}
+                                </th>
                                 <th
                                     scope="col"
                                     class="text-center text-xs font-bold uppercase tracking-wider text-gray-500 pb-1.5 pr-2 border-b-2 border-gray-300"
-                                    >{m.documents_outline_vectorized()}</th
                                 >
+                                    {m.documents_outline_vectorized()}
+                                </th>
                             </tr>
                         </thead>
                         {#each data.outline.children as group (group.id)}
@@ -615,16 +658,19 @@
                                         {#if group.isFile}
                                             <a
                                                 href="/documents/{group.nanoid}/"
-                                                class="no-underline text-inherit hover:underline">{group.title}</a
+                                                class="no-underline text-inherit hover:underline"
                                             >
+                                                {group.title}
+                                            </a>
                                         {:else}
                                             {group.title}
                                         {/if}
                                     </th>
                                     <td
                                         class="py-2 pr-2 text-right tabular-nums whitespace-nowrap align-top font-semibold text-gray-700"
-                                        >{formatNumber(group.totalTokens)}</td
                                     >
+                                        {formatNumber(group.totalTokens)}
+                                    </td>
                                     <td class="py-2 pr-2 text-center align-top whitespace-nowrap">
                                         {@render stateCell(group)}
                                     </td>

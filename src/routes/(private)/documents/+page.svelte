@@ -594,14 +594,18 @@
     <p class="text-sm mt-2">
         <a
             href={documentsHref({ author: [], title: "", kind: "", page: "" })}
-            class="text-blue-600 hover:underline">{m.documents_clear_filters()}</a
+            class="text-blue-600 hover:underline"
         >
+            {m.documents_clear_filters()}
+        </a>
         {#if data.hasQuery}
             <span class="text-gray-300 mx-1">|</span>
             <a
                 href="/documents/"
-                class="text-blue-600 hover:underline">{m.documents_clear_all()}</a
+                class="text-blue-600 hover:underline"
             >
+                {m.documents_clear_all()}
+            </a>
         {/if}
     </p>
 {/snippet}
@@ -612,14 +616,18 @@
         <p class="text-sm mt-2">
             <a
                 href={documentsHref({ author: [], title: "", kind: "", content: "all", page: "" })}
-                class="text-blue-600 hover:underline">{m.documents_search_all_corpus()}</a
+                class="text-blue-600 hover:underline"
             >
+                {m.documents_search_all_corpus()}
+            </a>
             {#if data.filtered}
                 <span class="text-gray-300 mx-1">|</span>
                 <a
                     href={documentsHref({ q: "", semantic: "", page: "" })}
-                    class="text-blue-600 hover:underline">{m.documents_view_selection()}</a
+                    class="text-blue-600 hover:underline"
                 >
+                    {m.documents_view_selection()}
+                </a>
             {/if}
         </p>
     {:else}
@@ -627,8 +635,10 @@
         <p class="text-sm mt-2">
             <a
                 href={documentsHref({ q: "", semantic: "", page: "" })}
-                class="text-blue-600 hover:underline">{m.documents_search_clear()}</a
+                class="text-blue-600 hover:underline"
             >
+                {m.documents_search_clear()}
+            </a>
         </p>
     {/if}
 {/snippet}
@@ -638,8 +648,10 @@
     {m.documents_selection_suffix()} ·
     <a
         href={documentsHref({ author: [], title: "", kind: "", page: "" })}
-        class="text-blue-600 hover:underline">{m.documents_clear_filters()}</a
+        class="text-blue-600 hover:underline"
     >
+        {m.documents_clear_filters()}
+    </a>
 {/snippet}
 
 {#snippet contentInput()}
@@ -756,12 +768,16 @@
             {#if data.page > 1}
                 <a
                     href={pageHref(1)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_first()}</a
+                    class="text-blue-600 no-underline hover:underline"
                 >
+                    {m.documents_page_first()}
+                </a>
                 <a
                     href={pageHref(data.page - 1)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_prev()}</a
+                    class="text-blue-600 no-underline hover:underline"
                 >
+                    {m.documents_page_prev()}
+                </a>
             {:else}
                 <span class="text-gray-400">{m.documents_page_first()}</span>
                 <span class="text-gray-400">{m.documents_page_prev()}</span>
@@ -772,12 +788,16 @@
             {#if data.page < data.totalPages}
                 <a
                     href={pageHref(data.page + 1)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_next()}</a
+                    class="text-blue-600 no-underline hover:underline"
                 >
+                    {m.documents_page_next()}
+                </a>
                 <a
                     href={pageHref(data.totalPages)}
-                    class="text-blue-600 no-underline hover:underline">{m.documents_page_last()}</a
+                    class="text-blue-600 no-underline hover:underline"
                 >
+                    {m.documents_page_last()}
+                </a>
             {:else}
                 <span class="text-gray-400">{m.documents_page_next()}</span>
                 <span class="text-gray-400">{m.documents_page_last()}</span>
@@ -837,8 +857,10 @@
                 <div class="dense-row">
                     <label
                         for="q"
-                        class="dense-label">{m.documents_filter_search()}</label
+                        class="dense-label"
                     >
+                        {m.documents_filter_search()}
+                    </label>
                     <div class="dense-control">{@render contentInput()}</div>
                     <div class="dense-actions">
                         {@render semanticCheckbox("")}
@@ -848,29 +870,37 @@
                 <div class="dense-fields">
                     <label
                         for="kind"
-                        class="dense-label">{m.documents_filter_type()}</label
+                        class="dense-label"
                     >
+                        {m.documents_filter_type()}
+                    </label>
                     <div class="dense-control">{@render typeSelect()}</div>
                     <div></div>
 
                     <label
                         for="content"
-                        class="dense-label">{m.documents_filter_content()}</label
+                        class="dense-label"
                     >
+                        {m.documents_filter_content()}
+                    </label>
                     <div class="dense-control">{@render contentSelect()}</div>
                     <div></div>
 
                     <label
                         for="authors"
-                        class="dense-label">{m.documents_filter_authors()}</label
+                        class="dense-label"
                     >
+                        {m.documents_filter_authors()}
+                    </label>
                     <div class="dense-control">{@render authorsControl()}</div>
                     <div></div>
 
                     <label
                         for="title"
-                        class="dense-label">{m.documents_filter_title()}</label
+                        class="dense-label"
                     >
+                        {m.documents_filter_title()}
+                    </label>
                     <div class="dense-control">{@render titleInput()}</div>
                     <div class="dense-actions">{@render filterButton()}</div>
                 </div>
@@ -880,10 +910,11 @@
                 <label
                     for="q"
                     class="block text-sm font-semibold mb-1"
-                    >{data.filtered
-                        ? m.documents_search_label_filtered({ count: data.selectionTotal })
-                        : m.documents_search_label({ count: data.selectionTotal })}</label
                 >
+                    {data.filtered
+                        ? m.documents_search_label_filtered({ count: data.selectionTotal })
+                        : m.documents_search_label({ count: data.selectionTotal })}
+                </label>
                 <div class="flex flex-wrap items-end gap-2">
                     <div class="grow min-w-0">{@render contentInput()}</div>
                     {@render searchButton()}
@@ -898,41 +929,47 @@
             </div>
 
             <div class="pt-3.5 border-t border-gray-200 mb-1">
-                <span class="block text-sm font-semibold mb-1"
-                    >{m.documents_filters_label()}
-                    <span class="font-normal text-gray-500">{m.documents_filters_optional()}</span></span
-                >
+                <span class="block text-sm font-semibold mb-1">
+                    {m.documents_filters_label()}
+                    <span class="font-normal text-gray-500">{m.documents_filters_optional()}</span>
+                </span>
                 <div class="filter-fields">
                     <div class="filter-taxonomy">
                         <div class="filter-type">
                             <label
                                 for="kind"
                                 class="block text-xs font-semibold mb-1 text-gray-700"
-                                >{m.documents_filter_type()}</label
                             >
+                                {m.documents_filter_type()}
+                            </label>
                             {@render typeSelect()}
                         </div>
                         <div class="filter-content">
                             <label
                                 for="content"
                                 class="block text-xs font-semibold mb-1 text-gray-700"
-                                >{m.documents_filter_content()}</label
                             >
+                                {m.documents_filter_content()}
+                            </label>
                             {@render contentSelect()}
                         </div>
                     </div>
                     <div class="filter-authors">
                         <label
                             for="authors"
-                            class="block text-xs font-semibold mb-1 text-gray-700">{m.documents_filter_authors()}</label
+                            class="block text-xs font-semibold mb-1 text-gray-700"
                         >
+                            {m.documents_filter_authors()}
+                        </label>
                         {@render authorsControl()}
                     </div>
                     <div class="filter-title">
                         <label
                             for="title"
-                            class="block text-xs font-semibold mb-1 text-gray-700">{m.documents_filter_title()}</label
+                            class="block text-xs font-semibold mb-1 text-gray-700"
                         >
+                            {m.documents_filter_title()}
+                        </label>
                         {@render titleInput()}
                     </div>
                     <div class="filter-submit">{@render filterButton()}</div>
@@ -967,8 +1004,9 @@
                             {#if data.hybrid}
                                 <span
                                     class="ml-2 rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
-                                    >{m.documents_hybrid_badge()}</span
                                 >
+                                    {m.documents_hybrid_badge()}
+                                </span>
                             {/if}
                             {#if data.semanticMeta}
                                 <span class="ml-2">
@@ -993,14 +1031,18 @@
                             {#if data.filtered}
                                 <a
                                     href={documentsHref({ author: [], title: "", kind: "", page: "" })}
-                                    class="text-blue-600 hover:underline">{m.documents_clear_filters()}</a
+                                    class="text-blue-600 hover:underline"
                                 >
+                                    {m.documents_clear_filters()}
+                                </a>
                                 ·
                             {/if}
                             <a
                                 href={documentsHref({ q: "", semantic: "", page: "" })}
-                                class="text-blue-600 hover:underline">{m.documents_search_clear()}</a
+                                class="text-blue-600 hover:underline"
                             >
+                                {m.documents_search_clear()}
+                            </a>
                         </span>
                     </div>
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -1018,8 +1060,10 @@
                             <p class="text-sm font-semibold leading-snug mb-0.5">
                                 <a
                                     href="/documents/{document.nanoid}/"
-                                    class="text-blue-600 no-underline hover:underline">{document.title}</a
+                                    class="text-blue-600 no-underline hover:underline"
                                 >
+                                    {document.title}
+                                </a>
                             </p>
                             <div class="text-xs text-gray-500">
                                 {#if document.derivative_kind}
@@ -1029,8 +1073,10 @@
                                 {#each document.authors as author, index (index)}
                                     {index > 0 ? ", " : ""}<a
                                         href={authorHref(author)}
-                                        class="text-blue-600 no-underline hover:underline">{author}</a
+                                        class="text-blue-600 no-underline hover:underline"
                                     >
+                                        {author}
+                                    </a>
                                 {/each}
                                 {#if document.authors.length > 0}<span class="text-gray-400 px-1">·</span>{/if}
                                 {document.original_published_date ?? "—"}
@@ -1039,25 +1085,28 @@
                                     <a
                                         href={document.source_url}
                                         class="text-blue-600 no-underline hover:underline"
-                                        >{m.documents_source_link()}</a
                                     >
+                                        {m.documents_source_link()}
+                                    </a>
                                 {:else if document.source_kind === "epub"}
                                     <span
                                         class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                        >{m.documents_source_epub()}</span
                                     >
+                                        {m.documents_source_epub()}
+                                    </span>
                                 {:else if document.source_kind === "pdf"}
                                     <span
                                         class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                        >{m.documents_source_pdf()}</span
                                     >
+                                        {m.documents_source_pdf()}
+                                    </span>
                                 {:else}
                                     <span class="text-gray-400">—</span>
                                 {/if}
                                 {#if document.vectorRank || document.bm25Rank}
                                     <span class="text-gray-400 px-1">·</span>
-                                    <span class="text-gray-600"
-                                        >{#if document.vectorRank}
+                                    <span class="text-gray-600">
+                                        {#if document.vectorRank}
                                             {document.bm25Rank
                                                 ? m.documents_rank_both({
                                                       bm25: document.bm25Rank,
@@ -1066,8 +1115,8 @@
                                                 : m.documents_rank_vector({ vector: document.vectorRank })}
                                         {:else}
                                             {m.documents_rank_bm25({ bm25: document.bm25Rank })}
-                                        {/if}</span
-                                    >
+                                        {/if}
+                                    </span>
                                 {/if}
                             </div>
                             {#if document.bestChunk}
@@ -1077,8 +1126,9 @@
                                 {#each document.snippets ?? [] as snippet, snippetIndex (snippetIndex)}
                                     <p class="text-sm leading-relaxed text-gray-700 mt-1">
                                         {#each snippetSegments(snippet) as segment, segmentIndex (segmentIndex)}
-                                            {#if segment.highlighted}<mark>{segment.text}</mark
-                                                >{:else}{segment.text}{/if}
+                                            {#if segment.highlighted}<mark>
+                                                    {segment.text}
+                                                </mark>{:else}{segment.text}{/if}
                                         {/each}
                                     </p>
                                 {/each}
@@ -1101,8 +1151,10 @@
         <p class="text-sm mt-2">
             <a
                 href={documentsHref({ content: "all", page: "" })}
-                class="text-blue-600 hover:underline">{m.documents_show_all_content()}</a
+                class="text-blue-600 hover:underline"
             >
+                {m.documents_show_all_content()}
+            </a>
         </p>
     {:else}
         <div class="mt-6 overflow-hidden rounded-sm border border-gray-200 bg-white">
@@ -1128,17 +1180,22 @@
                             <th
                                 class="cursor-help pl-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
                                 scope="col"
-                                title={m.documents_column_original_date()}>{m.documents_column_published_on()}</th
+                                title={m.documents_column_original_date()}
                             >
+                                {m.documents_column_published_on()}
+                            </th>
                             <th
                                 scope="col"
                                 class="whitespace-nowrap text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
-                                >{m.documents_column_type()}</th
                             >
+                                {m.documents_column_type()}
+                            </th>
                             <th
                                 class="whitespace-nowrap text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
-                                scope="col">{m.documents_column_authors()}</th
+                                scope="col"
                             >
+                                {m.documents_column_authors()}
+                            </th>
                             <th
                                 scope="col"
                                 class="text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
@@ -1157,13 +1214,16 @@
                             <th
                                 scope="col"
                                 class="cursor-help whitespace-nowrap text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
-                                title={m.documents_column_vectorized_title()}>{m.documents_column_vectorized()}</th
+                                title={m.documents_column_vectorized_title()}
                             >
+                                {m.documents_column_vectorized()}
+                            </th>
                             <th
                                 scope="col"
                                 class="whitespace-nowrap text-right text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-3 border-b border-gray-200"
-                                >{m.documents_column_source()}</th
                             >
+                                {m.documents_column_source()}
+                            </th>
                         </tr>
                     </thead>
                     <tbody
@@ -1185,8 +1245,10 @@
                                         {#each doc.authors as author, index (index)}
                                             {index > 0 ? ", " : ""}<a
                                                 href={authorHref(author)}
-                                                class="text-blue-600 no-underline hover:underline">{author}</a
+                                                class="text-blue-600 no-underline hover:underline"
                                             >
+                                                {author}
+                                            </a>
                                         {/each}
                                     {:else}
                                         —
@@ -1195,8 +1257,10 @@
                                 <td class="py-1.5 pr-2 border-b border-gray-200 align-top">
                                     <a
                                         href="/documents/{doc.nanoid}/"
-                                        class="text-blue-600 no-underline hover:underline">{doc.title}</a
+                                        class="text-blue-600 no-underline hover:underline"
                                     >
+                                        {doc.title}
+                                    </a>
                                 </td>
                                 <td
                                     class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap text-[11px] text-gray-600"
@@ -1218,18 +1282,21 @@
                                         <a
                                             href={doc.source_url}
                                             class="text-xs text-gray-500 no-underline hover:text-blue-600 hover:underline"
-                                            >{m.documents_source_link()}</a
                                         >
+                                            {m.documents_source_link()}
+                                        </a>
                                     {:else if doc.source_kind === "epub"}
                                         <span
                                             class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                            >{m.documents_source_epub()}</span
                                         >
+                                            {m.documents_source_epub()}
+                                        </span>
                                     {:else if doc.source_kind === "pdf"}
                                         <span
                                             class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                            >{m.documents_source_pdf()}</span
                                         >
+                                            {m.documents_source_pdf()}
+                                        </span>
                                     {:else}
                                         <span class="text-gray-400">—</span>
                                     {/if}

@@ -79,7 +79,7 @@ async function applyStartSeconds(tx, request) {
 
     const [result] = await tx.unsafe(
         "SELECT set_content_chunk_start_seconds(_source_file => $1::text, _start_seconds => $2::jsonb) AS updated",
-        [request.source_file, JSON.stringify(plan.updates)],
+        [request.source_file, tx.json(plan.updates)],
     );
 
     return {

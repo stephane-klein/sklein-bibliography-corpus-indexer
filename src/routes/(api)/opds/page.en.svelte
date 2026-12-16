@@ -17,13 +17,17 @@
         The application serves a dynamic
         <a
             href="https://specs.opds.io/opds-1.2"
-            class="text-blue-600 hover:underline">OPDS 1.2</a
+            class="text-blue-600 hover:underline"
         >
+            OPDS 1.2
+        </a>
         catalog.
         <a
             href="https://koreader.rocks/"
-            class="text-blue-600 hover:underline">KOReader</a
+            class="text-blue-600 hover:underline"
         >
+            KOReader
+        </a>
         uses it to browse the books and download their EPUB or PDF file.
     </p>
 

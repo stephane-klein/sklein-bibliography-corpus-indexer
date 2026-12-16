@@ -75,13 +75,17 @@
         <span class="badge">{m.collection_badge()}</span>
         <span
             class="separator"
-            aria-hidden="true">·</span
+            aria-hidden="true"
         >
+            ·
+        </span>
         <span class="owner">{m.collection_by({ name: ownerName })}</span>
         <span
             class="separator code-separator"
-            aria-hidden="true">·</span
+            aria-hidden="true"
         >
+            ·
+        </span>
         <div class="code">
             <button
                 type="button"
@@ -142,8 +146,10 @@
         {m.collection_created({ date: createdLabel })}
         <span
             class="separator"
-            aria-hidden="true">·</span
+            aria-hidden="true"
         >
+            ·
+        </span>
         {m.collection_updated({ date: updatedLabel })}
     </p>
 </div>

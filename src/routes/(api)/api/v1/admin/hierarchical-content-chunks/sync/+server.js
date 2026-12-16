@@ -107,10 +107,10 @@ async function sync(tx, { request }) {
         WHERE content_node_id = ${node.id}
         RETURNING id
     `;
-    const metadata = JSON.stringify({
+    const metadata = {
         embedding_file: request.embedding_file,
         embedding_format: request.embedding_format,
-    });
+    };
 
     for (const chunk of request.chunks) {
         await tx`
@@ -148,7 +148,7 @@ async function sync(tx, { request }) {
                 ${request.embedding_input_format},
                 ${request.embedding_input_type},
                 ${JSON.stringify(chunk.embedding)}::vector,
-                ${metadata}::jsonb
+                ${tx.json(metadata)}::jsonb
             )
         `;
     }

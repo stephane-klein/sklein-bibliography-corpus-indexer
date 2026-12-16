@@ -18,7 +18,9 @@
         </p>
         <a
             href="/login"
-            class="text-sm text-blue-600 hover:underline">Go to sign in</a
+            class="text-sm text-blue-600 hover:underline"
         >
+            Go to sign in
+        </a>
     {/if}
 </main>

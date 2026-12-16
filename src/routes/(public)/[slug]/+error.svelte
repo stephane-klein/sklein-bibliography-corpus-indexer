@@ -28,8 +28,9 @@
         <a
             href={loginHref}
             class="inline-block px-4 py-1.5 bg-blue-600 text-white border border-blue-600 rounded-sm text-sm font-semibold no-underline hover:bg-blue-700"
-            >{m.pages_login_cta()}</a
         >
+            {m.pages_login_cta()}
+        </a>
     {:else if page.status === 503}
         <p class="font-mono text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">503</p>
 
@@ -47,8 +48,9 @@
         <a
             href="/"
             class="inline-block px-4 py-1.5 bg-blue-600 text-white border border-blue-600 rounded-sm text-sm font-semibold no-underline hover:bg-blue-700"
-            >{m.error_404_cta_home()}</a
         >
+            {m.error_404_cta_home()}
+        </a>
     {:else}
         <p class="font-mono text-xs font-bold text-red-600 uppercase tracking-wider mb-2">{page.status}</p>
 
@@ -59,7 +61,8 @@
         <a
             href="/"
             class="inline-block px-4 py-1.5 bg-blue-600 text-white border border-blue-600 rounded-sm text-sm font-semibold no-underline hover:bg-blue-700"
-            >{m.error_generic_cta_home()}</a
         >
+            {m.error_generic_cta_home()}
+        </a>
     {/if}
 </main>

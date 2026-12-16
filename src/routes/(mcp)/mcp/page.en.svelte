@@ -16,15 +16,19 @@
         The service exposes a
         <a
             href="https://modelcontextprotocol.io/"
-            class="text-blue-600 hover:underline">Model Context Protocol</a
+            class="text-blue-600 hover:underline"
         >
+            Model Context Protocol
+        </a>
         (MCP) server that lets an AI agent read the bibliography corpus and browse the user's collections. The agent searches
         for a relevant passage by meaning, reads the source document, and uses that text to answer. The corpus then serves
         as the document base for a
         <a
             href="https://en.wikipedia.org/wiki/Retrieval-augmented_generation"
-            class="text-blue-600 hover:underline">RAG</a
+            class="text-blue-600 hover:underline"
         >
+            RAG
+        </a>
         (Retrieval-Augmented Generation). The server is available at
         <code class={codeClass}>{snippets.endpoint}</code>.
     </p>
@@ -89,8 +93,10 @@
             For an MCP client that accepts a static header, create a token at
             <a
                 href="/my/tokens/"
-                class="text-blue-600 hover:underline">/my/tokens/</a
+                class="text-blue-600 hover:underline"
             >
+                /my/tokens/
+            </a>
             and send the <code class={codeClass}>Authorization: Bearer &lt;token&gt;</code> header.
         </p>
 
@@ -132,8 +138,10 @@
             collections and run read-only SQL. A user can revoke an OAuth access at
             <a
                 href="/my/connections/"
-                class="text-blue-600 hover:underline">/my/connections/</a
-            >.
+                class="text-blue-600 hover:underline"
+            >
+                /my/connections/
+            </a>.
         </p>
     </section>
 
@@ -581,8 +589,10 @@
                 <code class={codeClass}>voyage-4-lite</code> from
                 <a
                     href="https://docs.voyageai.com/docs/embeddings"
-                    class="text-blue-600 hover:underline">Voyage AI</a
-                >.
+                    class="text-blue-600 hover:underline"
+                >
+                    Voyage AI
+                </a>.
             </p>
 
             <p class="mb-2">Example:</p>

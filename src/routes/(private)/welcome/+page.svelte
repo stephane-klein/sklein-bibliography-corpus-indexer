@@ -81,8 +81,10 @@
                 </h2>
                 <a
                     href="/collections/"
-                    class="text-sm text-blue-600 no-underline hover:underline">{m.welcome_page_all_collections()} →</a
+                    class="text-sm text-blue-600 no-underline hover:underline"
                 >
+                    {m.welcome_page_all_collections()} →
+                </a>
             </div>
 
             {#if data.collections.length === 0}
@@ -138,8 +140,9 @@
                         <a
                             href="/mcp/"
                             class="text-sm text-blue-600 no-underline hover:underline shrink-0"
-                            >{m.welcome_page_docs()} →</a
                         >
+                            {m.welcome_page_docs()} →
+                        </a>
                     </div>
 
                     {#if form?.errorKey}
@@ -178,21 +181,25 @@
                                     {:else if index === completed}
                                         <span
                                             class="relative z-10 inline-flex h-[21px] w-[21px] shrink-0 items-center justify-center rounded-full border border-blue-600 bg-blue-600 text-[10.5px] font-bold text-white"
-                                            >{index + 1}</span
                                         >
+                                            {index + 1}
+                                        </span>
                                     {:else}
                                         <span
                                             class="relative z-10 inline-flex h-[21px] w-[21px] shrink-0 items-center justify-center rounded-full border border-gray-300 bg-white text-[10.5px] font-bold text-gray-400"
-                                            >{index + 1}</span
                                         >
+                                            {index + 1}
+                                        </span>
                                     {/if}
                                     <span
                                         class="text-xs leading-snug pr-2 {index < completed
                                             ? 'text-gray-700'
                                             : index === completed
                                               ? 'text-gray-900 font-semibold'
-                                              : 'text-gray-400'}">{step.label}</span
+                                              : 'text-gray-400'}"
                                     >
+                                        {step.label}
+                                    </span>
                                 </li>
                             {/each}
                         </ol>
@@ -255,11 +262,11 @@
                         {:else}
                             <div class="rounded-sm border border-gray-300 bg-gray-50 p-3 mb-4 text-xs text-gray-600">
                                 <p class="m-0">
-                                    <span class="font-semibold text-gray-900"
-                                        >{m.welcome_page_token_active({
+                                    <span class="font-semibold text-gray-900">
+                                        {m.welcome_page_token_active({
                                             name: data.mcp.latest_token_name ?? "—",
-                                        })}</span
-                                    >
+                                        })}
+                                    </span>
                                     {#if data.mcp.latest_token_created_label}
                                         <span class="mx-1 text-gray-300">·</span>{m.welcome_page_token_created_on({
                                             date: data.mcp.latest_token_created_label,
@@ -275,15 +282,16 @@
                                     <a
                                         href="/my/tokens/"
                                         class="text-blue-600 no-underline hover:underline"
-                                        >{m.welcome_page_manage_tokens()} →</a
                                     >
+                                        {m.welcome_page_manage_tokens()} →
+                                    </a>
                                 </p>
                             </div>
 
                             <details class="mb-4">
-                                <summary class="text-xs text-blue-600 cursor-pointer"
-                                    >{m.welcome_page_create_another_token()}</summary
-                                >
+                                <summary class="text-xs text-blue-600 cursor-pointer">
+                                    {m.welcome_page_create_another_token()}
+                                </summary>
                                 <div class="mt-2">{@render tokenForm()}</div>
                             </details>
                         {/if}
@@ -323,9 +331,9 @@
                             {#if activeClient === "claude-code"}
                                 <div>
                                     <div class="flex items-center justify-between gap-3 mt-1 mb-1">
-                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500"
-                                            >{m.welcome_page_command()}</span
-                                        >
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                            {m.welcome_page_command()}
+                                        </span>
                                         <CopyButton text={claudeCommand} />
                                     </div>
                                     <pre
@@ -335,17 +343,17 @@
                                 <div>
                                     <p class="text-xs text-gray-500 mt-1 mb-2">{m.welcome_page_claude_desktop()}</p>
                                     <div class="flex items-center justify-between gap-3 mb-1">
-                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500"
-                                            >{m.welcome_page_server_url()}</span
-                                        >
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                            {m.welcome_page_server_url()}
+                                        </span>
                                         <CopyButton text={data.endpoint} />
                                     </div>
                                     <pre
                                         class="bg-gray-100 border border-gray-200 rounded-sm p-2.5 text-xs font-mono whitespace-pre-wrap break-words m-0">{data.endpoint}</pre>
                                     <div class="flex items-center justify-between gap-3 mt-3 mb-1">
-                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500"
-                                            >{m.welcome_page_authorization_header()}</span
-                                        >
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                            {m.welcome_page_authorization_header()}
+                                        </span>
                                         <CopyButton text={authorizationHeader} />
                                     </div>
                                     <pre
@@ -365,8 +373,9 @@
                                             <a
                                                 href="/my/connections/"
                                                 class="text-blue-600 no-underline hover:underline"
-                                                >{m.welcome_page_manage_connections()} →</a
                                             >
+                                                {m.welcome_page_manage_connections()} →
+                                            </a>
                                         </p>
                                     {:else}
                                         <p class="text-xs text-gray-600 m-0">{m.welcome_page_chatgpt_steps()}</p>
@@ -375,17 +384,18 @@
                                         <a
                                             href="/mcp/"
                                             class="text-blue-600 no-underline hover:underline"
-                                            >{m.welcome_page_docs()} →</a
                                         >
+                                            {m.welcome_page_docs()} →
+                                        </a>
                                     </p>
                                 </div>
                             {:else}
                                 <div>
                                     <p class="text-xs text-gray-500 mt-1 mb-2">{m.welcome_page_other_note()}</p>
                                     <div class="flex items-center justify-between gap-3 mb-1">
-                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500"
-                                            >{m.welcome_page_json_config()}</span
-                                        >
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                            {m.welcome_page_json_config()}
+                                        </span>
                                         <CopyButton text={jsonConfig} />
                                     </div>
                                     <pre
@@ -394,8 +404,9 @@
                                         <a
                                             href="/mcp/"
                                             class="text-blue-600 no-underline hover:underline"
-                                            >{m.welcome_page_full_guide()} →</a
                                         >
+                                            {m.welcome_page_full_guide()} →
+                                        </a>
                                     </p>
                                 </div>
                             {/if}
@@ -442,8 +453,10 @@
                                                 {m.welcome_page_call_failed()}
                                                 <a
                                                     href="/mcp/log/"
-                                                    class="text-amber-800 underline">{m.nav_mcp_log()} →</a
+                                                    class="text-amber-800 underline"
                                                 >
+                                                    {m.nav_mcp_log()} →
+                                                </a>
                                             </p>
                                         {/if}
                                     </div>
@@ -452,8 +465,9 @@
                                     href="/welcome/"
                                     data-sveltekit-reload
                                     class="text-xs text-blue-600 no-underline hover:underline whitespace-nowrap"
-                                    >{m.welcome_page_check_now()} ↻</a
                                 >
+                                    {m.welcome_page_check_now()} ↻
+                                </a>
                             </div>
                         {/if}
                     {:else}
@@ -468,8 +482,10 @@
                                 <p class="text-xs mt-2 mb-0">
                                     <a
                                         href="/mcp/"
-                                        class="text-blue-700 no-underline hover:underline">{m.welcome_page_docs()} →</a
+                                        class="text-blue-700 no-underline hover:underline"
                                     >
+                                        {m.welcome_page_docs()} →
+                                    </a>
                                 </p>
                             </div>
                             {@render tokenForm()}
@@ -478,8 +494,9 @@
                                 <a
                                     href="/my/tokens/"
                                     class="text-blue-600 no-underline hover:underline"
-                                    >{m.welcome_page_manage_tokens()} →</a
                                 >
+                                    {m.welcome_page_manage_tokens()} →
+                                </a>
                             </p>
                         </div>
                     {/if}

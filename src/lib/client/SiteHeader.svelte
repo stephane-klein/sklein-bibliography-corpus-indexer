@@ -19,8 +19,10 @@
     >
         <a
             href="/"
-            class="font-bold text-base no-underline whitespace-nowrap shrink-0">{m.app_name()}</a
+            class="font-bold text-base no-underline whitespace-nowrap shrink-0"
         >
+            {m.app_name()}
+        </a>
         <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
             {#if extra}
                 {@render extra()}
@@ -33,51 +35,69 @@
                     <a
                         href="/welcome"
                         aria-current={isCurrent("/welcome") ? "page" : undefined}
-                        class={navLinkClass(isCurrent("/welcome"))}>{m.nav_welcome()}</a
+                        class={navLinkClass(isCurrent("/welcome"))}
                     >
+                        {m.nav_welcome()}
+                    </a>
                     <a
                         href="/collections"
                         aria-current={isCurrent("/collections") ? "page" : undefined}
-                        class={navLinkClass(isCurrent("/collections"))}>{m.nav_collections()}</a
+                        class={navLinkClass(isCurrent("/collections"))}
                     >
+                        {m.nav_collections()}
+                    </a>
                     <a
                         href="/documents"
                         aria-current={isCurrent("/documents") ? "page" : undefined}
-                        class={navLinkClass(isCurrent("/documents"))}>{m.nav_documents()}</a
+                        class={navLinkClass(isCurrent("/documents"))}
                     >
+                        {m.nav_documents()}
+                    </a>
                     {#if invitationsEnabled && canInvite}
                         <a
                             href="/invitations"
                             aria-current={isCurrent("/invitations") ? "page" : undefined}
-                            class={navLinkClass(isCurrent("/invitations"))}>{m.nav_invitations()}</a
+                            class={navLinkClass(isCurrent("/invitations"))}
                         >
+                            {m.nav_invitations()}
+                        </a>
                     {/if}
                     {#if isAdmin}
                         <a
                             href="/admin/users"
                             aria-current={isCurrent("/admin") ? "true" : undefined}
-                            class={navLinkClass(isCurrent("/admin"))}>{m.nav_admin()}</a
+                            class={navLinkClass(isCurrent("/admin"))}
                         >
+                            {m.nav_admin()}
+                        </a>
                     {/if}
                     <a
                         href="/my/profile"
                         aria-current={isCurrent("/my") ? "true" : undefined}
-                        class={navLinkClass(isCurrent("/my"))}>{m.nav_account()}</a
+                        class={navLinkClass(isCurrent("/my"))}
                     >
+                        {m.nav_account()}
+                    </a>
                     <a
                         href="/logout"
-                        class={navLinkClass(false)}>{m.nav_sign_out()}</a
+                        class={navLinkClass(false)}
                     >
+                        {m.nav_sign_out()}
+                    </a>
                 {:else}
                     <a
                         href="/login"
-                        class={navLinkClass(false)}>{m.sign_in()}</a
+                        class={navLinkClass(false)}
                     >
+                        {m.sign_in()}
+                    </a>
                     {#if signupEnabled}
                         <a
                             href="/signup"
-                            class={navLinkClass(false)}>{m.create_account()}</a
+                            class={navLinkClass(false)}
                         >
+                            {m.create_account()}
+                        </a>
                     {/if}
                 {/if}
             </nav>

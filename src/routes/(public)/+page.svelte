@@ -12,6 +12,7 @@
     <a
         href="/login"
         class="px-4 py-1.5 bg-blue-600 text-white border border-blue-600 rounded-sm text-sm font-semibold no-underline inline-block hover:bg-blue-700"
-        >{m.welcome_cta()}</a
     >
+        {m.welcome_cta()}
+    </a>
 </main>

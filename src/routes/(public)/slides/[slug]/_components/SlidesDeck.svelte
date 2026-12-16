@@ -386,9 +386,9 @@
                             <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
                         {/if}
                     </svg>
-                    <span class="slides-fullscreen-label"
-                        >{isFullscreen ? m.slides_exit_fullscreen() : m.slides_enter_fullscreen()}</span
-                    >
+                    <span class="slides-fullscreen-label">
+                        {isFullscreen ? m.slides_exit_fullscreen() : m.slides_enter_fullscreen()}
+                    </span>
                 </button>
             {/if}
             <a

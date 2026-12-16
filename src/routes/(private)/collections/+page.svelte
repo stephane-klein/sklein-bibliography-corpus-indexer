@@ -13,8 +13,10 @@
     <p class="text-gray-500 mb-6 max-w-3xl">
         {m.collections_index_subtitle()}<a
             href="/documents/"
-            class="text-blue-600 no-underline hover:underline">{m.collections_index_documents_link()}</a
-        >{m.collections_index_subtitle_after_documents()}
+            class="text-blue-600 no-underline hover:underline"
+        >
+            {m.collections_index_documents_link()}
+        </a>{m.collections_index_subtitle_after_documents()}
     </p>
 
     {#if data.collections.length === 0}
@@ -49,15 +51,19 @@
                 {#if data.page > 1}
                     <a
                         href={`/collections/?page=${data.page - 1}`}
-                        class="text-blue-600 no-underline hover:underline">{m.collections_index_previous()}</a
+                        class="text-blue-600 no-underline hover:underline"
                     >
+                        {m.collections_index_previous()}
+                    </a>
                 {/if}
                 <span>{m.collections_index_page({ page: data.page, total: data.totalPages })}</span>
                 {#if data.page < data.totalPages}
                     <a
                         href={`/collections/?page=${data.page + 1}`}
-                        class="text-blue-600 no-underline hover:underline">{m.collections_index_next()}</a
+                        class="text-blue-600 no-underline hover:underline"
                     >
+                        {m.collections_index_next()}
+                    </a>
                 {/if}
             </nav>
         {/if}

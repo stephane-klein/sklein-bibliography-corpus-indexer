@@ -50,7 +50,7 @@ async function createClient(tx) {
         VALUES (
             ${id},
             ${"ChatGPT"},
-            ${JSON.stringify([REDIRECT_URI])}::jsonb,
+            ${tx.json([REDIRECT_URI])}::jsonb,
             ${"none"},
             ${["authorization_code", "refresh_token"]}::text[]
         )

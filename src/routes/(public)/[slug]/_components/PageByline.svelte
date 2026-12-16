@@ -26,8 +26,10 @@
 <div class="page-byline">
     <span
         class="page-byline-avatar"
-        aria-hidden="true">{initials}</span
+        aria-hidden="true"
     >
+        {initials}
+    </span>
     <div>
         <p class="page-byline-name">{author}</p>
         {#if metaLine}

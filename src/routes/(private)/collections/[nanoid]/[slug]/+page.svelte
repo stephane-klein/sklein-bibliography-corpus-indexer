@@ -35,8 +35,10 @@
     {#snippet beforeTitle()}
         <a
             class="collection-back"
-            href="/collections/">← {m.collection_back_to_list()}</a
+            href="/collections/"
         >
+            ← {m.collection_back_to_list()}
+        </a>
     {/snippet}
     {#snippet meta()}
         <CollectionIdentity

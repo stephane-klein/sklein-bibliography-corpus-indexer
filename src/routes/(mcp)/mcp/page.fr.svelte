@@ -16,15 +16,19 @@
         <em>Sklein Bibliography Corpus Indexer</em> expose un serveur
         <a
             href="https://modelcontextprotocol.io/"
-            class="text-blue-600 hover:underline">Model Context Protocol</a
+            class="text-blue-600 hover:underline"
         >
+            Model Context Protocol
+        </a>
         (MCP) qui permet à un agent IA de lire le corpus bibliographique et de parcourir les collections de l'utilisateur.
         L'agent cherche un passage par le sens, lit le document source, puis s'appuie sur ce texte pour répondre : le corpus
         sert ainsi de base documentaire à un
         <a
             href="https://fr.wikipedia.org/wiki/Retrieval-augmented_generation"
-            class="text-blue-600 hover:underline">RAG</a
+            class="text-blue-600 hover:underline"
         >
+            RAG
+        </a>
         (<em>Retrieval-Augmented Generation</em>). Le serveur est disponible à l'adresse
         <code class={codeClass}>{snippets.endpoint}</code>.
     </p>
@@ -89,8 +93,10 @@
             Pour un client MCP qui accepte un en-tête statique, créez un jeton sur
             <a
                 href="/my/tokens/"
-                class="text-blue-600 hover:underline">/my/tokens/</a
+                class="text-blue-600 hover:underline"
             >
+                /my/tokens/
+            </a>
             et envoyez l'en-tête <code class={codeClass}>Authorization: Bearer &lt;jeton&gt;</code>.
         </p>
 
@@ -132,8 +138,10 @@
             lire des collections et exécuter du SQL en lecture seule. L'utilisateur peut révoquer un accès OAuth sur
             <a
                 href="/my/connections/"
-                class="text-blue-600 hover:underline">/my/connections/</a
-            >.
+                class="text-blue-600 hover:underline"
+            >
+                /my/connections/
+            </a>.
         </p>
     </section>
 
@@ -249,8 +257,9 @@
                     <td class="pr-4 py-1 font-mono">collection_nanoid</td>
                     <td class="pr-4 py-1">non</td>
                     <td class="py-1">
-                        Identifiant d'une collection, tel que renvoyé par <code class={codeClass}>listCollections</code
-                        >.
+                        Identifiant d'une collection, tel que renvoyé par <code class={codeClass}>
+                            listCollections
+                        </code>.
                     </td>
                 </tr>
                 <tr class="border-b border-gray-200">
@@ -591,8 +600,10 @@
                 <code class={codeClass}>voyage-4-lite</code> de
                 <a
                     href="https://docs.voyageai.com/docs/embeddings"
-                    class="text-blue-600 hover:underline">Voyage AI</a
-                >.
+                    class="text-blue-600 hover:underline"
+                >
+                    Voyage AI
+                </a>.
             </p>
 
             <p class="mb-2">Exemple :</p>

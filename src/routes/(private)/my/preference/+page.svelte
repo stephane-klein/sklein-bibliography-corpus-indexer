@@ -27,8 +27,10 @@
             <div class="mb-3.5">
                 <label
                     for="timezone"
-                    class="block text-sm font-semibold mb-1">{m.my_prefs_timezone_label()}</label
+                    class="block text-sm font-semibold mb-1"
                 >
+                    {m.my_prefs_timezone_label()}
+                </label>
                 <select
                     id="timezone"
                     name="timezone"
@@ -37,8 +39,10 @@
                     <option value="UTC">UTC</option>
                     <option
                         value="Europe/Paris"
-                        selected>Europe/Paris</option
+                        selected
                     >
+                        Europe/Paris
+                    </option>
                     <option value="America/New_York">America/New_York</option>
                     <option value="Asia/Tokyo">Asia/Tokyo</option>
                 </select>
@@ -47,8 +51,10 @@
             <div class="mb-3.5">
                 <label
                     for="language"
-                    class="block text-sm font-semibold mb-1">{m.my_prefs_language_label()}</label
+                    class="block text-sm font-semibold mb-1"
                 >
+                    {m.my_prefs_language_label()}
+                </label>
                 <select
                     id="language"
                     name="language"
@@ -57,8 +63,10 @@
                     {#each locales as locale (locale)}
                         <option
                             value={locale}
-                            selected={data.user.locale === locale}>{localeLabels[locale]}</option
+                            selected={data.user.locale === locale}
                         >
+                            {localeLabels[locale]}
+                        </option>
                     {/each}
                 </select>
             </div>
@@ -76,8 +84,10 @@
             <div class="mb-3.5">
                 <label
                     for="home-page"
-                    class="block text-sm font-semibold mb-1">{m.my_prefs_home_page_label()}</label
+                    class="block text-sm font-semibold mb-1"
                 >
+                    {m.my_prefs_home_page_label()}
+                </label>
                 <select
                     id="home-page"
                     name="home-page"
@@ -85,16 +95,22 @@
                 >
                     <option
                         value={HOME_PAGE_WELCOME}
-                        selected={data.user.home_page === HOME_PAGE_WELCOME}>{m.nav_welcome()}</option
+                        selected={data.user.home_page === HOME_PAGE_WELCOME}
                     >
+                        {m.nav_welcome()}
+                    </option>
                     <option
                         value={HOME_PAGE_COLLECTIONS}
-                        selected={data.user.home_page === HOME_PAGE_COLLECTIONS}>{m.nav_collections()}</option
+                        selected={data.user.home_page === HOME_PAGE_COLLECTIONS}
                     >
+                        {m.nav_collections()}
+                    </option>
                     <option
                         value={HOME_PAGE_DOCUMENTS}
-                        selected={data.user.home_page === HOME_PAGE_DOCUMENTS}>{m.nav_documents()}</option
+                        selected={data.user.home_page === HOME_PAGE_DOCUMENTS}
                     >
+                        {m.nav_documents()}
+                    </option>
                 </select>
                 <p class="text-xs text-gray-500 mt-1">{m.my_prefs_home_page_hint()}</p>
             </div>
