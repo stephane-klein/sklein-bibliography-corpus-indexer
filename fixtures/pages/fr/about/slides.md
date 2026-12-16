@@ -8,7 +8,7 @@ return_url: /about/
 
 ## Cette instance
 
-Cette page de test vérifie le rendu Markdown, le frontmatter et le lien du footer.
+Cette page de test vérifie le rendu Markdown et le frontmatter.
 
 ---
 

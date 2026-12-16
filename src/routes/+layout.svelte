@@ -105,27 +105,12 @@
                         </a>
                     {/if}
                     {#each data.footerPages ?? [] as footerPage (footerPage.slug)}
-                        <span class="inline-flex items-baseline gap-1">
-                            <a
-                                href={`/${footerPage.slug}/`}
-                                class="text-gray-500 no-underline hover:underline"
-                            >
-                                {footerPage.title}
-                            </a>
-                            {#if footerPage.slideshow}
-                                <a
-                                    href={`/slides/${footerPage.slideshow.slug}/?return=${encodeURIComponent(
-                                        page.url.pathname + page.url.search,
-                                    )}`}
-                                    class="text-gray-400 no-underline hover:underline"
-                                    aria-label={m.footer_slides_link_label({
-                                        title: footerPage.slideshow.title,
-                                    })}
-                                >
-                                    {m.footer_slides_link()}
-                                </a>
-                            {/if}
-                        </span>
+                        <a
+                            href={`/${footerPage.slug}/`}
+                            class="text-gray-500 no-underline hover:underline"
+                        >
+                            {footerPage.title}
+                        </a>
                     {/each}
                 </nav>
 

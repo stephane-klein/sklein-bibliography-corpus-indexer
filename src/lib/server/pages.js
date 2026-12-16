@@ -59,7 +59,6 @@ const SlideshowFrontmatterSchema = v.object({
     title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
     lang: v.picklist(locales),
     page: v.optional(v.pipe(v.string(), v.regex(PAGE_SLUG_PATTERN))),
-    order: v.optional(v.pipe(v.number(), v.integer()), 0),
     visibility: v.optional(v.picklist(["public", "authenticated"]), "public"),
     return_url: v.optional(internalPath),
 });
@@ -150,7 +149,6 @@ function parseSlideshowDocument(key, parsedKey, parsed) {
         lang: result.output.lang,
         title: result.output.title,
         page: attachedPage ?? result.output.page ?? null,
-        order: result.output.order,
         visibility: result.output.visibility,
         returnUrl: result.output.return_url ?? null,
         body: parsed.body,
@@ -239,32 +237,6 @@ export function selectFooterPages(pages, locale = baseLocale) {
     );
 }
 
-// A slideshow appears in the footer only when it names a page. When several
-// slideshows target the same page, the current language wins, then the lowest
-// order.
-export function selectFooterSlideshows(slideshows, locale = baseLocale, { authenticated = false } = {}) {
-    const visible = slideshows.filter(
-        (candidate) => candidate.page !== null && (candidate.visibility === "public" || authenticated),
-    );
-    const sorted = [...visible].sort((left, right) => {
-        const leftLocale = left.lang === locale ? 0 : 1;
-        const rightLocale = right.lang === locale ? 0 : 1;
-
-        return leftLocale - rightLocale || left.order - right.order || left.title.localeCompare(right.title, locale);
-    });
-    const byPage = sorted.reduce((entries, slideshow) => {
-        if (!entries.has(slideshow.page)) {
-            entries.set(slideshow.page, slideshow);
-        }
-
-        return entries;
-    }, new Map());
-
-    return [...byPage.values()].sort(
-        (left, right) => left.order - right.order || left.title.localeCompare(right.title, locale),
-    );
-}
-
 export function buildPagesCache(pages, slideshows = [], loadedAt = Date.now()) {
     return {
         pages,
@@ -344,12 +316,6 @@ export async function listFooterPages(locale = baseLocale) {
         lang,
         order,
     }));
-}
-
-export async function listFooterSlideshows(locale = baseLocale, { authenticated = false } = {}) {
-    return selectFooterSlideshows((await getContent()).slideshows, locale, { authenticated }).map(
-        ({ slug, title, page, lang, order }) => ({ slug, title, page, lang, order }),
-    );
 }
 
 export async function refreshPagesCache() {

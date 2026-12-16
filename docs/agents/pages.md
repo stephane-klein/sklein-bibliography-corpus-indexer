@@ -71,8 +71,7 @@ The frontmatter must say `type: slide`:
 | `slug`       | yes      | URL slug, one lowercase segment; the slideshow is at `/slides/<slug>/` |
 | `title`      | yes      | Title shown in the slideshow top bar, at most 120 characters           |
 | `lang`       | yes      | `en` or `fr`; it must match the key folder                             |
-| `page`       | no       | Footer page slug; only used by a flat standalone slideshow             |
-| `order`      | no       | Order when several slideshows target the same page, default `0`        |
+| `page`       | no       | Fallback page for Close; only used by a flat standalone slideshow      |
 | `visibility` | no       | `public` or `authenticated`, default `public`                          |
 | `return_url` | no       | Internal Close target; the origin URL and the page slug are fallbacks  |
 
@@ -115,13 +114,10 @@ A `---` inside a fenced code block does not split the slideshow. A Setext
 heading (`Title` followed by `---`) is not a separator either, because it has no
 blank line before the rule.
 
-The footer shows the page link and a `slides`/`diaporama` link when a slideshow
-names a page that is in the footer. A standalone slideshow without `page` has no
-footer link. When several slideshows target the same page, the current language
-wins, then the lowest `order`.
+The footer shows the page links only. It does not show a link to a slideshow.
 
-The Close button uses `return_url` first, then a valid `?return=` query from the
-footer link, then `/<page>/`, then `/`.
+The Close button uses `return_url` first, then a valid `?return=` query, then
+`/<page>/`, then `/`.
 
 The deck has a fullscreen button when the browser supports the Fullscreen API.
 The `F` key toggles fullscreen too. `Échap` exits fullscreen first; a second
@@ -161,8 +157,8 @@ corpus.
 
 The application loads the content once and keeps it in memory. The cache holds
 pages and slideshows: the parsed frontmatter, the body and, for pages, the
-rendered HTML. The page route, the slideshow route and the footer read the same
-cache. The access check still runs on every request.
+rendered HTML. The page route, the slideshow route and the footer read the pages
+and slideshows from the same cache. The access check still runs on every request.
 
 The cache has a 24-hour safety lifetime. The normal refresh happens after an
 upload:
@@ -243,9 +239,6 @@ standalone slideshow at `/slides/foobar/`.
   The dev upload task calls it for you.
 - **A flat document returns 404 as a page** — its frontmatter says `type: slide`.
   Use `/slides/<slug>/` instead, or set `type: page`.
-- **The footer shows no slideshow link** — the slideshow must target a page that
-  is in the footer, and its `visibility` must allow the visitor. Check the folder
-  name or the `page` field.
 - **A nested slideshow is skipped** — `.../slides.md` must say `type: slide`, must
   carry a valid `slug`, and a `page` field, when present, must match the folder
   name.

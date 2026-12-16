@@ -13,7 +13,6 @@ import {
     parsePageSource,
     parseSlideshowSource,
     selectFooterPages,
-    selectFooterSlideshows,
 } from "../src/lib/server/pages.js";
 
 const page = (overrides) => ({
@@ -32,7 +31,6 @@ const slideshow = (overrides) => ({
     lang: "en",
     title: "About slides",
     page: "about",
-    order: 0,
     visibility: "public",
     returnUrl: null,
     body: "## Slide\n\nText.",
@@ -262,33 +260,6 @@ test("selectFooterPages keeps one entry per slug and sorts by order", () => {
     );
     assert.equal(french[0].title, "À propos");
     assert.equal(selectFooterPages(pages, "en")[0].title, "About");
-});
-
-test("selectFooterSlideshows keeps one entry per page and sorts by order", () => {
-    const slideshows = [
-        slideshow({ slug: "one", page: "about", title: "One", order: 20 }),
-        slideshow({ slug: "two", page: "legal", title: "Two", order: 10 }),
-        slideshow({ slug: "free", page: null, title: "Free", order: 0 }),
-        slideshow({ slug: "hidden", page: "about", visibility: "authenticated", order: 1 }),
-    ];
-
-    const selected = selectFooterSlideshows(slideshows, "en");
-
-    assert.deepEqual(
-        selected.map((entry) => entry.slug),
-        ["two", "one"],
-    );
-    assert.equal(selectFooterSlideshows(slideshows, "en", { authenticated: true })[0].slug, "hidden");
-});
-
-test("selectFooterSlideshows prefers the current language for the same page", () => {
-    const slideshows = [
-        slideshow({ slug: "about-en", lang: "en", page: "about", order: 10 }),
-        slideshow({ slug: "about-fr", lang: "fr", page: "about", order: 20 }),
-    ];
-
-    assert.equal(selectFooterSlideshows(slideshows, "fr")[0].slug, "about-fr");
-    assert.equal(selectFooterSlideshows(slideshows, "en")[0].slug, "about-en");
 });
 
 test("buildPagesCache indexes pages and slideshows", () => {
