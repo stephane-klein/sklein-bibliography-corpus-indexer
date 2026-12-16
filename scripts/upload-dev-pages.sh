@@ -72,6 +72,7 @@ refresh_url="${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_URL%/}/api/v1/admin/pages/cach
 
 curl --fail --silent --show-error \
     -X POST \
+    -H "Content-Type: application/json" \
     -H "Authorization: Bearer ${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_TOKEN}" \
     "$refresh_url"
 echo

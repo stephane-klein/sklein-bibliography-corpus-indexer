@@ -168,7 +168,8 @@ The cache has a 24-hour safety lifetime. The normal refresh happens after an
 upload:
 
 ```bash
-$ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+$ curl -X POST -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
     "$URL/api/v1/admin/pages/cache/refresh"
 ```
 
