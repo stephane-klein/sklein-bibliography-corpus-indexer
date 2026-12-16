@@ -1,6 +1,6 @@
 FROM node:26-slim AS build
 
-RUN npm install -g pnpm@12.16.1
+RUN npm install -g pnpm@12.29.0
 
 WORKDIR /app/
 
@@ -28,7 +28,7 @@ FROM node:26-slim
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g pnpm@12.16.1
+RUN npm install -g pnpm@12.29.0
 
 WORKDIR /app/
 
