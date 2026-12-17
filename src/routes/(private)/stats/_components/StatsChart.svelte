@@ -1,9 +1,9 @@
 <script>
-    import { Area, Bars, Chart, Points, Spline, Tooltip } from "layerchart";
+    import { AnnotationLine, Area, Bars, Chart, Line, Points, Spline, Tooltip } from "layerchart";
     import { m } from "#lib/paraglide/messages.js";
     import { integerScale } from "../../_components/chart-scale.js";
 
-    let { points, hasInvitations = false, height = 220, ariaLabel } = $props();
+    let { points, hasInvitations = false, height = 220, ariaLabel, launchDate = null } = $props();
 
     const hasActive = (point) => point.activeUsers !== null && point.activeUsers !== undefined;
 
@@ -23,6 +23,7 @@
     const dayDomain = $derived(points.map((point) => point.day));
     const pointByDay = $derived(new Map(points.map((point) => [point.day, point])));
     const activePoints = $derived(points.filter(hasActive));
+    const launchInPeriod = $derived(Boolean(launchDate && dayDomain.includes(launchDate)));
     const xTicks = $derived.by(() => {
         if (points.length <= 6) return dayDomain;
 
@@ -40,6 +41,14 @@
     );
     const barSeries = ["newUsers", "invitations"];
 </script>
+
+{#snippet launchLine({ props })}
+    <Line
+        {...props}
+        y1={Math.max(props.y1, props.y2)}
+        y2={Math.min(props.y1, props.y2) - 12}
+    />
+{/snippet}
 
 <div
     class="w-full"
@@ -116,6 +125,31 @@
                 stroke="#ffffff"
                 strokeWidth={1.5}
             />
+            {#if launchInPeriod}
+                <AnnotationLine
+                    x={launchDate}
+                    label={m.stats_launch_milestone_short()}
+                    labelPlacement="top-right"
+                    labelXOffset={6}
+                    labelYOffset={-10}
+                    line={launchLine}
+                    props={{
+                        line: {
+                            stroke: "#b45309",
+                            strokeWidth: 3.5,
+                            strokeDasharray: "6 4",
+                        },
+                        label: {
+                            fill: "#b45309",
+                            fontSize: 10,
+                            fontWeight: 600,
+                            stroke: "#ffffff",
+                            strokeWidth: 2,
+                            style: "paint-order: stroke",
+                        },
+                    }}
+                />
+            {/if}
         {/snippet}
 
         {#snippet tooltip()}

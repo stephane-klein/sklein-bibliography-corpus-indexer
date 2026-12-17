@@ -206,6 +206,10 @@ addressHeader: ""
 # "mailto:security@example.com". Defaults to mailto:contact@stephane-klein.info.
 securityContact: ""
 
+# Public launch date shown as a milestone on /stats (YYYY-MM-DD).
+# Leave empty to hide the milestone.
+publicLaunchDate: ""
+
 # Admin API token — Bearer authentication for /api/v1/admin/* endpoints.
 # Must be at least 32 characters long.
 # Only used when secrets.existingSecret is NOT set; otherwise the

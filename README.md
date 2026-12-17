@@ -333,6 +333,10 @@ variable is unset or empty.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG` — path to the consent
     YAML file. No default; when it is unset and the database has no
     configuration, consent collection is off.
+- **Statistics**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_PUBLIC_LAUNCH_DATE` — public launch date
+    shown as a milestone on `/stats`, in `YYYY-MM-DD` format. No default; when
+    it is unset or invalid, the milestone is hidden.
 - **Mail**
   - `SMTP_HOST` — SMTP host. Default empty, which disables email sending.
   - `SMTP_PORT` — SMTP port. Default `587`.

@@ -115,6 +115,10 @@ spec:
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_SECURITY_CONTACT
               value: {{ .Values.securityContact | quote }}
             {{- end }}
+            {{- if .Values.publicLaunchDate }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_PUBLIC_LAUNCH_DATE
+              value: {{ .Values.publicLaunchDate | quote }}
+            {{- end }}
             {{- if .Values.oidc.enabled }}
             - name: AUTHELIA_ISSUER
               value: {{ .Values.oidc.issuer }}

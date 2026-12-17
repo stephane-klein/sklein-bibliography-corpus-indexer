@@ -90,6 +90,12 @@ development, start the `worker` daemon with `pitchfork start worker`.
   badge. The traffic daily chart uses `_components/StatsChart.svelte`; the usage
   charts use `_components/UsageDailyChart.svelte`; the decile blocks use
   `_components/StatsDeciles.svelte`.
+- The optional `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_PUBLIC_LAUNCH_DATE`
+  environment variable (`YYYY-MM-DD`) sets the public launch milestone. The
+  section shows the date and the daily chart draws a dashed vertical rule when
+  the date falls inside the selected period. An absent or invalid value shows
+  no milestone and logs a warning. The parser is
+  `src/lib/server/site-launch-date.js`.
 - The footer links to `/stats` for signed-in users.
 - The chart scale helper lives in `src/routes/(private)/_components/chart-scale.js`
   and is shared with the admin activity charts.

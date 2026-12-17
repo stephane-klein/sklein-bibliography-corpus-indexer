@@ -1079,5 +1079,7 @@
   "stats_documents_deciles_reading_title": "Deciles — reading time",
   "stats_total_users_hint": "Total since launch, all periods",
   "stats_mcp_quality_column_label": "Metric",
-  "stats_mcp_quality_column_value": "Value"
+  "stats_mcp_quality_column_value": "Value",
+  "stats_launch_milestone": "Public launch: {date}",
+  "stats_launch_milestone_short": "Public launch"
 }

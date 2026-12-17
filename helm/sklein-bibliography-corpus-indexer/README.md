@@ -438,6 +438,13 @@ values (`PUBLIC_GIT_HASH`, `PUBLIC_GIT_BRANCH`, `PUBLIC_GIT_DATE` and
 Set `securityContact` to a URI such as `mailto:security@example.com`. When the
 value is empty, the application uses `mailto:contact@stephane-klein.info`.
 
+### Statistics launch milestone
+
+Set `publicLaunchDate` to an ISO date (`YYYY-MM-DD`) to show a public launch
+milestone on `/stats`. The page shows the date in the first section and a
+dashed vertical rule on the daily charts. Leave it empty to hide the milestone;
+an invalid date is ignored and logged.
+
 ### Data retention
 
 `helm uninstall` deletes the CNPG `Cluster` and its PVCs. It keeps the RustFS

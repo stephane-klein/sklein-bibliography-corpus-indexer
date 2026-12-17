@@ -1,5 +1,6 @@
 import { redirect } from "@sveltejs/kit";
 import { sql } from "#lib/server/pg.js";
+import { readPublicLaunchDate } from "#lib/server/site-launch-date.js";
 
 const PERIODS = [7, 30, 90];
 
@@ -22,5 +23,6 @@ export async function load(event) {
         ...row.data,
         period,
         periods: PERIODS,
+        launchDate: readPublicLaunchDate(),
     };
 }

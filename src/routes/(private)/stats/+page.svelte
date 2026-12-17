@@ -51,6 +51,19 @@
         return formatActivityDuration(readSeconds / readingSessions, locale);
     }
 
+    function formatLongDate(day) {
+        return new Intl.DateTimeFormat(locale, {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            timeZone: "UTC",
+        }).format(new Date(`${day}T12:00:00Z`));
+    }
+
+    const launchDate = $derived(data.launchDate ?? null);
+    const launchDateLabel = $derived(launchDate ? formatLongDate(launchDate) : "");
+    const launchInPeriod = $derived(Boolean(launchDate && data.daily.some((point) => point.day === launchDate)));
+
     const dailyPoints = $derived(
         data.daily.map((point) => ({
             day: point.day,
@@ -274,6 +287,12 @@
         subtitle={m.stats_section_frequency_subtitle({ days: data.period })}
         summary={frequencySummary}
     >
+        {#if launchDate}
+            <p class="mb-3 flex flex-wrap items-center gap-2 text-xs text-gray-700">
+                <span class="inline-block h-2 w-2 rounded-full bg-amber-600"></span>
+                {m.stats_launch_milestone({ date: launchDateLabel })}
+            </p>
+        {/if}
         <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <div class="rounded-sm border border-gray-200 bg-white px-3 py-2.5">
                 <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">
@@ -331,6 +350,12 @@
                         <i class="inline-block h-0.5 w-3 bg-blue-700"></i>
                         {m.stats_series_active()}
                     </span>
+                    {#if launchInPeriod}
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="inline-block h-3 w-0 border-l border-dashed border-amber-700"></i>
+                            {m.stats_launch_milestone_short()}
+                        </span>
+                    {/if}
                 </div>
             </div>
             <div class="mt-2">
@@ -338,6 +363,7 @@
                     points={dailyPoints}
                     hasInvitations={true}
                     height={240}
+                    {launchDate}
                     ariaLabel={`${m.stats_daily_title()} — ${m.stats_daily_subtitle({ days: data.period })}`}
                 />
             </div>
@@ -417,6 +443,12 @@
                         <i class="inline-block h-2 w-2 rounded-sm bg-gray-400"></i>
                         {m.stats_search_series_filters()}
                     </span>
+                    {#if launchInPeriod}
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="inline-block h-3 w-0 border-l border-dashed border-amber-700"></i>
+                            {m.stats_launch_milestone_short()}
+                        </span>
+                    {/if}
                 </div>
             </div>
             {#if searchTotals.searches === 0}
@@ -427,6 +459,7 @@
                         points={data.search.daily}
                         series={searchSeries}
                         height={200}
+                        {launchDate}
                         ariaLabel={`${m.stats_search_daily_title()} — ${m.stats_search_daily_subtitle({
                             days: data.period,
                         })}`}
@@ -546,10 +579,18 @@
                         {m.stats_mcp_daily_subtitle({ days: data.period })}
                     </span>
                 </div>
-                <span class="inline-flex items-center gap-1.5 text-xs text-gray-600">
-                    <i class="inline-block h-2 w-2 rounded-sm bg-blue-700"></i>
-                    {m.stats_mcp_series_calls()}
-                </span>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
+                    <span class="inline-flex items-center gap-1.5">
+                        <i class="inline-block h-2 w-2 rounded-sm bg-blue-700"></i>
+                        {m.stats_mcp_series_calls()}
+                    </span>
+                    {#if launchInPeriod}
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="inline-block h-3 w-0 border-l border-dashed border-amber-700"></i>
+                            {m.stats_launch_milestone_short()}
+                        </span>
+                    {/if}
+                </div>
             </div>
             {#if mcpTotals.calls === 0}
                 <p class="mt-3 text-sm text-gray-500 italic">{m.stats_mcp_empty({ days: data.period })}</p>
@@ -559,6 +600,7 @@
                         points={data.mcp.daily}
                         series={mcpSeries}
                         height={200}
+                        {launchDate}
                         ariaLabel={`${m.stats_mcp_daily_title()} — ${m.stats_mcp_daily_subtitle({
                             days: data.period,
                         })}`}
@@ -752,6 +794,12 @@
                         <i class="inline-block h-2 w-2 rounded-sm bg-amber-600"></i>
                         {m.stats_documents_series_opds()}
                     </span>
+                    {#if launchInPeriod}
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="inline-block h-3 w-0 border-l border-dashed border-amber-700"></i>
+                            {m.stats_launch_milestone_short()}
+                        </span>
+                    {/if}
                 </div>
             </div>
             {#if documentTotals.accesses === 0}
@@ -762,6 +810,7 @@
                         points={data.documents.daily}
                         series={documentSeries}
                         height={200}
+                        {launchDate}
                         ariaLabel={`${m.stats_documents_daily_title()} — ${m.stats_documents_daily_subtitle({
                             days: data.period,
                         })}`}
