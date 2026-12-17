@@ -5,8 +5,6 @@
 
     let { data } = $props();
 
-    const privacyPage = $derived(data.footerPages?.find((page) => page.slug === "privacy"));
-
     const presetLabels = {
         today: m.mcp_log_preset_today,
         yesterday: m.mcp_log_preset_yesterday,
@@ -181,10 +179,10 @@
         >
             {m.mcp_doc_link()}
         </a>
-        {#if privacyPage}
+        {#if data.hasPrivacyPage}
             <span class="text-gray-300">·</span>
             <a
-                href={`/${privacyPage.slug}/`}
+                href="/privacy/"
                 class="text-blue-600 hover:underline"
             >
                 {m.mcp_log_privacy_link()}

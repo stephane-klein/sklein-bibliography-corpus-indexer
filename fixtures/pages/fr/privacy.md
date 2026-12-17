@@ -3,8 +3,6 @@ title: Confidentialité
 lang: fr
 visibility: public
 slides: privacy
-footer: true
-order: 15
 author: John Doe
 published_at: 2026-12-16
 reading_minutes: 2

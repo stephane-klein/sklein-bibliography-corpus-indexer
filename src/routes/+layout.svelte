@@ -78,38 +78,12 @@
         <footer class="border-t border-gray-300 bg-white">
             <div class="page px-5 py-3 text-xs text-gray-500 flex items-center justify-between">
                 <nav class="flex flex-wrap items-center gap-2">
-                    <a
-                        href="/mcp"
-                        class="text-gray-500 no-underline hover:underline"
-                    >
-                        {m.footer_mcp()}
-                    </a>
-                    <a
-                        href="/opds"
-                        class="text-gray-500 no-underline hover:underline"
-                    >
-                        {m.footer_opds()}
-                    </a>
-                    <a
-                        href="/api/reference"
-                        class="text-gray-500 no-underline hover:underline"
-                    >
-                        {m.footer_api()}
-                    </a>
-                    {#if page.data.user}
+                    {#each data.footerNav ?? [] as entry (entry.key)}
                         <a
-                            href="/stats"
+                            href={entry.href}
                             class="text-gray-500 no-underline hover:underline"
                         >
-                            {m.footer_stats()}
-                        </a>
-                    {/if}
-                    {#each data.footerPages ?? [] as footerPage (footerPage.slug)}
-                        <a
-                            href={`/${footerPage.slug}/`}
-                            class="text-gray-500 no-underline hover:underline"
-                        >
-                            {footerPage.title}
+                            {entry.label}
                         </a>
                     {/each}
                 </nav>

@@ -2,8 +2,6 @@
 title: About
 lang: en
 visibility: public
-footer: true
-order: 10
 author: John Doe
 published_at: 2026-12-08
 reading_minutes: 2

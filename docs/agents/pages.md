@@ -29,8 +29,6 @@ Every file starts with YAML frontmatter:
 | `lang`            | yes      | `en` or `fr`; it must match the key folder                           |
 | `visibility`      | yes      | `public` or `authenticated`                                          |
 | `slides`          | no       | Slideshow slug linked from the page; no link when absent             |
-| `footer`          | no       | `true` adds the page to the footer, default `false`                  |
-| `order`           | no       | Footer order, lowest first, default `0`                              |
 | `author`          | no       | Author name shown in the page header                                 |
 | `published_at`    | no       | Publication day, `YYYY-MM-DD`; shown only when present               |
 | `reading_minutes` | no       | Reading time in minutes, integer of at least `1`; shown when present |
@@ -44,8 +42,6 @@ title: À propos
 lang: fr
 visibility: public
 slides: presentation
-footer: true
-order: 10
 author: Stéphane Klein
 published_at: 2026-12-08
 reading_minutes: 4
@@ -119,7 +115,7 @@ A `---` inside a fenced code block does not split the slideshow. A Setext
 heading (`Title` followed by `---`) is not a separator either, because it has no
 blank line before the rule.
 
-The footer shows the page links only. It does not show a link to a slideshow. A
+The footer shows page links only. It does not show a link to a slideshow. A
 page shows its slideshow link only when its frontmatter sets `slides`.
 
 The Close button uses `return_url` first, then a valid `?return=` query, then
@@ -141,6 +137,50 @@ scale is recomputed when the window or the fullscreen state changes. A slide
 that is taller than the logical page is clipped, so keep each slide short. On a
 narrow portrait screen the scale becomes small; rotate the device for a readable
 view.
+
+## Footer navigation manifest
+
+The footer order lives in one manifest at the root of the pages bucket:
+`_footer.yaml`. The file is shared by both languages.
+
+```yaml
+items:
+  - page:about
+  - page:privacy
+  - mcp
+  - opds
+  - api-reference
+  - stats
+```
+
+The keys are:
+
+- `page:<slug>` shows the page `/<slug>/` with the page title.
+- `mcp` shows the MCP link.
+- `opds` shows the OPDS link.
+- `api-reference` shows the API reference link.
+- `stats` shows the statistics link for a signed-in user only.
+
+The line order is the footer order. The manifest is the complete list: an item
+that is absent does not appear. The footer layout and the API reference page
+both use the same list.
+
+When the manifest is absent, the default order applies: pages sorted by title in
+the current language, then `stats`, `mcp`, `opds` and `api-reference`.
+
+The application loads the manifest with the pages and keeps it in the same
+cache. After an upload, call `POST /api/v1/admin/pages/cache/refresh`.
+
+Manifest errors:
+
+- An unknown key or a `page:<slug>` entry with no page is skipped with a
+  warning.
+- A duplicate keeps the first occurrence and logs a warning.
+- An empty list is valid and shows no footer link.
+- An invalid file is logged as an error and the default order applies.
+
+The page frontmatter has no `footer` or `order` field. Older files that still
+carry these fields are read normally and the fields are ignored.
 
 ## Language fallback
 
@@ -237,8 +277,11 @@ the French Privacy page through `slides: privacy`.
   value against the key folder. The application logs the key of an invalid page.
 - **503 on a page** — RustFS is down or the bucket is missing. Check the
   `rustfs` pod and the `rustfs-init` Job.
-- **The footer shows no dynamic page** — set `footer: true` in the frontmatter,
-  then check that the file is in the pages bucket.
+- **The footer shows no dynamic page** — add the `page:<slug>` entry to
+  `_footer.yaml`, check that the file is in the pages bucket, then refresh the
+  cache.
+- **The footer order ignores the manifest** — check the YAML shape and the cache
+  log for an invalid manifest error, then refresh the cache.
 - **A page shows no slideshow link** — set `slides: <slug>` in the page
   frontmatter, where `<slug>` is the slideshow `slug`.
 - **The footer shows a page in the other language** — the slug is missing in the

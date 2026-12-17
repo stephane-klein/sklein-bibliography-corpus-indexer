@@ -2,8 +2,6 @@
 title: Espace membres
 lang: fr
 visibility: authenticated
-footer: true
-order: 30
 author: John Doe
 published_at: 2026-12-08
 reading_minutes: 2

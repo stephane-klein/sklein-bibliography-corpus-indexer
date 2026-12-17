@@ -1,8 +1,7 @@
 import { ScalarApiReference } from "@scalar/sveltekit";
-import { m } from "#lib/paraglide/messages.js";
 import { getLocale } from "#lib/paraglide/runtime.js";
 import { logger } from "#lib/server/logger.js";
-import { listFooterPages } from "#lib/server/pages.js";
+import { listFooterNav } from "#lib/server/pages.js";
 
 const render = ScalarApiReference({
     url: "/api/v1/openapi.json",
@@ -18,19 +17,14 @@ const render = ScalarApiReference({
     customCss: `a[href*="scalar.com"] { display: none !important; }`,
 });
 
-export async function GET() {
+export async function GET({ locals }) {
     const response = render();
     const html = await response.text();
-    const footerPages = await listFooterPages(getLocale()).catch((err) => {
-        logger.warn({ err }, "Could not load the footer pages");
+    const footerNav = await listFooterNav(getLocale(), { isAuthenticated: Boolean(locals.user) }).catch((err) => {
+        logger.warn({ err }, "Could not load the footer navigation");
         return [];
     });
-    const footer = [
-        { href: "/mcp", label: m.footer_mcp() },
-        { href: "/opds", label: m.footer_opds() },
-        { href: "/api/reference", label: m.footer_api() },
-        ...footerPages.map((page) => ({ href: `/${page.slug}/`, label: page.title })),
-    ]
+    const footer = footerNav
         .map((link) => `<a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>`)
         .join(" | ");
 

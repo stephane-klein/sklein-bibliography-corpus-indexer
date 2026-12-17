@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+    buildFooterNav,
     buildPagesCache,
     findPageInCache,
     findSlideshowInCache,
@@ -9,10 +10,10 @@ import {
     pageKey,
     parseContentKey,
     parseContentSource,
+    parseFooterManifest,
     parsePageKey,
     parsePageSource,
     parseSlideshowSource,
-    selectFooterPages,
 } from "../src/lib/server/pages.js";
 
 const page = (overrides) => ({
@@ -20,10 +21,15 @@ const page = (overrides) => ({
     lang: "en",
     title: "About",
     visibility: "public",
-    footer: true,
-    order: 0,
     ...overrides,
 });
+
+const labels = {
+    stats: "Statistics",
+    mcp: "MCP",
+    opds: "OPDS",
+    apiReference: "API Reference",
+};
 
 const slideshow = (overrides) => ({
     key: "en/about/slides.md",
@@ -86,8 +92,6 @@ test("parsePageSource reads the frontmatter and the Markdown body", () => {
 title: À propos
 lang: fr
 visibility: public
-footer: true
-order: 10
 ---
 
 Texte de la page.
@@ -98,25 +102,25 @@ Texte de la page.
     assert.equal(parsed.lang, "fr");
     assert.equal(parsed.title, "À propos");
     assert.equal(parsed.visibility, "public");
-    assert.equal(parsed.footer, true);
-    assert.equal(parsed.order, 10);
     assert.equal(parsed.body.trim(), "Texte de la page.");
 });
 
-test("parsePageSource applies the footer and order defaults", () => {
+test("parsePageSource ignores legacy footer and order fields", () => {
     const source = `---
 title: About
 lang: en
 visibility: authenticated
+footer: true
+order: 10
 ---
 
 Body.
 `;
     const parsed = parsePageSource("en/about.md", source);
 
-    assert.equal(parsed.footer, false);
-    assert.equal(parsed.order, 0);
     assert.equal(parsed.visibility, "authenticated");
+    assert.equal(parsed.footer, undefined);
+    assert.equal(parsed.order, undefined);
 });
 
 test("parsePageSource reads the optional author, date and reading time", () => {
@@ -274,33 +278,125 @@ test("parseSlideshowSource reads a flat slide and returns its return URL", () =>
     assert.equal(parsed.visibility, "public");
 });
 
-test("selectFooterPages keeps one entry per slug and sorts by order", () => {
+test("parseFooterManifest reads an ordered list of items", () => {
+    const manifest = parseFooterManifest(`items:
+  - page:about
+  - mcp
+  - api-reference
+`);
+
+    assert.deepEqual(manifest, { items: ["page:about", "mcp", "api-reference"] });
+});
+
+test("parseFooterManifest rejects an invalid document", () => {
+    assert.equal(parseFooterManifest(""), null);
+    assert.equal(parseFooterManifest("items: mcp"), null);
+    assert.equal(parseFooterManifest("items: [mcp, 12]"), null);
+    assert.equal(parseFooterManifest("- mcp"), null);
+    assert.equal(parseFooterManifest('items:\n  - ""'), null);
+    assert.equal(parseFooterManifest("items: [mcp"), null);
+});
+
+test("buildFooterNav uses the default order when no manifest exists", () => {
     const pages = [
-        page({ slug: "about", lang: "en", title: "About", order: 20 }),
-        page({ slug: "about", lang: "fr", title: "À propos", order: 10 }),
-        page({ slug: "legal", lang: "fr", title: "Mentions légales", order: 30 }),
-        page({ slug: "hidden", lang: "fr", title: "Hidden", footer: false }),
+        page({ slug: "legal", lang: "fr", title: "Mentions légales" }),
+        page({ slug: "about", lang: "en", title: "About" }),
+        page({ slug: "about", lang: "fr", title: "À propos" }),
     ];
 
-    const french = selectFooterPages(pages, "fr");
+    const french = buildFooterNav({ pages, locale: "fr", labels, warn: () => {} });
 
     assert.deepEqual(
-        french.map((entry) => entry.slug),
-        ["about", "legal"],
+        french.map((entry) => entry.key),
+        ["page:about", "page:legal", "mcp", "opds", "api-reference"],
     );
-    assert.equal(french[0].title, "À propos");
-    assert.equal(selectFooterPages(pages, "en")[0].title, "About");
+    assert.equal(french[0].label, "À propos");
+    assert.equal(french[0].href, "/about/");
+});
+
+test("buildFooterNav puts stats before MCP only for a signed-in visitor", () => {
+    const signedIn = buildFooterNav({
+        pages: [],
+        locale: "en",
+        isAuthenticated: true,
+        labels,
+        warn: () => {},
+    });
+    const anonymous = buildFooterNav({ pages: [], locale: "en", labels, warn: () => {} });
+
+    assert.deepEqual(
+        signedIn.map((entry) => entry.key),
+        ["stats", "mcp", "opds", "api-reference"],
+    );
+    assert.deepEqual(
+        anonymous.map((entry) => entry.key),
+        ["mcp", "opds", "api-reference"],
+    );
+});
+
+test("buildFooterNav follows the manifest order", () => {
+    const pages = [
+        page({ slug: "about", lang: "en", title: "About" }),
+        page({ slug: "privacy", lang: "en", title: "Privacy" }),
+    ];
+    const nav = buildFooterNav({
+        pages,
+        footerItems: ["page:privacy", "mcp", "page:about", "opds", "api-reference", "stats"],
+        locale: "en",
+        isAuthenticated: true,
+        labels,
+        warn: () => {},
+    });
+
+    assert.deepEqual(
+        nav.map((entry) => entry.key),
+        ["page:privacy", "mcp", "page:about", "opds", "api-reference", "stats"],
+    );
+});
+
+test("buildFooterNav skips duplicates, unknown entries and missing pages with a warning", () => {
+    const warnings = [];
+    const nav = buildFooterNav({
+        pages: [page({ slug: "about", lang: "en", title: "About" })],
+        footerItems: ["mcp", "mcp", "unknown", "page:missing", "page:not valid", "opds"],
+        locale: "en",
+        labels,
+        warn: (info, message) => warnings.push({ info, message }),
+    });
+
+    assert.deepEqual(
+        nav.map((entry) => entry.key),
+        ["mcp", "opds"],
+    );
+    assert.equal(warnings.length, 4);
+});
+
+test("buildFooterNav hides stats from anonymous visitors even when listed", () => {
+    const nav = buildFooterNav({
+        pages: [],
+        footerItems: ["stats", "mcp"],
+        locale: "en",
+        labels,
+        warn: () => {},
+    });
+
+    assert.deepEqual(
+        nav.map((entry) => entry.key),
+        ["mcp"],
+    );
 });
 
 test("buildPagesCache indexes pages and slideshows", () => {
     const entry = buildPagesCache(
         [page({ key: "en/about.md" }), page({ key: "fr/about.md", lang: "fr" })],
         [slideshow({ key: "en/about/slides.md" })],
+        ["mcp"],
     );
 
     assert.equal(entry.byKey.get("en/about.md").lang, "en");
     assert.equal(entry.byKey.get("fr/about.md").lang, "fr");
     assert.equal(entry.slideshowByKey.get("en/about").slug, "about");
+    assert.deepEqual(entry.footerItems, ["mcp"]);
 });
 
 test("findPageInCache prefers the current language and falls back", () => {
@@ -334,7 +430,7 @@ test("findSlideshowInCache prefers the current language and falls back", () => {
 
 test("isPagesCacheFresh expires after 24 hours", () => {
     const now = Date.now();
-    const entry = buildPagesCache([], [], now);
+    const entry = buildPagesCache([], [], null, now);
 
     assert.equal(isPagesCacheFresh(entry, now + 1000), true);
     assert.equal(isPagesCacheFresh(entry, now + 24 * 60 * 60 * 1000), false);

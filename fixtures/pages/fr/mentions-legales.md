@@ -2,8 +2,6 @@
 title: Mentions légales
 lang: fr
 visibility: public
-footer: true
-order: 20
 author: John Doe
 published_at: 2026-12-08
 reading_minutes: 2

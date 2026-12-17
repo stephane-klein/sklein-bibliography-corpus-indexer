@@ -2,8 +2,6 @@
 title: Privacy
 lang: en
 visibility: public
-footer: true
-order: 15
 author: John Doe
 published_at: 2026-12-16
 reading_minutes: 2

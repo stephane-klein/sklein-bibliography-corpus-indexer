@@ -1,5 +1,7 @@
 import { redirect } from "@sveltejs/kit";
 
+import { getLocale } from "#lib/paraglide/runtime.js";
+import { findPage } from "#lib/server/pages.js";
 import { sql } from "#lib/server/pg.js";
 
 const PAGE_SIZE = 100;
@@ -59,8 +61,10 @@ export async function load({ url, locals }) {
     );
 
     const total = Number(row.data.total);
+    const privacyPage = await findPage("privacy", getLocale()).catch(() => null);
 
     return {
+        hasPrivacyPage: Boolean(privacyPage),
         rows: row.data.rows,
         total,
         totals: {

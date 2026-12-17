@@ -1,6 +1,7 @@
 import { GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import * as yaml from "js-yaml";
 import * as v from "valibot";
+import { m } from "#lib/paraglide/messages.js";
 import { pagesCacheLoads, pagesCacheRefreshes } from "#lib/server/metrics.js";
 import { logger } from "#lib/server/logger.js";
 import { renderMarkdown } from "#lib/server/markdown.js";
@@ -18,6 +19,9 @@ const FLAT_KEY_PATTERN = /^([a-z]{2})\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/u;
 const ATTACHED_SLIDESHOW_KEY_PATTERN = /^([a-z]{2})\/([a-z0-9]+(?:-[a-z0-9]+)*)\/slides\.md$/u;
 const PAGE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/u;
+const FOOTER_MANIFEST_KEY = "_footer.yaml";
+const FOOTER_BUILT_IN_KEYS = ["stats", "mcp", "opds", "api-reference"];
+const FOOTER_PAGE_PREFIX = "page:";
 
 // The content changes at deployment time. The cache is refreshed explicitly
 // after an upload; this lifetime only bounds the damage when that refresh is
@@ -47,11 +51,13 @@ const PageFrontmatterSchema = v.object({
     lang: v.picklist(locales),
     visibility: v.picklist(["public", "authenticated"]),
     slides: v.optional(v.pipe(v.string(), v.regex(PAGE_SLUG_PATTERN))),
-    footer: v.optional(v.boolean(), false),
-    order: v.optional(v.pipe(v.number(), v.integer()), 0),
     author: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
     published_at: v.optional(calendarDay),
     reading_minutes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+});
+
+const FooterManifestSchema = v.object({
+    items: v.array(v.pipe(v.string(), v.trim(), v.minLength(1))),
 });
 
 const SlideshowFrontmatterSchema = v.object({
@@ -123,8 +129,6 @@ function parsePageDocument(key, parsedKey, parsed) {
         title: result.output.title,
         visibility: result.output.visibility,
         slides: result.output.slides ?? null,
-        footer: result.output.footer,
-        order: result.output.order,
         author: result.output.author ?? null,
         publishedAt: result.output.published_at ?? null,
         readingMinutes: result.output.reading_minutes ?? null,
@@ -221,12 +225,30 @@ export function parseContentSource(key, source) {
     return value ? { kind: "page", value } : null;
 }
 
+export function parseFooterManifest(source) {
+    let parsed;
+
+    try {
+        parsed = yaml.load(source);
+    } catch {
+        return null;
+    }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return null;
+    }
+
+    const result = v.safeParse(FooterManifestSchema, parsed);
+
+    return result.success ? { items: result.output.items } : null;
+}
+
 // The footer keeps one entry per slug. When both languages provide the slug,
 // the current locale wins; otherwise the other language provides the label.
-export function selectFooterPages(pages, locale = baseLocale) {
+function selectPagesBySlug(pages, locale) {
     const bySlug = new Map();
 
-    for (const page of pages.filter((candidate) => candidate.footer)) {
+    for (const page of pages) {
         const current = bySlug.get(page.slug);
 
         if (!current || (current.lang !== locale && page.lang === locale)) {
@@ -234,15 +256,73 @@ export function selectFooterPages(pages, locale = baseLocale) {
         }
     }
 
-    return [...bySlug.values()].sort(
-        (left, right) => left.order - right.order || left.title.localeCompare(right.title, locale),
-    );
+    return bySlug;
 }
 
-export function buildPagesCache(pages, slideshows = [], loadedAt = Date.now()) {
+const FOOTER_BUILT_INS = new Map([
+    ["stats", { href: "/stats", label: (labels) => labels.stats, authenticatedOnly: true }],
+    ["mcp", { href: "/mcp", label: (labels) => labels.mcp }],
+    ["opds", { href: "/opds", label: (labels) => labels.opds }],
+    ["api-reference", { href: "/api/reference", label: (labels) => labels.apiReference }],
+]);
+
+function footerPageEntry(page) {
+    return { key: `page:${page.slug}`, href: `/${page.slug}/`, label: page.title };
+}
+
+export function buildFooterNav({
+    pages,
+    footerItems = null,
+    locale = baseLocale,
+    isAuthenticated = false,
+    labels,
+    warn = (info, message) => logger.warn(info, message),
+}) {
+    const bySlug = selectPagesBySlug(pages, locale);
+    const sortedPages = [...bySlug.values()].sort((left, right) => left.title.localeCompare(right.title, locale));
+    const items = footerItems ?? [...sortedPages.map((page) => `page:${page.slug}`), ...FOOTER_BUILT_IN_KEYS];
+    const seen = new Set();
+
+    return items.reduce((entries, item) => {
+        if (seen.has(item)) {
+            warn({ item }, "Duplicate footer manifest entry; skipped");
+            return entries;
+        }
+
+        seen.add(item);
+
+        if (item.startsWith(FOOTER_PAGE_PREFIX)) {
+            const slug = item.slice(FOOTER_PAGE_PREFIX.length);
+            const page = isPageSlug(slug) ? bySlug.get(slug) : null;
+
+            if (!page) {
+                warn({ item }, "Footer manifest entry does not match a page; skipped");
+                return entries;
+            }
+
+            return [...entries, footerPageEntry(page)];
+        }
+
+        const builtIn = FOOTER_BUILT_INS.get(item);
+
+        if (!builtIn) {
+            warn({ item }, "Unknown footer manifest entry; skipped");
+            return entries;
+        }
+
+        if (builtIn.authenticatedOnly && !isAuthenticated) {
+            return entries;
+        }
+
+        return [...entries, { key: item, href: builtIn.href, label: builtIn.label(labels) }];
+    }, []);
+}
+
+export function buildPagesCache(pages, slideshows = [], footerItems = null, loadedAt = Date.now()) {
     return {
         pages,
         slideshows,
+        footerItems,
         byKey: new Map(pages.map((page) => [page.key, page])),
         slideshowByKey: new Map(slideshows.map((slideshow) => [`${slideshow.lang}/${slideshow.slug}`, slideshow])),
         loadedAt,
@@ -311,13 +391,21 @@ export async function findSlideshow(slug, locale = baseLocale) {
     return findSlideshowInCache(await getContent(), slug, locale);
 }
 
-export async function listFooterPages(locale = baseLocale) {
-    return selectFooterPages((await getContent()).pages, locale).map(({ slug, title, lang, order }) => ({
-        slug,
-        title,
-        lang,
-        order,
-    }));
+export async function listFooterNav(locale = baseLocale, { isAuthenticated = false } = {}) {
+    const content = await getContent();
+
+    return buildFooterNav({
+        pages: content.pages,
+        footerItems: content.footerItems,
+        locale,
+        isAuthenticated,
+        labels: {
+            stats: m.footer_stats(),
+            mcp: m.footer_mcp(),
+            opds: m.footer_opds(),
+            apiReference: m.footer_api(),
+        },
+    });
 }
 
 export async function refreshPagesCache() {
@@ -351,8 +439,8 @@ async function getContent() {
 function loadContentOnce() {
     if (!loadPromise) {
         loadPromise = loadContentFromStorage()
-            .then(({ pages, slideshows }) => {
-                cache = buildPagesCache(pages, slideshows);
+            .then(({ pages, slideshows, footerItems }) => {
+                cache = buildPagesCache(pages, slideshows, footerItems);
                 pagesCacheLoads.inc({ result: "success" });
                 return cache;
             })
@@ -372,12 +460,13 @@ async function loadContentFromStorage() {
     const bucket = getStorageConfig()?.pagesBucket;
 
     if (!bucket) {
-        return { pages: [], slideshows: [] };
+        return { pages: [], slideshows: [], footerItems: null };
     }
 
     const keys = await listKeys(bucket);
-    const items = (
-        await Promise.all(
+    const [footerItems, items] = await Promise.all([
+        loadFooterItems(bucket, keys),
+        Promise.all(
             keys.map(async (key) => {
                 if (!parseContentKey(key)) {
                     return null;
@@ -411,13 +500,41 @@ async function loadContentFromStorage() {
 
                 return content;
             }),
-        )
-    ).filter(Boolean);
+        ).then((loadedItems) => loadedItems.filter(Boolean)),
+    ]);
 
     return {
         pages: items.filter((item) => item.kind === "page").map((item) => item.value),
         slideshows: items.filter((item) => item.kind === "slideshow").map((item) => item.value),
+        footerItems,
     };
+}
+
+async function loadFooterItems(bucket, keys) {
+    if (!keys.includes(FOOTER_MANIFEST_KEY)) {
+        return null;
+    }
+
+    let source;
+
+    try {
+        source = await readObject(bucket, FOOTER_MANIFEST_KEY);
+    } catch (error) {
+        if (isNotFound(error)) {
+            return null;
+        }
+
+        throw error;
+    }
+
+    const manifest = parseFooterManifest(source);
+
+    if (!manifest) {
+        logger.error({ key: FOOTER_MANIFEST_KEY }, "Invalid footer manifest ignored; using the default footer order");
+        return null;
+    }
+
+    return manifest.items;
 }
 
 async function listKeys(bucket, token = undefined) {

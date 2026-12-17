@@ -166,29 +166,47 @@ $ export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY"
 $ export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true
 ```
 
-Copy the pages. The key is `<lang>/<slug>.md`:
+Copy the pages. The key is `<lang>/<slug>.md`. The footer navigation lives in
+`_footer.yaml` at the root of the bucket:
 
 ```text
 pages/
+├── _footer.yaml
 ├── en/about.md
 └── fr/a-propos.md
 ```
 
-Each file starts with a frontmatter:
+Each page starts with a frontmatter:
 
 ```markdown
 ---
 title: À propos
 lang: fr
 visibility: public
-footer: true
-order: 10
 ---
 
 Texte de la page.
 ```
 
 Set `visibility: authenticated` to reserve the page for signed-in users.
+
+The `_footer.yaml` manifest lists the footer links in display order:
+
+```yaml
+items:
+  - page:about
+  - page:privacy
+  - stats
+  - mcp
+  - opds
+  - api-reference
+```
+
+Use `page:<slug>` for a page. The built-in keys are `stats`, `mcp`, `opds` and
+`api-reference`. Without the manifest, the footer shows the pages sorted by
+title, then Statistics, MCP, OPDS and API Reference. An item that is absent from
+the manifest does not appear. Page frontmatter no longer uses `footer` or
+`order`; older files that still carry them are read normally.
 
 Upload the folder:
 

@@ -2,7 +2,7 @@ import { isSignupEnabled } from "#lib/server/auth/signup.js";
 import { getConsentConfig } from "#lib/server/consent/config.js";
 import { isInvitationsEnabled } from "#lib/server/invitations.js";
 import { logger } from "#lib/server/logger.js";
-import { listFooterPages } from "#lib/server/pages.js";
+import { listFooterNav } from "#lib/server/pages.js";
 import { sql } from "#lib/server/pg.js";
 import { getLocale } from "#lib/paraglide/runtime.js";
 import { DOCUMENTS_DENSITY_COOKIE, DOCUMENTS_DENSITY_DENSE } from "#lib/shared/documents-density.js";
@@ -27,8 +27,8 @@ async function countPendingModeration() {
 export async function load(event) {
     const user = event.locals.user;
     const locale = getLocale();
-    const footerPages = await listFooterPages(locale).catch((err) => {
-        logger.warn({ err }, "Could not load the footer pages");
+    const footerNav = await listFooterNav(locale, { isAuthenticated: Boolean(user) }).catch((err) => {
+        logger.warn({ err }, "Could not load the footer navigation");
         return [];
     });
 
@@ -40,7 +40,7 @@ export async function load(event) {
     return {
         user,
         signupEnabled: isSignupEnabled(),
-        footerPages,
+        footerNav,
         dense: event.cookies.get(DOCUMENTS_DENSITY_COOKIE) === DOCUMENTS_DENSITY_DENSE,
         isAdmin,
         invitationsEnabled: isInvitationsEnabled(),
