@@ -77,31 +77,51 @@
 
         <footer class="border-t border-gray-300 bg-white">
             <div class="page px-5 py-3 text-xs text-gray-500 flex items-center justify-between">
-                <nav class="flex flex-wrap items-center gap-2">
-                    {#each data.footerNav ?? [] as entry (entry.key)}
-                        <a
-                            href={entry.href}
-                            class="text-gray-500 no-underline hover:underline"
-                        >
-                            {entry.label}
-                        </a>
+                <nav class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {#each data.footerNav ?? [] as entry, index (entry.key)}
+                        <span class="inline-flex items-center whitespace-nowrap">
+                            <a
+                                href={entry.href}
+                                class="text-gray-500 no-underline hover:underline"
+                            >
+                                {entry.label}
+                            </a>
+                            {#if index < data.footerNav.length - 1}
+                                <span
+                                    aria-hidden="true"
+                                    class="ml-2 text-gray-400"
+                                >
+                                    ·
+                                </span>
+                            {/if}
+                        </span>
                     {/each}
                 </nav>
 
                 {#if !isInvitationAccept}
-                    <nav class="flex items-center gap-2">
-                        {#each locales as locale (locale)}
-                            {#if locale === getLocale()}
-                                <strong>{localeLabels[locale]}</strong>
-                            {:else}
-                                <button
-                                    onclick={() => setLocale(locale)}
-                                    title={localeTitles[locale]}
-                                    class="bg-transparent border-none cursor-pointer p-0 font-inherit text-inherit hover:underline"
-                                >
-                                    {localeLabels[locale]}
-                                </button>
-                            {/if}
+                    <nav class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {#each locales as locale, index (locale)}
+                            <span class="inline-flex items-center whitespace-nowrap">
+                                {#if locale === getLocale()}
+                                    <strong>{localeLabels[locale]}</strong>
+                                {:else}
+                                    <button
+                                        onclick={() => setLocale(locale)}
+                                        title={localeTitles[locale]}
+                                        class="bg-transparent border-none cursor-pointer p-0 font-inherit text-inherit hover:underline"
+                                    >
+                                        {localeLabels[locale]}
+                                    </button>
+                                {/if}
+                                {#if index < locales.length - 1}
+                                    <span
+                                        aria-hidden="true"
+                                        class="ml-2 text-gray-400"
+                                    >
+                                        |
+                                    </span>
+                                {/if}
+                            </span>
                         {/each}
                     </nav>
                 {/if}
