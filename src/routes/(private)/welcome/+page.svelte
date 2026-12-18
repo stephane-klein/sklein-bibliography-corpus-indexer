@@ -68,7 +68,9 @@
             <h1 class="text-2xl font-bold tracking-tight m-0 mb-1.5">
                 {m.welcome_page_greeting({ name: data.userName })}
             </h1>
-            <p class="text-sm text-gray-500 m-0 max-w-2xl">{m.welcome_page_subtitle()}</p>
+            {#if !confirmed}
+                <p class="text-sm text-gray-500 m-0 max-w-2xl">{m.welcome_page_subtitle()}</p>
+            {/if}
         </header>
 
         <section aria-labelledby="welcome-latest-collections">
