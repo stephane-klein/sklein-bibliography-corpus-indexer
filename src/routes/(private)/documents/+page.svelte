@@ -167,7 +167,7 @@
         { value: "derivatives", label: m.documents_filter_content_derivatives() },
     ]);
     const pageSizeOptions = $derived([
-        { value: DOCUMENTS_PAGE_SIZE_AUTO, label: m.documents_page_size_auto() },
+        { value: DOCUMENTS_PAGE_SIZE_AUTO, label: m.documents_page_size_auto({ min: DOCUMENTS_PAGE_SIZE_MIN }) },
         ...DOCUMENTS_PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: String(size) })),
     ]);
 
@@ -400,7 +400,8 @@
         }
     }
 
-    // Choose a page size that fills the viewport without a page scrollbar.
+    // Choose a page size that fills the viewport, keeping at least
+    // DOCUMENTS_PAGE_SIZE_MIN rows. A window that is too short scrolls the page.
     // The rows keep their full excerpts, so a page whose rows are taller can
     // reduce the size once. A normal page navigation never increases it, which
     // would make the size oscillate between short and tall pages.
@@ -1393,7 +1394,8 @@
         --sv-icon-size: 14px;
         --sv-general-padding: 7px;
         --sv-selection-gap: 4px;
-        width: 11rem;
+        width: 15rem;
+        max-width: 100%;
         font-size: 13px;
     }
 

@@ -653,10 +653,11 @@ The page shows source documents by default. The Content filter switches to all
 content or to derivatives only. A derived document's page shows its genre and
 the source documents it comes from.
 
-The number of results per page follows the browser window height. The client
-measures the rendered rows and reloads the page with a `page_size` parameter.
-The pagination stays on the server. A selector at the bottom of the results
-chooses a fixed page size; the choice is stored in the browser.
+The number of results per page follows the browser window height. The
+automatic fit shows at least 25 results, and the page scrolls when the window
+is too short. The client measures the rendered rows and reloads the page with
+a `page_size` parameter. The pagination stays on the server. A selector above
+the results chooses a fixed page size; the choice is stored in the browser.
 
 ### Generating sidecars
 

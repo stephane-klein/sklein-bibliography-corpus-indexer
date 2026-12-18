@@ -22,13 +22,16 @@ test("uses the default when the page size is missing or invalid", () => {
 });
 
 test("keeps a valid page size", () => {
-    assert.equal(clampDocumentsPageSize("6"), 6);
-    assert.equal(clampDocumentsPageSize(12), 12);
+    assert.equal(clampDocumentsPageSize("25"), 25);
+    assert.equal(clampDocumentsPageSize(50), 50);
 });
 
 test("clamps the page size to the allowed range", () => {
     assert.equal(clampDocumentsPageSize("0"), DOCUMENTS_PAGE_SIZE_MIN);
     assert.equal(clampDocumentsPageSize("-3"), DOCUMENTS_PAGE_SIZE_MIN);
+    assert.equal(clampDocumentsPageSize("6"), DOCUMENTS_PAGE_SIZE_MIN);
+    assert.equal(clampDocumentsPageSize("24"), DOCUMENTS_PAGE_SIZE_MIN);
+    assert.equal(clampDocumentsPageSize("25"), DOCUMENTS_PAGE_SIZE_MIN);
     assert.equal(clampDocumentsPageSize("999"), DOCUMENTS_PAGE_SIZE_MAX);
 });
 

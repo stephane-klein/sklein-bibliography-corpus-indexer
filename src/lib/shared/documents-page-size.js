@@ -1,8 +1,10 @@
 // The documents page asks the server for a page size that fits the viewport.
 // The URL keeps the value so the SSR render and the pagination links agree.
 export const DOCUMENTS_PAGE_SIZE_PARAM = "page_size";
-export const DOCUMENTS_PAGE_SIZE_DEFAULT = 15;
-export const DOCUMENTS_PAGE_SIZE_MIN = 1;
+export const DOCUMENTS_PAGE_SIZE_DEFAULT = 25;
+// The automatic fit and the server both keep at least 25 rows. A shorter
+// window scrolls instead of showing fewer results.
+export const DOCUMENTS_PAGE_SIZE_MIN = 25;
 // The largest page the server accepts. The automatic fit stays below this:
 // a fixed choice of 500 rows is explicit, but it must remain manageable.
 export const DOCUMENTS_PAGE_SIZE_MAX = 500;
