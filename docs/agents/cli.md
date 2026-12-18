@@ -15,9 +15,8 @@ The commands live in `packages/cli`, published on npm as
 
 `import-collections` imports collection pages, and `delete-collection` removes
 one; see [Import collections](#import-collections) and
-[Delete a collection](#delete-a-collection). `print-collection-skill` prints one of the two
-collection skills, `body` by default or `script` for the interactions;
-`print-page-skill` prints the page and slideshow writing skill. Both need no
+[Delete a collection](#delete-a-collection). `print-collection-skill` prints the collection writing skill, and
+`print-page-skill` prints the page and slideshow writing skill; both need no
 webapp and no path.
 
 They are no longer scripts under `src/`. The package owns the former

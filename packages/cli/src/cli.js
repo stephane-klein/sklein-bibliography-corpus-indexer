@@ -251,15 +251,10 @@ const cli = yargs(hideBin(process.argv))
         ),
     )
     .command(
-        "print-collection-skill [skill]",
-        "Print a collection skill on standard output: body or script",
-        (yargs) =>
-            yargs.positional("skill", {
-                describe: "Skill to print",
-                choices: ["body", "script"],
-                default: "body",
-            }),
-        handle((argv) => runPrintCollectionSkill(argv.skill)),
+        "print-collection-skill",
+        "Print the collection writing skill on standard output",
+        () => {},
+        handle(() => runPrintCollectionSkill()),
     )
     .command(
         "print-page-skill",

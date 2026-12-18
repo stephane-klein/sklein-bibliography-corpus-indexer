@@ -113,7 +113,7 @@ and `border-<colour>-600`.
 The other families cover spacing (`m`, `p`, `gap` and their variants, values
 `0 1 2 3 4 5 6 8`), layout, typography, borders and links. The exact list is the
 array in the module; the agent-facing summary lives in
-`.agents/skills/collection-body/SKILL.md`.
+`.agents/skills/collection-content/SKILL.md`.
 
 UnoCSS never sees a body during the build, because the body lives in the
 database. The allowed classes are therefore generated from the module into
@@ -195,8 +195,8 @@ the sync endpoint and stored in the collection config.
 - `test/collection-body-classes.test.js` covers the class reader, the style
   block reader and compares the application copy of the library with the CLI
   copy.
-- `test/collection-body-skill.test.js` compares the packaged skills with the
-  agent skills; `print-collection-skill` prints one of them.
+- `test/packaged-skills.test.js` compares the packaged skills with the agent
+  skills; `print-collection-skill` and `print-page-skill` print them.
 - `test/collection-items.test.js` covers the slug or nanoid resolution of the
   item references.
 - `test/collection-url.test.js` covers the three reference forms.

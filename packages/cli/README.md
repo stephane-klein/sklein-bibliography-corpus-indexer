@@ -32,7 +32,7 @@ index:
 | `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
 | `import-collections`      | Imports collection pages and their document list                                        | yes              |
 | `delete-collection`       | Deletes one collection page by its nanoid                                               | yes              |
-| `print-collection-skill`  | Prints a collection skill: `body` (default) or `script`                                 | no               |
+| `print-collection-skill`  | Prints the collection writing skill                                                     | no               |
 | `print-page-skill`        | Prints the instance page and slideshow skill                                            | no               |
 
 A typical run is `generate-sidecars`, `generate-embeddings`, then one of the two
@@ -507,16 +507,15 @@ the `delete` array of `PUT /api/v1/admin/collections/sync`.
 The command exits with `1` when no collection matched the nanoid, so a typo does
 not pass for a success. The endpoint stays idempotent and reports `deleted: 0`.
 
-### `print-collection-skill [body|script]`
+### `print-collection-skill`
 
-Prints one of the two collection skills. `body` explains how to write the page
-body and its utility classes; `script` explains how to add buttons and filters
-in `script.js`. The default is `body`. The output is the Markdown file as-is, so
-a redirect gives a usable skill file:
+Prints the `collection-content` skill. It explains how to write
+`collections/<slug>/config.yaml`, the page `body.html`, its utility classes,
+custom CSS and the optional `script.js` interactions. The output is the
+Markdown file as-is, so a redirect gives a usable skill file:
 
 ```sh
-$ sklein-bibliography-corpus-indexer print-collection-skill > collection-body.md
-$ sklein-bibliography-corpus-indexer print-collection-skill script > collection-script.md
+$ sklein-bibliography-corpus-indexer print-collection-skill > collection-content.md
 ```
 
 The command needs no webapp, no token and no path. It writes nothing else on
