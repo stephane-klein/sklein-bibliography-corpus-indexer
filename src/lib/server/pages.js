@@ -6,6 +6,7 @@ import { pagesCacheLoads, pagesCacheRefreshes } from "#lib/server/metrics.js";
 import { logger } from "#lib/server/logger.js";
 import { renderMarkdown } from "#lib/server/markdown.js";
 import { recordCall as recordS3Call } from "#lib/server/s3-metrics.js";
+import { splitSlides } from "#lib/server/split-slides.js";
 import { getS3Client, getStorageConfig } from "#lib/server/storage.js";
 import { isInternalPath } from "#lib/shared/return-path.js";
 import { baseLocale, locales } from "#lib/paraglide/runtime.js";
@@ -18,6 +19,17 @@ import { baseLocale, locales } from "#lib/paraglide/runtime.js";
 const FLAT_KEY_PATTERN = /^([a-z]{2})\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/u;
 const ATTACHED_SLIDESHOW_KEY_PATTERN = /^([a-z]{2})\/([a-z0-9]+(?:-[a-z0-9]+)*)\/slides\.md$/u;
 const PAGE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const IMAGE_FILE_PATTERN = /^[a-z0-9][a-z0-9_-]*\.(?:png|jpe?g|webp|gif|avif)$/u;
+const ASSET_KEY_PATTERN =
+    /^([a-z]{2})\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([a-z0-9][a-z0-9_-]*\.(?:png|jpe?g|webp|gif|avif))$/u;
+const IMAGE_CONTENT_TYPES = new Map([
+    ["gif", "image/gif"],
+    ["jpg", "image/jpeg"],
+    ["jpeg", "image/jpeg"],
+    ["avif", "image/avif"],
+    ["png", "image/png"],
+    ["webp", "image/webp"],
+]);
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/u;
 const FOOTER_MANIFEST_KEY = "_footer.yaml";
 const FOOTER_BUILT_IN_KEYS = ["stats", "mcp", "opds", "api-reference"];
@@ -100,6 +112,64 @@ export function parseContentKey(key) {
     }
 
     return null;
+}
+
+export function parseAssetKey(key) {
+    const match = ASSET_KEY_PATTERN.exec(typeof key === "string" ? key : "");
+
+    if (!match || !locales.includes(match[1])) {
+        return null;
+    }
+
+    const fileName = match[3];
+    const extension = fileName.slice(fileName.lastIndexOf(".") + 1);
+
+    return {
+        key,
+        lang: match[1],
+        slug: match[2],
+        fileName,
+        contentType: IMAGE_CONTENT_TYPES.get(extension),
+    };
+}
+
+// An image path in Markdown is one file name, optionally prefixed by "./". The
+// document key names the folder: `fr/about.md` and `fr/about/slides.md` both
+// use `fr/about/`. External URLs and data URLs do not match the file pattern.
+function assetFileName(source) {
+    const value = typeof source === "string" ? source.replace(/^\.\//u, "") : "";
+
+    return IMAGE_FILE_PATTERN.test(value) ? value : null;
+}
+
+export function resolveContentImage(documentKey, source) {
+    const parsedKey = parseContentKey(documentKey);
+    const fileName = assetFileName(source);
+
+    if (!parsedKey || !fileName) {
+        return null;
+    }
+
+    const key = `${parsedKey.lang}/${parsedKey.slug}/${fileName}`;
+
+    return { key, url: `/media/${key}` };
+}
+
+function imageResolver(documentKey, references) {
+    return (source) => {
+        const image = resolveContentImage(documentKey, source);
+
+        if (!image) {
+            return null;
+        }
+
+        references.add(image.key);
+        return image.url;
+    };
+}
+
+export function canReadContentAsset(asset, isAuthenticated = false) {
+    return asset?.visibility === "public" || Boolean(isAuthenticated);
 }
 
 function parseFrontmatter(source) {
@@ -320,11 +390,33 @@ export function buildFooterNav({
     }, []);
 }
 
+function buildAssetIndex(pages, slideshows) {
+    const references = [...pages, ...slideshows].flatMap((document) =>
+        (document.assetKeys ?? []).map((key) => ({ key, visibility: document.visibility })),
+    );
+
+    return references.reduce((assets, reference) => {
+        const parsed = parseAssetKey(reference.key);
+
+        if (!parsed) {
+            return assets;
+        }
+
+        const current = assets.get(reference.key);
+        const visibility =
+            current?.visibility === "public" || reference.visibility === "public" ? "public" : reference.visibility;
+
+        assets.set(reference.key, { key: reference.key, contentType: parsed.contentType, visibility });
+        return assets;
+    }, new Map());
+}
+
 export function buildPagesCache(pages, slideshows = [], footerItems = null, loadedAt = Date.now()) {
     return {
         pages,
         slideshows,
         footerItems,
+        assets: buildAssetIndex(pages, slideshows),
         byKey: new Map(pages.map((page) => [page.key, page])),
         slideshowByKey: new Map(slideshows.map((slideshow) => [`${slideshow.lang}/${slideshow.slug}`, slideshow])),
         loadedAt,
@@ -373,6 +465,14 @@ export function findSlideshowInCache(cacheEntry, slug, locale = baseLocale) {
     return null;
 }
 
+export function findAssetInCache(cacheEntry, assetKey) {
+    if (!parseAssetKey(assetKey)) {
+        return null;
+    }
+
+    return cacheEntry?.assets?.get(assetKey) ?? null;
+}
+
 export function getPagesCacheAgeSeconds() {
     return cache ? (Date.now() - cache.loadedAt) / 1000 : null;
 }
@@ -391,6 +491,14 @@ export async function findPage(slug, locale = baseLocale) {
 
 export async function findSlideshow(slug, locale = baseLocale) {
     return findSlideshowInCache(await getContent(), slug, locale);
+}
+
+export async function findContentAsset(assetKey) {
+    if (!parseAssetKey(assetKey)) {
+        return null;
+    }
+
+    return findAssetInCache(await getContent(), assetKey);
 }
 
 export async function listFooterNav(locale = baseLocale, { isAuthenticated = false } = {}) {
@@ -494,13 +602,33 @@ async function loadContentFromStorage() {
                 }
 
                 if (content.kind === "page") {
+                    const references = new Set();
+
                     return {
                         kind: "page",
-                        value: { ...content.value, html: renderMarkdown(content.value.body) },
+                        value: {
+                            ...content.value,
+                            html: renderMarkdown(content.value.body, {
+                                resolveImage: imageResolver(content.value.key, references),
+                            }),
+                            assetKeys: [...references],
+                        },
                     };
                 }
 
-                return content;
+                const references = new Set();
+                const resolveImage = imageResolver(content.value.key, references);
+
+                return {
+                    kind: "slideshow",
+                    value: {
+                        ...content.value,
+                        slides: splitSlides(content.value.body).map((source) => ({
+                            html: renderMarkdown(source, { anchors: false, resolveImage }),
+                        })),
+                        assetKeys: [...references],
+                    },
+                };
             }),
         ).then((loadedItems) => loadedItems.filter(Boolean)),
     ]);

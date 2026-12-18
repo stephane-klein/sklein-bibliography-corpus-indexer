@@ -1,9 +1,9 @@
 # Instance content: pages and slideshows
 
-The instance publishes Markdown pages and slideshows from a private RustFS
-bucket. The About page, the pages linked from the footer and the full-page
-slideshows come from this bucket. The application reads the bucket on each
-request; the browser never reaches RustFS.
+The instance publishes Markdown pages, slideshows and their images from a
+private RustFS bucket. The About page, the pages linked from the footer, the
+full-page slideshows and their images come from this bucket. The application
+reads the bucket on each request; the browser never reaches RustFS.
 
 The authoring contract (key layout, frontmatter fields, Markdown rules, slide
 separators and the footer manifest) lives in the `page-content` skill at
@@ -18,6 +18,8 @@ step.
 - Flat key: `<lang>/<slug>.md`, for example `fr/about.md` and `en/about.md`.
 - Attached slideshow key: `<lang>/<slug>/slides.md`, for example
   `fr/about/slides.md`.
+- Image key: `<lang>/<slug>/<file>.<ext>`, for example
+  `fr/about/photo.png`. It sits in the folder of its page or slideshow.
 - The key slug is one lowercase segment: letters, digits and hyphens.
 - A page URL is `/<slug>/`, built from the key.
 - A slideshow URL is `/slides/<slug>/`, built from the frontmatter `slug`
@@ -157,6 +159,38 @@ or out-of-range hash is ignored. Changing the slide replaces the current history
 entry, so the browser Back button leaves the slideshow. The query string,
 including `?return=`, stays in the URL.
 
+## Images
+
+A page and its attached slideshow use images from their key folder. The page
+`fr/about.md` and the attached `fr/about/slides.md` share `fr/about/`. A flat
+standalone slideshow `fr/talk.md` uses `fr/talk/`.
+
+The accepted extensions are `png`, `jpg`, `jpeg`, `webp`, `gif` and `avif`. The
+file name is one lowercase segment with letters, digits, hyphens and
+underscores, followed by the extension. SVG is excluded because it can carry
+script.
+
+Markdown references a local image by its relative file name:
+
+```markdown
+![Schéma de l'instance](photo.png)
+```
+
+The renderer turns that reference into `/media/fr/about/photo.png`. External
+`https:` and `data:` URLs stay unchanged. A reference to a subfolder, a parent
+folder, an unsupported extension or another local path is not rewritten.
+
+The media route `GET /media/<lang>/<slug>/<file>` checks access and streams the
+object from RustFS. The cache records which valid pages and slideshows reference
+each image. An image is readable when at least one referencing document is
+readable by the visitor. A public page makes its images public. An image
+referenced only by an `authenticated` document returns 403 to an anonymous
+visitor. An image without a reference returns 404.
+
+The route returns `Content-Type` from the file extension, sets
+`X-Content-Type-Options: nosniff`, and sends `Cache-Control: private,
+max-age=300`.
+
 ## Footer navigation manifest
 
 The footer order lives in one manifest at the root of the pages bucket:
@@ -221,9 +255,10 @@ The page body goes through `renderMarkdown`. Raw HTML stays escaped, as in the
 corpus.
 
 The application loads the content once and keeps it in memory. The cache holds
-pages and slideshows: the parsed frontmatter, the body and, for pages, the
-rendered HTML. The page route, the slideshow route and the footer read the pages
-and slideshows from the same cache. The access check still runs on every request.
+pages and slideshows: the parsed frontmatter, the body and the rendered HTML.
+It also maps each image key to the visibility of the documents that reference
+it. The page route, the slideshow route, the media route and the footer read
+the same cache. The access check still runs on every request.
 
 The cache has a 24-hour safety lifetime. The normal refresh happens after an
 upload:
@@ -272,9 +307,10 @@ $ mise run upload-dev-pages path/to/pages
 ```
 
 The task mirrors the folder to the local pages bucket with `rclone sync`, then
-calls the admin cache refresh. It requires the RustFS service, the
-`S3_PAGES_BUCKET` variable that `scripts/load_rustfs_variables.sh` exports, the
-webapp URL and the admin token. If the refresh fails, the task fails.
+calls the admin cache refresh. It copies images together with the Markdown
+files. It requires the RustFS service, the `S3_PAGES_BUCKET` variable that
+`scripts/load_rustfs_variables.sh` exports, the webapp URL and the admin token.
+If the refresh fails, the task fails.
 
 Preview the change with `--dry-run`:
 
@@ -288,7 +324,8 @@ The fixtures cover `/about/`, `/privacy/`, `/mentions-legales/`,
 anonymous visitor gets the 403 message. They also include the attached slideshow
 form: `fr/about/slides.md` and `en/about/slides.md` are attached to the About
 page, and `fr/privacy/slides.md` is attached to the Privacy page and linked from
-the French Privacy page through `slides: privacy`.
+the French Privacy page through `slides: privacy`. The French About page and its
+slideshow use the fixture image `fr/about/photo.png`.
 
 ## Troubleshooting
 
@@ -308,6 +345,13 @@ the French Privacy page through `slides: privacy`.
 - **A page or slideshow change does not appear** — the cache is still warm. Call
   `POST /api/v1/admin/pages/cache/refresh`, or wait for the 24-hour lifetime.
   The dev upload task calls it for you.
+- **A local image returns 404** — check the folder name, the file extension and
+  the relative reference. The folder uses the Markdown file slug. The cache must
+  include the page or slideshow that references the image.
+- **A local image returns 403** — the image is referenced only by an
+  `authenticated` page or slideshow. Sign in to read it.
+- **An image does not appear after upload** — the page or slideshow is still
+  cached. Refresh the cache after `rclone sync`, then reload the page.
 - **A flat document returns 404 as a page** — its frontmatter says `type: slide`.
   Use `/slides/<slug>/` instead, or set `type: page`.
 - **A nested slideshow is skipped** — `.../slides.md` must say `type: slide`, must

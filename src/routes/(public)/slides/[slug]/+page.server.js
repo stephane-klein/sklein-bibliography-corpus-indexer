@@ -1,9 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { getLocale } from "#lib/paraglide/runtime.js";
 import { logger } from "#lib/server/logger.js";
-import { renderMarkdown } from "#lib/server/markdown.js";
 import { findSlideshow } from "#lib/server/pages.js";
-import { splitSlides } from "#lib/server/split-slides.js";
 import { safeReturnPath } from "#lib/shared/return-path.js";
 
 export async function load({ params, locals, url }) {
@@ -17,18 +15,12 @@ export async function load({ params, locals, url }) {
         throw error(503, "Object storage is unavailable");
     }
 
-    if (!slideshow) {
+    if (!slideshow || slideshow.slides.length === 0) {
         throw error(404, "Slideshow not found");
     }
 
     if (slideshow.visibility === "authenticated" && !locals.user) {
         throw error(403, "The slideshow requires a signed-in user");
-    }
-
-    const sources = splitSlides(slideshow.body);
-
-    if (sources.length === 0) {
-        throw error(404, "Slideshow not found");
     }
 
     const fallback = slideshow.page ? `/${slideshow.page}/` : "/";
@@ -40,7 +32,7 @@ export async function load({ params, locals, url }) {
             title: slideshow.title,
             lang: slideshow.lang,
         },
-        slides: sources.map((source) => ({ html: renderMarkdown(source, { anchors: false }) })),
+        slides: slideshow.slides,
         returnUrl,
     };
 }

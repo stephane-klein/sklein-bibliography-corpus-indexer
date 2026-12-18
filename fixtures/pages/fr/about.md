@@ -11,6 +11,8 @@ reading_minutes: 2
 
 Cette page de test vérifie le rendu Markdown, le frontmatter et le lien du footer.
 
+![Schéma de l’instance](photo.png)
+
 - une liste ;
 - un [lien interne](/mentions-legales/) ;
 - du `code` en ligne.

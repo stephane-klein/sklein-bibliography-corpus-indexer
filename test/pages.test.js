@@ -3,17 +3,21 @@ import test from "node:test";
 import {
     buildFooterNav,
     buildPagesCache,
+    canReadContentAsset,
+    findAssetInCache,
     findPageInCache,
     findSlideshowInCache,
     isPageSlug,
     isPagesCacheFresh,
     pageKey,
+    parseAssetKey,
     parseContentKey,
     parseContentSource,
     parseFooterManifest,
     parsePageKey,
     parsePageSource,
     parseSlideshowSource,
+    resolveContentImage,
 } from "../src/lib/server/pages.js";
 
 const page = (overrides) => ({
@@ -85,6 +89,50 @@ test("parseContentKey recognises flat documents and attached slideshows", () => 
     });
     assert.equal(parseContentKey("fr/a-propos/other.md"), null);
     assert.equal(parseContentKey("fr/a-propos/slides.txt"), null);
+});
+
+test("parseAssetKey accepts supported images in a document folder", () => {
+    assert.deepEqual(parseAssetKey("fr/about/photo.png"), {
+        key: "fr/about/photo.png",
+        lang: "fr",
+        slug: "about",
+        fileName: "photo.png",
+        contentType: "image/png",
+    });
+    assert.equal(parseAssetKey("fr/about/photo.jpeg").contentType, "image/jpeg");
+    assert.equal(parseAssetKey("fr/about/photo.jpg").contentType, "image/jpeg");
+    assert.equal(parseAssetKey("fr/about/photo.webp").contentType, "image/webp");
+    assert.equal(parseAssetKey("fr/about/photo.gif").contentType, "image/gif");
+    assert.equal(parseAssetKey("fr/about/photo.avif").contentType, "image/avif");
+    assert.equal(parseAssetKey("fr/about/slides.md"), null);
+    assert.equal(parseAssetKey("fr/about/photo.svg"), null);
+    assert.equal(parseAssetKey("fr/about/icons/photo.png"), null);
+    assert.equal(parseAssetKey("fr/about/Photo.PNG"), null);
+    assert.equal(parseAssetKey("xx/about/photo.png"), null);
+});
+
+test("resolveContentImage maps relative image names to media URLs", () => {
+    assert.deepEqual(resolveContentImage("fr/about.md", "photo.png"), {
+        key: "fr/about/photo.png",
+        url: "/media/fr/about/photo.png",
+    });
+    assert.deepEqual(resolveContentImage("fr/about.md", "./photo.png"), {
+        key: "fr/about/photo.png",
+        url: "/media/fr/about/photo.png",
+    });
+    assert.deepEqual(resolveContentImage("fr/about/slides.md", "photo.png"), {
+        key: "fr/about/photo.png",
+        url: "/media/fr/about/photo.png",
+    });
+    assert.deepEqual(resolveContentImage("fr/talk.md", "photo.png"), {
+        key: "fr/talk/photo.png",
+        url: "/media/fr/talk/photo.png",
+    });
+    assert.equal(resolveContentImage("fr/about.md", "https://example.com/photo.png"), null);
+    assert.equal(resolveContentImage("fr/about.md", "data:image/png;base64,AAAA"), null);
+    assert.equal(resolveContentImage("fr/about.md", "../photo.png"), null);
+    assert.equal(resolveContentImage("fr/about.md", "icons/photo.png"), null);
+    assert.equal(resolveContentImage("fr/about.md", "photo.svg"), null);
 });
 
 test("parsePageSource reads the frontmatter and the Markdown body", () => {
@@ -412,6 +460,40 @@ test("buildPagesCache indexes pages and slideshows", () => {
     assert.equal(entry.byKey.get("fr/about.md").lang, "fr");
     assert.equal(entry.slideshowByKey.get("en/about").slug, "about");
     assert.deepEqual(entry.footerItems, ["mcp"]);
+});
+
+test("buildPagesCache keeps public access when any referencing document is public", () => {
+    const entry = buildPagesCache(
+        [
+            page({
+                key: "en/about.md",
+                assetKeys: ["en/about/shared.png", "en/about/public.png"],
+            }),
+        ],
+        [
+            slideshow({
+                key: "en/about/slides.md",
+                assetKeys: ["en/about/shared.png", "en/about/private.png"],
+                visibility: "authenticated",
+            }),
+        ],
+    );
+
+    assert.deepEqual(findAssetInCache(entry, "en/about/shared.png"), {
+        key: "en/about/shared.png",
+        contentType: "image/png",
+        visibility: "public",
+    });
+    assert.equal(findAssetInCache(entry, "en/about/public.png").visibility, "public");
+    assert.equal(findAssetInCache(entry, "en/about/private.png").visibility, "authenticated");
+    assert.equal(findAssetInCache(entry, "en/about/missing.png"), null);
+    assert.equal(findAssetInCache(entry, "en/about/slides.md"), null);
+});
+
+test("canReadContentAsset requires a signed-in visitor for authenticated images", () => {
+    assert.equal(canReadContentAsset({ visibility: "public" }, false), true);
+    assert.equal(canReadContentAsset({ visibility: "authenticated" }, false), false);
+    assert.equal(canReadContentAsset({ visibility: "authenticated" }, true), true);
 });
 
 test("findPageInCache prefers the current language and falls back", () => {

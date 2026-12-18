@@ -15,10 +15,10 @@ rationale.
 - The bucket is private. Do not set an anonymous download policy.
 - The SHA-256 and the byte size are stored in `content_node_source_files`.
 
-The instance pages and slideshows use a second private bucket,
-`sklein-bibliography-corpus-pages` by default. The application reads the pages
-and slideshows and renders them; the browser never reaches RustFS. The chart
-README shows how to upload the content with `rclone`. See
+The instance pages, slideshows and their images use a second private bucket,
+`sklein-bibliography-corpus-pages` by default. The application reads the
+content, renders the Markdown and streams the images; the browser never reaches
+RustFS. The chart README shows how to upload the content with `rclone`. See
 [Upload instance pages with rclone](../../helm/sklein-bibliography-corpus-indexer/README.md#upload-instance-pages-with-rclone).
 
 ## Local development
@@ -101,6 +101,10 @@ the object exists, the route returns `uploaded: false` without writing.
 
 The maximum size is 256 MiB per file. It is aligned with `BODY_SIZE_LIMIT` and
 with the application memory limit.
+
+The instance content also has a media route. `GET /media/<lang>/<slug>/<file>`
+serves an image from the pages bucket after the same access check as the page
+or slideshow that references it. See [Instance content](pages.md#images).
 
 ## Helm
 

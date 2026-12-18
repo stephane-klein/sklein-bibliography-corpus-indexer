@@ -172,3 +172,18 @@ test("renders a plain timecode badge when the source is not YouTube", () => {
 
     assert.match(html, /<span class="timecode">0:03<\/span> Bonjour\./);
 });
+
+test("rewrites image sources through the resolver", () => {
+    const html = renderMarkdown("![Photo](photo.png)\n\n![Externe](https://example.com/a.png)", {
+        resolveImage: (source) => (source === "photo.png" ? "/media/fr/about/photo.png" : null),
+    });
+
+    assert.match(html, /<img src="\/media\/fr\/about\/photo\.png" alt="Photo">/);
+    assert.match(html, /<img src="https:\/\/example\.com\/a\.png" alt="Externe">/);
+});
+
+test("leaves image sources unchanged without a resolver", () => {
+    const html = renderMarkdown("![Photo](photo.png)");
+
+    assert.match(html, /<img src="photo\.png" alt="Photo">/);
+});

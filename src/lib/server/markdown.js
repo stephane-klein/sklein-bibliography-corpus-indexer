@@ -50,10 +50,14 @@ export function renderMarkdown(source, options = {}) {
         return "";
     }
 
-    const { chunks = [], labels = {}, anchors = true, videoUrl = null } = options;
+    const { chunks = [], labels = {}, anchors = true, videoUrl = null, resolveImage = null } = options;
     const env = {};
     const normalized = source.replaceAll("\r\n", "\n");
     const tokens = md.parse(normalized, env);
+
+    if (resolveImage) {
+        rewriteImageSources(tokens, resolveImage);
+    }
 
     if (chunks.length > 0) {
         annotateChunkBlocks(tokens, normalized, chunks);
@@ -69,6 +73,29 @@ export function renderMarkdown(source, options = {}) {
     }
 
     return md.renderer.render(tokens, md.options, env);
+}
+
+// The page renderer turns relative image paths into application media URLs.
+// External links and data URLs keep the source Markdown value.
+function rewriteImageSources(tokens, resolveImage) {
+    for (const token of tokens) {
+        if (token.type !== "inline" || !Array.isArray(token.children)) {
+            continue;
+        }
+
+        for (const child of token.children) {
+            if (child.type !== "image") {
+                continue;
+            }
+
+            const source = child.attrGet("src");
+            const resolved = resolveImage(source);
+
+            if (resolved) {
+                child.attrSet("src", resolved);
+            }
+        }
+    }
 }
 
 // One entry per rendered block: the first chunk index of the block and the

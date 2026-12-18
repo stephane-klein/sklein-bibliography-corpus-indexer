@@ -166,14 +166,19 @@ $ export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY"
 $ export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true
 ```
 
-Copy the pages. The key is `<lang>/<slug>.md`. The footer navigation lives in
-`_footer.yaml` at the root of the bucket:
+Copy the pages. The key is `<lang>/<slug>.md`. Images live in the folder named
+after the Markdown file, for example `fr/about.md` uses `fr/about/`. The footer
+navigation lives in `_footer.yaml` at the root of the bucket:
 
 ```text
 pages/
 ├── _footer.yaml
 ├── en/about.md
-└── fr/a-propos.md
+└── fr/
+    ├── about.md
+    └── about/
+        ├── photo.png
+        └── slides.md
 ```
 
 Each page starts with a frontmatter:
@@ -186,9 +191,16 @@ visibility: public
 ---
 
 Texte de la page.
+
+![Schéma](photo.png)
 ```
 
-Set `visibility: authenticated` to reserve the page for signed-in users.
+Reference a local image by its relative file name. The accepted extensions are
+`png`, `jpg`, `jpeg`, `webp`, `gif` and `avif`. SVG is not accepted. An `https:`
+or `data:` image URL still works.
+
+Set `visibility: authenticated` to reserve the page for signed-in users. An
+image follows the visibility of the page or slideshow that references it.
 
 The `_footer.yaml` manifest lists the footer links in display order:
 
@@ -216,7 +228,7 @@ $ rclone sync ./pages rustfs:sklein-bibliography-corpus-pages
 ```
 
 `rclone sync` deletes the objects that are absent from `./pages`. Use
-`rclone copy` to add or replace pages without deleting the others.
+`rclone copy` to add or replace pages and images without deleting the others.
 
 The application caches the pages in memory. After an upload, refresh the cache:
 

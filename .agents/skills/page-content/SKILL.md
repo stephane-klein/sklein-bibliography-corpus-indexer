@@ -10,9 +10,8 @@ Writes the Markdown files of instance pages and slideshows. This skill covers th
 ## Files and URLs
 
 - `_footer.yaml` at bucket root is shared by both languages.
-- `<lang>/<slug>.md` is a page, or a standalone slideshow when `type: slide`.
-- `<lang>/<slug>/slides.md` is the slideshow attached to page `<lang>/<slug>.md`; it must say `type: slide`.
-- `<lang>` is `en` or `fr` matching the frontmatter; `<slug>` is one lowercase segment matching `^[a-z0-9]+(?:-[a-z0-9]+)*$`.
+- `<lang>/<slug>.md` is a page, or a standalone slideshow when `type: slide`. `<lang>/<slug>/slides.md` is attached to that page and must say `type: slide`.
+- `<lang>` is `en` or `fr` matching the frontmatter; `<slug>` matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`.
 - Page URL is `/<slug>/`; slideshow URL is `/slides/<slug>/` from the frontmatter `slug`, not the file or folder name.
 
 ## Page frontmatter
@@ -63,17 +62,21 @@ Text.
 Text.
 ```
 
+## Images
+
+- Put an image in the folder named by the Markdown file: `<lang>/<slug>/<file>.<ext>`. The `<slug>` is the Markdown file name without extension, not the slideshow frontmatter `slug`. A page and its attached slideshow share `<lang>/<slug>/`; a flat standalone slideshow `<lang>/<name>.md` uses `<lang>/<name>/`.
+- Allowed extensions are `png`, `jpg`, `jpeg`, `webp`, `gif` and `avif`. The name before the extension matches `^[a-z0-9][a-z0-9_-]*$`. Do not use SVG, subfolders or uppercase letters.
+- Reference a local image by its relative file name: `![Description](photo.png)` or `![Description](./photo.png)`. The application serves it at `/media/<lang>/<slug>/<file>`; do not write that URL directly. An `https:` or `data:` URL still works.
+- An image is readable when at least one page or slideshow that references it is readable. A public document makes the image public. An image referenced only by an `authenticated` document requires a signed-in user. An unreferenced image returns 404.
+- Upload images with the Markdown files: `rclone sync` copies the whole folder. After the upload, call `POST /api/v1/admin/pages/cache/refresh`. Prepare images before upload; the application does not resize or convert them. A slide is 1280 by 720 pixels.
+
 ## Slides
 
-- Separate slides with a `---` line that has a blank line before and after it.
-- `---` inside a fenced code block does not split slides; a Setext heading (`Title` followed directly by `---`) is not a separator.
-- A slide has a fixed logical size of 1280 by 720 and scales to fit; a taller slide is clipped, so keep every slide short.
+- Separate slides with a `---` line that has a blank line before and after it. A `---` inside a fenced code block or a Setext heading (`Title` followed directly by `---`) is not a separator. A slide has a fixed logical size of 1280 by 720 and scales to fit; a taller slide is clipped, so keep every slide short.
 
 ## Markdown rules
 
-- Use standard Markdown: headings, paragraphs, lists, blockquotes, tables, code, emphasis, links and footnotes.
-- Raw HTML is escaped, not rendered; the body cannot carry script or inline HTML.
-- Link internal pages with `/slug/`; images use an `https:` or `data:` URL.
+- Use standard Markdown: headings, paragraphs, lists, blockquotes, tables, code, emphasis, links and footnotes. Raw HTML is escaped, not rendered; the body cannot carry script or inline HTML. Link internal pages with `/slug/`; local images follow the Images section, and external images use `https:` or `data:` URLs.
 
 ## Footer manifest
 
@@ -83,16 +86,13 @@ Text.
 items: [page:about, page:privacy, mcp, opds, api-reference, stats]
 ```
 
-- `page:<slug>` shows the page title and links to `/<slug>/`.
-- Built-ins are `mcp`, `opds`, `api-reference` and `stats`; `stats` appears only to signed-in users.
-- Absent or invalid manifest: default order is pages sorted by title in the current language, then `stats`, `mcp`, `opds`, `api-reference`.
-- An empty list is valid and shows no footer link; an unknown or page-less key is skipped with a warning; a duplicate keeps the first occurrence.
-- The footer keeps one entry per slug, preferring the current language.
+- `page:<slug>` shows the page title and links to `/<slug>/`. Built-ins are `mcp`, `opds`, `api-reference` and `stats`; `stats` appears only to signed-in users.
+- An absent or invalid manifest uses the default order: pages sorted by title in the current language, then `stats`, `mcp`, `opds`, `api-reference`.
+- An empty list is valid and shows no footer link; an unknown or page-less key is skipped with a warning; a duplicate keeps the first occurrence. The footer keeps one entry per slug, preferring the current language.
 
 ## Language and access
 
-- The route tries the current language first, then the other; a slug present only in `en/` is also served to a French reader.
-- `public` is served to everyone; `authenticated` requires a signed-in user or an API token, otherwise a 403 page links to `/login`; a missing or invalid file returns 404.
+- The route tries the current language first, then the other; a slug present only in `en/` is also served to a French reader. `public` is served to everyone; `authenticated` requires a signed-in user or an API token, otherwise a 403 page links to `/login`; a missing or invalid file returns 404.
 
 ## Check before finishing
 
@@ -101,4 +101,4 @@ items: [page:about, page:privacy, mcp, opds, api-reference, stats]
 - [ ] Slide separators are `---` with blank lines around them; every slide is short enough for the frame.
 - [ ] A page shows its slideshow link through `slides: <slug>`.
 - [ ] `_footer.yaml` entries are valid and ordered; labels come from page titles.
-- [ ] 404 checks: wrong key path, missing or invalid frontmatter, `lang` mismatch, a `type: slide` file opened as a page.
+- [ ] Local images stay in the document folder, use supported names and extensions, and use relative references; 404 checks cover wrong keys, invalid frontmatter, `lang` mismatches, a `type: slide` file opened as a page, and unreferenced images.

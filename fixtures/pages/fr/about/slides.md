@@ -10,6 +10,8 @@ return_url: /about/
 
 Cette page de test vérifie le rendu Markdown et le frontmatter.
 
+![Schéma de l’instance](photo.png)
+
 ---
 
 ## Trois idées
