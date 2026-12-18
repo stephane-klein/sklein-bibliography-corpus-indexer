@@ -66,6 +66,11 @@ Rules:
 - Publish with `mise run publish-to-npmjs` from `packages/cli`, after bumping
   `version` in `packages/cli/package.json`. The task lives in
   `packages/cli/mise.toml`.
+- A change under `packages/cli/` requires a version greater than `main@origin`.
+  `mise run publish-on-main-branch` checks this, moves `main` to `@-` and pushes
+  `main` with `jj git push`. Run `mise run check-cli-version [rev]` to check
+  only; the default revision is `@-`. Several unpushed commits can share one
+  bump.
 
 ## Upgrade video timecodes
 

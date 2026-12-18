@@ -299,6 +299,17 @@ run = "scripts/destroy-helm-test.sh"
 description = "Package and push Helm chart to OCI registry (ghcr.io)"
 run = "scripts/publish-chart.sh"
 
+[tasks.check-cli-version]
+description = "Fail when an unpushed change touches the CLI package without a version bump"
+usage = '''
+arg "[rev]" help="Revision to check; defaults to @-"
+'''
+run = 'node scripts/check-cli-version.js "${usage_rev:-@-}"'
+
+[tasks.publish-on-main-branch]
+description = "Check the CLI version, move main to @- and push main to origin"
+run = "scripts/publish-on-main-branch.sh"
+
 [tasks.send-test-mail]
 description = "Send a test email via POST /api/v1/admin/send-test-mail (uses TEST_EMAIL_TO)"
 run = """

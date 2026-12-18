@@ -49,8 +49,8 @@ route layout or the write path. Rationale:
 The corpus commands live in `packages/cli`, published on npm as
 `@stephane-klein/sklein-bibliography-corpus-indexer-cli` with the binary
 `sklein-bibliography-corpus-indexer`. Read
-[`docs/agents/cli.md`](docs/agents/cli.md) before changing a command or an import
-path.
+[`docs/agents/cli.md`](docs/agents/cli.md) before changing the CLI package or an
+import path.
 
 ## Database
 
