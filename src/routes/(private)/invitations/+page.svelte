@@ -271,7 +271,7 @@
                                 <input
                                     type="checkbox"
                                     name="send_email"
-                                    checked={form?.values?.sendEmail}
+                                    checked={form?.values?.sendEmail ?? true}
                                 />
                                 {#if data.createNeedsModeration}
                                     {m.invitations_send_email_after_validation()}
