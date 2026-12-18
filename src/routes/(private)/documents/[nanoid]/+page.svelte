@@ -163,13 +163,15 @@
     // attribute: the article is not an interactive element, and its links are
     // already keyboard accessible.
     $effect(() => {
-        if (!articleElement) {
+        const element = articleElement;
+
+        if (!element) {
             return;
         }
 
-        articleElement.addEventListener("click", handleAnchorClick);
+        element.addEventListener("click", handleAnchorClick);
 
-        return () => articleElement.removeEventListener("click", handleAnchorClick);
+        return () => element.removeEventListener("click", handleAnchorClick);
     });
 
     // afterNavigate can run before bind:this has set articleElement. Applying
