@@ -46,6 +46,12 @@ const config = {
         paraglideVitePlugin({
             project: "./project.inlang",
             outdir: "./src/lib/paraglide",
+            // Paraglide 3.3+ writes virtual modules on `vite build` and physical
+            // locale modules on `vite dev`. A build running beside the dev server
+            // would overwrite messages.js with an import the dev server cannot
+            // resolve. Pin both commands to the same physical layout.
+            outputStructure: "locale-modules",
+            emitTsDeclarations: true,
             strategy: ["baseLocale"],
         }),
     ],
