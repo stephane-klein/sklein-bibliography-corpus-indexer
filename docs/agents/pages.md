@@ -151,6 +151,12 @@ that is taller than the logical page is clipped, so keep each slide short. On a
 narrow portrait screen the scale becomes small; rotate the device for a readable
 view.
 
+The current slide is in the URL hash, for example `/slides/about/#/3`. The
+position starts at 1. A URL without a hash opens the first slide, and an unknown
+or out-of-range hash is ignored. Changing the slide replaces the current history
+entry, so the browser Back button leaves the slideshow. The query string,
+including `?return=`, stays in the URL.
+
 ## Footer navigation manifest
 
 The footer order lives in one manifest at the root of the pages bucket:

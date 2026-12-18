@@ -1,7 +1,10 @@
 <script>
     import { browser } from "$app/env";
+    import { goto } from "$app/navigation";
+    import { onMount } from "svelte";
     import { fly } from "svelte/transition";
     import { m } from "#lib/paraglide/messages.js";
+    import { slideHash, slideIndexFromHash } from "#lib/shared/slide-hash.js";
 
     let { slides, title, lang, returnUrl } = $props();
 
@@ -25,6 +28,13 @@
     const count = $derived(slides.length);
     const current = $derived(slides[index]);
     const transitionDuration = $derived(reducedMotion ? 0 : 220);
+
+    onMount(() => {
+        applyLocationHash();
+        window.addEventListener("hashchange", applyLocationHash);
+
+        return () => window.removeEventListener("hashchange", applyLocationHash);
+    });
 
     $effect(() => {
         deck?.focus();
@@ -119,6 +129,32 @@
         return () => clearHideTimer();
     });
 
+    function writeSlideHash(target) {
+        if (!browser) {
+            return;
+        }
+
+        const nextHash = slideHash(target);
+
+        if (window.location.hash === nextHash) {
+            return;
+        }
+
+        const url = `${window.location.pathname}${window.location.search}${nextHash}`;
+        void goto(url, { shallow: true, replace: true, reset: false }).catch(() => {});
+    }
+
+    function applyLocationHash() {
+        const target = window.location.hash === "" ? 0 : slideIndexFromHash(window.location.hash, count);
+
+        if (target === null || target === index) {
+            return;
+        }
+
+        direction = target > index ? 1 : -1;
+        index = target;
+    }
+
     function goTo(target) {
         const next = Math.max(0, Math.min(count - 1, target));
 
@@ -128,6 +164,7 @@
 
         direction = next > index ? 1 : -1;
         index = next;
+        writeSlideHash(next);
     }
 
     function previous() {
