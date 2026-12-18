@@ -155,6 +155,10 @@
         authors = [...data.authors];
     });
 
+    // The named author filter carries its own clear action. The generic clear
+    // filters link stays only when another selection filter is active too.
+    const hasAuthorOnlyFilter = $derived(data.authors.length > 0 && !data.title && !data.kind);
+
     const authorPickerOptions = $derived(data.authorOptions.map((author) => ({ value: author, label: author })));
     const typePickerOptions = $derived([
         { value: "all", label: m.documents_filter_type_any() },
@@ -590,6 +594,55 @@
 
 <svelte:window onkeydown={handleResultsKeydown} />
 
+{#snippet authorLink(author)}
+    <a
+        href={authorHref(author)}
+        class="action-link text-blue-600 no-underline"
+        title={m.documents_author_link_action({ author })}
+        aria-label={m.documents_author_link_action({ author })}
+    >
+        <span class="action-link-label">{author}</span>
+        <span
+            class="action-hint"
+            aria-hidden="true"
+        >
+            {m.documents_author_link_hint()}
+        </span>
+    </a>
+{/snippet}
+
+{#snippet documentTitleLink(doc)}
+    <a
+        href="/documents/{doc.nanoid}/"
+        class="action-link text-blue-600 no-underline"
+        title={m.documents_title_link_action({ title: doc.title })}
+        aria-label={m.documents_title_link_action({ title: doc.title })}
+    >
+        <span class="action-link-label">{doc.title}</span>
+        <span
+            class="action-hint"
+            aria-hidden="true"
+        >
+            {m.documents_title_link_hint()}
+        </span>
+    </a>
+{/snippet}
+
+{#snippet authorFilterStatus()}
+    <span class="text-gray-600">
+        {data.authors.length === 1
+            ? m.documents_author_filter_active_one({ names: data.authors.join(", ") })
+            : m.documents_author_filter_active_many({ names: data.authors.join(", ") })}
+        <span class="text-gray-300 mx-1">·</span>
+        <a
+            href={documentsHref({ author: [], page: "" })}
+            class="text-blue-600 hover:underline"
+        >
+            {m.documents_author_filter_clear()}
+        </a>
+    </span>
+{/snippet}
+
 {#snippet filterEmpty()}
     <p class="text-sm text-gray-500 italic mt-5">{m.documents_no_filter_results()}</p>
     <p class="text-sm mt-2">
@@ -646,13 +699,15 @@
 
 {#snippet selectionStatus()}
     {m.documents_count({ count: data.selectionTotal })}
-    {m.documents_selection_suffix()} ·
-    <a
-        href={documentsHref({ author: [], title: "", kind: "", page: "" })}
-        class="text-blue-600 hover:underline"
-    >
-        {m.documents_clear_filters()}
-    </a>
+    {m.documents_selection_suffix()}
+    {#if !hasAuthorOnlyFilter}
+        · <a
+            href={documentsHref({ author: [], title: "", kind: "", page: "" })}
+            class="text-blue-600 hover:underline"
+        >
+            {data.authors.length > 0 ? m.documents_clear_all_filters() : m.documents_clear_filters()}
+        </a>
+    {/if}
 {/snippet}
 
 {#snippet contentInput()}
@@ -1033,13 +1088,18 @@
                                 </span>
                             {/if}
                         </h2>
+                        {#if data.authors.length > 0}
+                            {@render authorFilterStatus()}
+                        {/if}
                         <span class="text-[13px] text-gray-500">
-                            {#if data.filtered}
+                            {#if data.filtered && !hasAuthorOnlyFilter}
                                 <a
                                     href={documentsHref({ author: [], title: "", kind: "", page: "" })}
                                     class="text-blue-600 hover:underline"
                                 >
-                                    {m.documents_clear_filters()}
+                                    {data.authors.length > 0
+                                        ? m.documents_clear_all_filters()
+                                        : m.documents_clear_filters()}
                                 </a>
                                 ·
                             {/if}
@@ -1064,12 +1124,7 @@
                     {#each data.documents as document (document.nanoid)}
                         <li class="px-3 py-3.5 border-b border-gray-200 hover:bg-gray-50 last:border-0">
                             <p class="text-sm font-semibold leading-snug mb-0.5">
-                                <a
-                                    href="/documents/{document.nanoid}/"
-                                    class="text-blue-600 no-underline hover:underline"
-                                >
-                                    {document.title}
-                                </a>
+                                {@render documentTitleLink(document)}
                             </p>
                             <div class="text-xs text-gray-500">
                                 {#if document.derivative_kind}
@@ -1077,12 +1132,7 @@
                                     <span class="text-gray-400 px-1">·</span>
                                 {/if}
                                 {#each document.authors as author, index (index)}
-                                    {index > 0 ? ", " : ""}<a
-                                        href={authorHref(author)}
-                                        class="text-blue-600 no-underline hover:underline"
-                                    >
-                                        {author}
-                                    </a>
+                                    {index > 0 ? ", " : ""}{@render authorLink(author)}
                                 {/each}
                                 {#if document.authors.length > 0}<span class="text-gray-400 px-1">·</span>{/if}
                                 {document.original_published_date ?? "—"}
@@ -1166,6 +1216,9 @@
         <div class="mt-6 overflow-hidden rounded-sm border border-gray-200 bg-white">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-[13px]">
                 <span class="text-gray-500">{m.documents_count({ count: data.total })}</span>
+                {#if data.authors.length > 0}
+                    {@render authorFilterStatus()}
+                {/if}
                 <div class="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
                     {@render resultsControls()}
                 </div>
@@ -1249,24 +1302,14 @@
                                 <td class="py-1.5 pr-2 border-b border-gray-200 align-top break-words">
                                     {#if doc.authors.length > 0}
                                         {#each doc.authors as author, index (index)}
-                                            {index > 0 ? ", " : ""}<a
-                                                href={authorHref(author)}
-                                                class="text-blue-600 no-underline hover:underline"
-                                            >
-                                                {author}
-                                            </a>
+                                            {index > 0 ? ", " : ""}{@render authorLink(author)}
                                         {/each}
                                     {:else}
                                         —
                                     {/if}
                                 </td>
                                 <td class="py-1.5 pr-2 border-b border-gray-200 align-top">
-                                    <a
-                                        href="/documents/{doc.nanoid}/"
-                                        class="text-blue-600 no-underline hover:underline"
-                                    >
-                                        {doc.title}
-                                    </a>
+                                    {@render documentTitleLink(doc)}
                                 </td>
                                 <td
                                     class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap text-[11px] text-gray-600"
@@ -1336,6 +1379,24 @@
 
     tbody tr:last-child td {
         border-bottom: 0;
+    }
+
+    .action-hint {
+        display: none;
+        color: #9ca3af;
+        font-size: 11px;
+        font-weight: 400;
+        white-space: nowrap;
+    }
+
+    .action-link:hover .action-link-label,
+    .action-link:focus-visible .action-link-label {
+        text-decoration: underline;
+    }
+
+    .action-link:hover .action-hint,
+    .action-link:focus-visible .action-hint {
+        display: inline;
     }
 
     .filter-picker {
