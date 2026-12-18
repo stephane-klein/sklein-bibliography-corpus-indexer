@@ -170,6 +170,15 @@
 </svelte:head>
 
 <main class="page px-5 pt-9 pb-24">
+    <p class="mb-3 text-xs">
+        <a
+            href="/my/profile"
+            class="text-blue-600 no-underline hover:underline"
+        >
+            ← {m.mcp_log_back_to_account()}
+        </a>
+    </p>
+
     <h1 class="text-xl font-bold tracking-tight">{m.mcp_log_title()}</h1>
     <p class="mt-1 mb-6 text-sm text-gray-500">
         {m.mcp_log_subtitle()}

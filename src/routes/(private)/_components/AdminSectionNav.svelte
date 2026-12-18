@@ -1,39 +1,21 @@
 <script>
-    import { page } from "$app/state";
     import { m } from "#lib/paraglide/messages.js";
-    import { isCurrentPath, navLinkClass } from "#lib/shared/nav.js";
+    import SectionNav from "./SectionNav.svelte";
 
     let { pendingModerationCount } = $props();
 
-    const isCurrent = (href) => isCurrentPath(page.url.pathname, href);
+    const links = $derived([
+        { href: "/admin/users", label: m.nav_users() },
+        {
+            href: "/admin/invitations",
+            label:
+                pendingModerationCount > 0 ? `${m.nav_moderation()} (${pendingModerationCount})` : m.nav_moderation(),
+        },
+        { href: "/admin/activity", label: m.nav_activity() },
+    ]);
 </script>
 
-<div class="border-b border-gray-200 bg-gray-100">
-    <nav
-        aria-label={m.nav_admin()}
-        class="page px-5 py-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm"
-    >
-        <a
-            href="/admin/users"
-            aria-current={isCurrent("/admin/users") ? "page" : undefined}
-            class={navLinkClass(isCurrent("/admin/users"))}
-        >
-            {m.nav_users()}
-        </a>
-        <a
-            href="/admin/invitations"
-            aria-current={isCurrent("/admin/invitations") ? "page" : undefined}
-            class={navLinkClass(isCurrent("/admin/invitations"))}
-        >
-            {m.nav_moderation()}{#if pendingModerationCount > 0}
-                ({pendingModerationCount}){/if}
-        </a>
-        <a
-            href="/admin/activity"
-            aria-current={isCurrent("/admin/activity") ? "page" : undefined}
-            class={navLinkClass(isCurrent("/admin/activity"))}
-        >
-            {m.nav_activity()}
-        </a>
-    </nav>
-</div>
+<SectionNav
+    label={m.nav_admin()}
+    {links}
+/>
