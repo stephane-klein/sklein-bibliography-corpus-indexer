@@ -32,6 +32,7 @@ export async function load({ params, locals }) {
             author: page.author,
             publishedLabel: page.publishedAt === null ? null : formatDay(page.publishedAt, locale),
             readingMinutes: page.readingMinutes,
+            toc: page.toc,
         },
     };
 }

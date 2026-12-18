@@ -29,6 +29,8 @@
   "page_published_on": "Published on {date}",
   "page_reading_time": "{minutes} min read",
   "page_slides_link": "Open slides",
+  "page_toc_label": "Page table of contents",
+  "page_toc_back_to_top": "Back to top of the page",
   "login_title": "Sign in",
   "login_email_label": "Email",
   "login_password_label": "Password",

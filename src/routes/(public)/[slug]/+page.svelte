@@ -2,6 +2,7 @@
     import { m } from "#lib/paraglide/messages.js";
     import PageBody from "#lib/client/PageBody.svelte";
     import PageByline from "./_components/PageByline.svelte";
+    import PageToc from "./_components/PageToc.svelte";
 
     let { data } = $props();
 
@@ -39,6 +40,13 @@
     html={data.page.html}
     meta={data.page.author || slidesHref ? pageMeta : undefined}
 />
+
+{#if data.page.toc}
+    <PageToc
+        title={data.page.title}
+        contentKey={data.page.html}
+    />
+{/if}
 
 <style>
     .page-slides {

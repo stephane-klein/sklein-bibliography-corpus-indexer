@@ -32,6 +32,7 @@ Every file starts with YAML frontmatter:
 | `author`          | no       | Author name shown in the page header                                 |
 | `published_at`    | no       | Publication day, `YYYY-MM-DD`; shown only when present               |
 | `reading_minutes` | no       | Reading time in minutes, integer of at least `1`; shown when present |
+| `toc`             | no       | Boolean, default `true`; `false` hides the page table of contents    |
 
 Example:
 
@@ -56,6 +57,11 @@ without `author` shows no byline.
 
 When the page frontmatter sets `slides`, the header shows a link to
 `/slides/<slug>/`. The link is in the page, not in the footer.
+
+On screens at least `64rem` wide, an instance page shows a table of contents at
+the left. It lists the section headings `h2` to `h4`. The table of contents
+shows when the page body has at least one section heading. Set `toc: false` in
+the frontmatter to hide it.
 
 An invalid file is logged and skipped. The route then returns 404.
 

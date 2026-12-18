@@ -54,6 +54,7 @@ const PageFrontmatterSchema = v.object({
     author: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
     published_at: v.optional(calendarDay),
     reading_minutes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    toc: v.optional(v.boolean()),
 });
 
 const FooterManifestSchema = v.object({
@@ -132,6 +133,7 @@ function parsePageDocument(key, parsedKey, parsed) {
         author: result.output.author ?? null,
         publishedAt: result.output.published_at ?? null,
         readingMinutes: result.output.reading_minutes ?? null,
+        toc: result.output.toc ?? true,
         body: parsed.body,
     };
 }

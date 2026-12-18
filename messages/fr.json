@@ -29,6 +29,8 @@
   "page_published_on": "Publié le {date}",
   "page_reading_time": "{minutes} min de lecture",
   "page_slides_link": "Ouvrir le diaporama",
+  "page_toc_label": "Sommaire de la page",
+  "page_toc_back_to_top": "Revenir en haut de la page",
   "login_title": "Connexion",
   "login_email_label": "E-mail",
   "login_password_label": "Mot de passe",

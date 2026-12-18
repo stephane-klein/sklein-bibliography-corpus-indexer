@@ -35,6 +35,10 @@
         max-width: 68rem;
     }
 
+    .page-body :global([id]) {
+        scroll-margin-top: 1rem;
+    }
+
     .page-body > .page-title {
         font-size: 1.75rem;
         line-height: 1.2;

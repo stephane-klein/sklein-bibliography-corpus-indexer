@@ -158,6 +158,21 @@ Body.
     assert.equal(parsed.readingMinutes, null);
 });
 
+test("parsePageSource enables the table of contents by default and reads toc", () => {
+    const pageWith = (extra = "") => `---\ntitle: About\nlang: en\nvisibility: public\n${extra}\n---\n\nBody.\n`;
+
+    assert.equal(parsePageSource("en/about.md", pageWith()).toc, true);
+    assert.equal(parsePageSource("en/about.md", pageWith("toc: true")).toc, true);
+    assert.equal(parsePageSource("en/about.md", pageWith("toc: false")).toc, false);
+});
+
+test("parsePageSource rejects a toc that is not a boolean", () => {
+    const pageWith = (field) => `---\ntitle: About\nlang: en\nvisibility: public\n${field}\n---\n\nBody.\n`;
+
+    assert.equal(parsePageSource("en/about.md", pageWith('toc: "false"')), null);
+    assert.equal(parsePageSource("en/about.md", pageWith("toc: 0")), null);
+});
+
 test("parsePageSource reads the optional slideshow slug", () => {
     const source = `---
 title: Confidentialité
