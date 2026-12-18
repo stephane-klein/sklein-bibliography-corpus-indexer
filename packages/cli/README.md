@@ -33,6 +33,7 @@ index:
 | `import-collections`      | Imports collection pages and their document list                                        | yes              |
 | `delete-collection`       | Deletes one collection page by its nanoid                                               | yes              |
 | `print-collection-skill`  | Prints a collection skill: `body` (default) or `script`                                 | no               |
+| `print-page-skill`        | Prints the instance page and slideshow skill                                            | no               |
 
 A typical run is `generate-sidecars`, `generate-embeddings`, then one of the two
 import commands. On an existing corpus, run `assign-nanoids` once before
@@ -516,6 +517,20 @@ a redirect gives a usable skill file:
 ```sh
 $ sklein-bibliography-corpus-indexer print-collection-skill > collection-body.md
 $ sklein-bibliography-corpus-indexer print-collection-skill script > collection-script.md
+```
+
+The command needs no webapp, no token and no path. It writes nothing else on
+standard output; the logs go to standard error.
+
+### `print-page-skill`
+
+Prints the `page-content` skill. It explains how to write and edit instance
+pages and slideshows: bucket keys, frontmatter fields, Markdown rules, slide
+separators and the footer manifest. Publishing the files is the project's own
+step. The output is the Markdown file as-is:
+
+```sh
+$ sklein-bibliography-corpus-indexer print-page-skill > page-content.md
 ```
 
 The command needs no webapp, no token and no path. It writes nothing else on

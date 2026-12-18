@@ -5,6 +5,13 @@ bucket. The About page, the pages linked from the footer and the full-page
 slideshows come from this bucket. The application reads the bucket on each
 request; the browser never reaches RustFS.
 
+The authoring contract (key layout, frontmatter fields, Markdown rules, slide
+separators and the footer manifest) lives in the `page-content` skill at
+`.agents/skills/page-content/SKILL.md`. The CLI packages the same file and
+prints it with `print-page-skill`, so an agent in another repository gets the
+contract without this document. Publishing the files is each project's own
+step.
+
 ## Bucket and key layout
 
 - Bucket: `rustfs.pagesBucket`, default `sklein-bibliography-corpus-pages`.

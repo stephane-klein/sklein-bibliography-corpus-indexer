@@ -12,6 +12,7 @@ import { runImportSingleDocuments } from "./import-single-documents.js";
 import { configureLogger } from "./logger.js";
 import { runMigrateCorpus } from "./migrate-corpus.js";
 import { runPrintCollectionSkill } from "./print-collection-skill.js";
+import { runPrintPageSkill } from "./print-page-skill.js";
 import { runReindexBm25 } from "./reindex-bm25.js";
 import { runUpgradeTimecodes } from "./upgrade-timecodes.js";
 
@@ -259,6 +260,12 @@ const cli = yargs(hideBin(process.argv))
                 default: "body",
             }),
         handle((argv) => runPrintCollectionSkill(argv.skill)),
+    )
+    .command(
+        "print-page-skill",
+        "Print the instance page and slideshow skill on standard output",
+        () => {},
+        handle(() => runPrintPageSkill()),
     )
     .command(
         "delete-collection <nanoid>",
