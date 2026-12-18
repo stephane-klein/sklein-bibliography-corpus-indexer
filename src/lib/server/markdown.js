@@ -11,6 +11,9 @@ const DEFAULT_PARAGRAPH_ANCHOR_LABEL = "Copy the link to this paragraph";
 const DEFAULT_HEADING_ANCHOR_LABEL = "Copy the link to this section";
 const DEFAULT_TIMECODE_LABEL = (time) => `Open the video at ${time}`;
 
+const SLIDE_IMAGE_OPTIONS = new Set(["frame", "stretch", "cover", "contain"]);
+const SLIDE_IMAGE_OPTION_BLOCK = /^\{([^{}]*)\}(?=\s|$)/u;
+
 const md = new MarkdownIt({
     // Content is imported from local files, but raw HTML is never part of it.
     html: false,
@@ -50,13 +53,24 @@ export function renderMarkdown(source, options = {}) {
         return "";
     }
 
-    const { chunks = [], labels = {}, anchors = true, videoUrl = null, resolveImage = null } = options;
+    const {
+        chunks = [],
+        labels = {},
+        anchors = true,
+        videoUrl = null,
+        resolveImage = null,
+        slideImages = false,
+    } = options;
     const env = {};
     const normalized = source.replaceAll("\r\n", "\n");
     const tokens = md.parse(normalized, env);
 
     if (resolveImage) {
         rewriteImageSources(tokens, resolveImage);
+    }
+
+    if (slideImages) {
+        annotateSlideImages(tokens);
     }
 
     if (chunks.length > 0) {
@@ -96,6 +110,124 @@ function rewriteImageSources(tokens, resolveImage) {
             }
         }
     }
+}
+
+// Slide images can carry options after the closing parenthesis, for example
+// `![Photo](photo.jpg){frame}`. Only known option names are consumed. Unknown
+// text stays visible in the slide. A paragraph that holds only images is marked
+// so the slideshow layout can center it and give it the remaining space.
+function annotateSlideImages(tokens) {
+    tokens.forEach((token, index) => {
+        if (token.type !== "paragraph_open") {
+            return;
+        }
+
+        const inline = tokens[index + 1];
+
+        if (inline?.type !== "inline" || !Array.isArray(inline.children)) {
+            return;
+        }
+
+        applySlideImageOptions(inline.children);
+
+        const images = inline.children.filter((child) => child.type === "image");
+
+        if (images.length === 0 || !inline.children.every(isSlideImageWhitespace)) {
+            return;
+        }
+
+        token.attrJoin("class", "slide-media");
+
+        if (images.length === 1) {
+            const background = slideImageBackground(images[0]);
+
+            if (background) {
+                token.attrJoin("class", `slide-media-${background}`);
+            }
+        }
+    });
+}
+
+function applySlideImageOptions(children) {
+    for (let index = 0; index < children.length; index += 1) {
+        const image = children[index];
+
+        if (image.type !== "image") {
+            continue;
+        }
+
+        const next = children[index + 1];
+
+        if (next?.type !== "text") {
+            continue;
+        }
+
+        const match = SLIDE_IMAGE_OPTION_BLOCK.exec(next.content);
+
+        if (!match) {
+            continue;
+        }
+
+        const names = match[1].trim().split(/\s+/u).filter(Boolean);
+
+        if (names.length === 0 || names.some((name) => !SLIDE_IMAGE_OPTIONS.has(name))) {
+            continue;
+        }
+
+        const options = new Set(names);
+
+        applyImageOptionClasses(image, options);
+
+        const rest = next.content.slice(match[0].length);
+
+        if (rest.length === 0) {
+            children.splice(index + 1, 1);
+        } else {
+            next.content = rest;
+        }
+    }
+}
+
+function applyImageOptionClasses(image, options) {
+    if (options.has("frame")) {
+        image.attrJoin("class", "slide-image-frame");
+    }
+
+    if (options.has("stretch")) {
+        image.attrJoin("class", "slide-image-stretch");
+    }
+
+    image.meta = { ...(image.meta ?? {}), slideImageOptions: options };
+}
+
+function slideImageBackground(image) {
+    const options = image.meta?.slideImageOptions;
+
+    if (!options) {
+        return null;
+    }
+
+    if (options.has("cover")) {
+        return "cover";
+    }
+
+    if (options.has("contain")) {
+        return "contain";
+    }
+
+    return null;
+}
+
+function isSlideImageWhitespace(child) {
+    if (child.type === "image") {
+        return true;
+    }
+
+    if (child.type === "softbreak" || child.type === "hardbreak") {
+        return true;
+    }
+
+    return child.type === "text" && child.content.trim() === "";
 }
 
 // One entry per rendered block: the first chunk index of the block and the

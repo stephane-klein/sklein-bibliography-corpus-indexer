@@ -191,6 +191,35 @@ The route returns `Content-Type` from the file extension, sets
 `X-Content-Type-Options: nosniff`, and sends `Cache-Control: private,
 max-age=300`.
 
+### Images in slides
+
+In a slideshow, a paragraph that holds only images becomes a media block. The
+block takes the space that the headings and the captions leave. The image is
+centered horizontally and vertically inside the block. It keeps its aspect
+ratio and is never cropped. A slide with a title, an image and a caption shows
+the title at the top, the image in the middle and the caption at the bottom,
+like `r-stretch` in Reveal.js. Several images in the same paragraph form a
+centered row. An image mixed with text is displayed as a centered block and is
+limited to 320 logical pixels high.
+
+An image can carry options in curly braces directly after its Markdown
+reference. Raw HTML stays escaped. Unknown options stay as visible text.
+
+| Option      | Effect                                                            |
+| ----------- | ----------------------------------------------------------------- |
+| `{frame}`   | Adds a thin border around the image                               |
+| `{stretch}` | Makes a small image fill the remaining slide space                |
+| `{cover}`   | Uses the single image as a full-slide background and crops it     |
+| `{contain}` | Uses the single image as a full-slide background without cropping |
+
+`{cover}` and `{contain}` apply when the paragraph holds one image. Text in
+the same slide is drawn over the full-slide image. `{cover}` wins when both
+options are present.
+
+```markdown
+![Menu de KOReader](opds-menu.jpg){frame}
+```
+
 ## Footer navigation manifest
 
 The footer order lives in one manifest at the root of the pages bucket:

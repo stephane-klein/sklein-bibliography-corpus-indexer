@@ -69,6 +69,7 @@ Text.
 - Reference a local image by its relative file name: `![Description](photo.png)` or `![Description](./photo.png)`. The application serves it at `/media/<lang>/<slug>/<file>`; do not write that URL directly. An `https:` or `data:` URL still works.
 - An image is readable when at least one page or slideshow that references it is readable. A public document makes the image public. An image referenced only by an `authenticated` document requires a signed-in user. An unreferenced image returns 404.
 - Upload images with the Markdown files: `rclone sync` copies the whole folder. After the upload, call `POST /api/v1/admin/pages/cache/refresh`. Prepare images before upload; the application does not resize or convert them. A slide is 1280 by 720 pixels.
+- In a slide, a paragraph that holds only images becomes a centered media block that takes the space left by the headings and the captions. The image keeps its aspect ratio and is never cropped. Several images in one paragraph form a centered row. An image mixed with text is centered and limited to 320 logical pixels high. Add image options in curly braces directly after the image reference: `{frame}` adds a thin border, `{stretch}` fills the remaining space, `{cover}` uses a single image as a cropped full-slide background and `{contain}` uses one without cropping. Raw HTML stays escaped, unknown options stay as visible text and `{cover}` wins over `{contain}`.
 
 ## Slides
 
@@ -98,7 +99,6 @@ items: [page:about, page:privacy, mcp, opds, api-reference, stats]
 
 - [ ] Key path, `lang`, slug and every frontmatter field follow the rules above.
 - [ ] Slideshow says `type: slide`, has a non-empty body and uses its frontmatter `slug` for the URL.
-- [ ] Slide separators are `---` with blank lines around them; every slide is short enough for the frame.
-- [ ] A page shows its slideshow link through `slides: <slug>`.
+- [ ] Slide separators are `---` with blank lines around them; every slide is short enough for the frame; a page shows its slideshow link through `slides: <slug>`.
 - [ ] `_footer.yaml` entries are valid and ordered; labels come from page titles.
 - [ ] Local images stay in the document folder, use supported names and extensions, and use relative references; 404 checks cover wrong keys, invalid frontmatter, `lang` mismatches, a `type: slide` file opened as a page, and unreferenced images.

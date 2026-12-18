@@ -624,7 +624,7 @@ async function loadContentFromStorage() {
                     value: {
                         ...content.value,
                         slides: splitSlides(content.value.body).map((source) => ({
-                            html: renderMarkdown(source, { anchors: false, resolveImage }),
+                            html: renderMarkdown(source, { anchors: false, resolveImage, slideImages: true }),
                         })),
                         assetKeys: [...references],
                     },

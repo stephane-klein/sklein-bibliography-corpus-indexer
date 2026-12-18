@@ -187,3 +187,56 @@ test("leaves image sources unchanged without a resolver", () => {
 
     assert.match(html, /<img src="photo\.png" alt="Photo">/);
 });
+
+test("marks an image-only paragraph for the slide layout", () => {
+    const html = renderMarkdown("![Photo](photo.png)", { anchors: false, slideImages: true });
+
+    assert.match(html, /<p class="slide-media"><img src="photo\.png" alt="Photo"><\/p>/);
+});
+
+test("keeps the page image markup without the slide option", () => {
+    const html = renderMarkdown("![Photo](photo.png)");
+
+    assert.equal(html, '<p><img src="photo.png" alt="Photo"></p>\n');
+});
+
+test("does not mark a mixed paragraph for the slide layout", () => {
+    const html = renderMarkdown("Texte ![Photo](photo.png)", { anchors: false, slideImages: true });
+
+    assert.doesNotMatch(html, /slide-media/);
+    assert.match(html, /<p>Texte <img src="photo\.png" alt="Photo"><\/p>/);
+});
+
+test("marks several images in one paragraph for the slide layout", () => {
+    const html = renderMarkdown("![A](a.png)\n![B](b.png)", { anchors: false, slideImages: true });
+
+    assert.match(html, /<p class="slide-media">/);
+    assert.match(html, /<img src="a\.png" alt="A">/);
+    assert.match(html, /<img src="b\.png" alt="B">/);
+});
+
+test("applies the slide image options and removes their text", () => {
+    const html = renderMarkdown("![A](a.png){frame} ![B](b.png){stretch}", {
+        anchors: false,
+        slideImages: true,
+    });
+
+    assert.match(html, /class="slide-image-frame"/);
+    assert.match(html, /class="slide-image-stretch"/);
+    assert.doesNotMatch(html, /\{(frame|stretch)\}/);
+});
+
+test("marks a full-slide image with cover or contain", () => {
+    const cover = renderMarkdown("![Photo](photo.png){cover}", { anchors: false, slideImages: true });
+    const contain = renderMarkdown("![Photo](photo.png){contain}", { anchors: false, slideImages: true });
+
+    assert.match(cover, /<p class="slide-media slide-media-cover">/);
+    assert.match(contain, /<p class="slide-media slide-media-contain">/);
+});
+
+test("keeps an unknown slide image option as visible text", () => {
+    const html = renderMarkdown("![Photo](photo.png){bogus}", { anchors: false, slideImages: true });
+
+    assert.match(html, /<p><img src="photo\.png" alt="Photo">\{bogus\}<\/p>/);
+    assert.doesNotMatch(html, /slide-media|slide-image/);
+});

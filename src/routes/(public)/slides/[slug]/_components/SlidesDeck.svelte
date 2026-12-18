@@ -679,6 +679,7 @@
     }
 
     .slides-slide {
+        position: relative;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
@@ -694,6 +695,16 @@
         overflow-wrap: break-word;
         font-size: 24px;
         line-height: 1.6;
+        isolation: isolate;
+    }
+
+    .slides-slide :global(> :not(.slide-media)) {
+        flex: 0 0 auto;
+    }
+
+    .slides-slide :global(> *:not(.slide-media-cover):not(.slide-media-contain)) {
+        position: relative;
+        z-index: 1;
     }
 
     .slides-slide :global(> :first-child) {
@@ -727,6 +738,32 @@
 
     .slides-slide :global(p) {
         margin: 0 0 1em;
+    }
+
+    .slides-slide :global(.slide-media) {
+        display: flex;
+        flex: 1 1 0;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        min-height: 0;
+        margin: 0;
+    }
+
+    .slides-slide :global(.slide-media + *) {
+        margin-top: 0.75em;
+    }
+
+    .slides-slide :global(.slide-media img) {
+        flex: 0 1 auto;
+        min-width: 0;
+        min-height: 0;
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
+        margin: 0;
+        object-fit: contain;
     }
 
     .slides-slide :global(ul),
@@ -808,9 +845,52 @@
     }
 
     .slides-slide :global(img) {
+        display: block;
+        box-sizing: border-box;
         max-width: 100%;
-        max-height: 60%;
+        max-height: 320px;
+        width: auto;
         height: auto;
+        margin: 0 auto;
+        object-fit: contain;
+    }
+
+    .slides-slide :global(img.slide-image-frame) {
+        padding: 0.25rem;
+        border: 1px solid #d1d5db;
+        border-radius: 4px;
+        background: #fff;
+        box-shadow: 0 2px 8px rgb(15 23 42 / 12%);
+    }
+
+    .slides-slide :global(.slide-media img.slide-image-stretch) {
+        flex: 1 1 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    .slides-slide :global(.slide-media-cover),
+    .slides-slide :global(.slide-media-contain) {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        display: block;
+        flex: none;
+        margin: 0;
+    }
+
+    .slides-slide :global(.slide-media-cover img),
+    .slides-slide :global(.slide-media-contain img) {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        object-fit: cover;
+    }
+
+    .slides-slide :global(.slide-media-contain img) {
+        object-fit: contain;
     }
 
     .slides-slide :global(.anchor-link) {
