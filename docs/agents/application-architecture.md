@@ -49,6 +49,23 @@ it does not fetch the page data through the public API.
 This project does not use SvelteKit remote functions. Every page load runs in
 `+page.server.js` and returns the payload the page needs.
 
+## Redirects
+
+An entry URL that has no page of its own is a route directory with only a
+`+page.server.js` whose `load` throws `redirect(302, target)`. The route
+directory mirrors the URL, and the surrounding layout group keeps the page
+behind its access rules. For example, `src/routes/(private)/my/+page.server.js`
+redirects `/my/` to `/my/profile/`.
+
+Use `302` for an entry URL inside the application, because the destination can
+change: `/my/profile/` is only the first page of the account today. Reserve
+`308` for a public URL that moved for good, such as the canonical collection
+path.
+
+Export `trailingSlash = "ignore"` on the redirecting page when both `/path` and
+`/path/` must redirect in one hop. The root layout sets `trailingSlash = "always"`,
+which otherwise adds an intermediate redirect from `/path` to `/path/`.
+
 ## What this is not
 
 The architecture is defined as much by what it refuses as by what it keeps. The
