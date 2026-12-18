@@ -241,9 +241,18 @@ description = "Push the container image to GitHub Container Registry"
 
 [tasks.ci-build-push-image]
 description = "Trigger the build & push image GitHub Action workflow via gh CLI (manual CI)"
-run = """
-gh workflow run build-push-image.yml --ref "main"
-"""
+usage = '''
+flag "--wait" help="Wait for the workflow run to complete and fail if it fails"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+if [ "${usage_wait:-false}" = "true" ]; then
+  args+=(--wait)
+fi
+scripts/ci-build-push-image.sh "${args[@]}"
+'''
 
 [tasks.setup-ghcr-actions]
 description = "Configure GHCR_USERNAME variable and GHCR_PAT secret for the GitHub Actions build-push-image workflow"
@@ -309,6 +318,10 @@ run = 'node scripts/check-cli-version.js "${usage_rev:-@-}"'
 [tasks.publish-on-main-branch]
 description = "Check the CLI version, move main to @- and push main to origin"
 run = "scripts/publish-on-main-branch.sh"
+
+[tasks.deploy-prod]
+description = "Publish main, build and push the image through CI, then restart the production deployment"
+run = "scripts/deploy-prod.sh"
 
 [tasks.send-test-mail]
 description = "Send a test email via POST /api/v1/admin/send-test-mail (uses TEST_EMAIL_TO)"

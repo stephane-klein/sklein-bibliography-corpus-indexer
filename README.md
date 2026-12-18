@@ -1022,6 +1022,28 @@ This runs the `build-push-image.yml` workflow through `gh workflow run`. The
 workflow requires the `GHCR_PAT` secret (a PAT with `write:packages`) and the
 `GHCR_USERNAME` variable.
 
+Add `--wait` to wait for the workflow run to finish and fail if the build fails:
+
+```bash
+$ mise run ci-build-push-image --wait
+```
+
+## Deploy to production
+
+```bash
+$ mise run deploy-prod
+```
+
+This task publishes `main`, builds and pushes the image through CI with
+`--wait`, restarts the production deployment and waits for the rollout to
+finish. It reads `PROD_NAMESPACE` and `PROD_DEPLOYMENT` from
+`mise.local.toml`:
+
+```toml
+PROD_NAMESPACE = "<namespace>"
+PROD_DEPLOYMENT = "<deployment>"
+```
+
 ## Publish Helm chart
 
 ```bash
