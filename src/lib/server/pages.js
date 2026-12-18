@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { m } from "#lib/paraglide/messages.js";
 import { pagesCacheLoads, pagesCacheRefreshes } from "#lib/server/metrics.js";
 import { logger } from "#lib/server/logger.js";
-import { renderMarkdown } from "#lib/server/markdown.js";
+import { renderMarkdown, renderSlide } from "#lib/server/markdown.js";
 import { recordCall as recordS3Call } from "#lib/server/s3-metrics.js";
 import { splitSlides } from "#lib/server/split-slides.js";
 import { getS3Client, getStorageConfig } from "#lib/server/storage.js";
@@ -623,9 +623,9 @@ async function loadContentFromStorage() {
                     kind: "slideshow",
                     value: {
                         ...content.value,
-                        slides: splitSlides(content.value.body).map((source) => ({
-                            html: renderMarkdown(source, { anchors: false, resolveImage, slideImages: true }),
-                        })),
+                        slides: splitSlides(content.value.body).map((source) =>
+                            renderSlide(source, { anchors: false, resolveImage, slideImages: true }),
+                        ),
                         assetKeys: [...references],
                     },
                 };

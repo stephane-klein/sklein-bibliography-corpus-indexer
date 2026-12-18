@@ -13,6 +13,7 @@ const DEFAULT_TIMECODE_LABEL = (time) => `Open the video at ${time}`;
 
 const SLIDE_IMAGE_OPTIONS = new Set(["frame", "stretch", "cover", "contain"]);
 const SLIDE_IMAGE_OPTION_BLOCK = /^\{([^{}]*)\}(?=\s|$)/u;
+const SLIDE_CENTER_DIRECTIVE = "{center}";
 
 const md = new MarkdownIt({
     // Content is imported from local files, but raw HTML is never part of it.
@@ -53,6 +54,28 @@ export function renderMarkdown(source, options = {}) {
         return "";
     }
 
+    const { tokens, env } = prepareTokens(source, options);
+
+    return md.renderer.render(tokens, md.options, env);
+}
+
+// A slide starts at the top of the frame. A slide that holds only a heading,
+// or that opens with a `{center}` line, keeps its content vertically centered.
+export function renderSlide(source, options = {}) {
+    if (!source) {
+        return { html: "", centered: false };
+    }
+
+    const { tokens, env } = prepareTokens(source, options);
+    const centered = takeSlideCenterOption(tokens) || isHeadingOnlySlide(tokens);
+
+    return {
+        html: md.renderer.render(tokens, md.options, env),
+        centered,
+    };
+}
+
+function prepareTokens(source, options) {
     const {
         chunks = [],
         labels = {},
@@ -86,7 +109,35 @@ export function renderMarkdown(source, options = {}) {
         appendAnchorLinks(tokens, labels);
     }
 
-    return md.renderer.render(tokens, md.options, env);
+    return { tokens, env };
+}
+
+function takeSlideCenterOption(tokens) {
+    const open = tokens[0];
+    const inline = tokens[1];
+    const close = tokens[2];
+
+    if (
+        open?.type !== "paragraph_open" ||
+        inline?.type !== "inline" ||
+        close?.type !== "paragraph_close" ||
+        inline.content.trim() !== SLIDE_CENTER_DIRECTIVE
+    ) {
+        return false;
+    }
+
+    tokens.splice(0, 3);
+
+    return true;
+}
+
+function isHeadingOnlySlide(tokens) {
+    return (
+        tokens.length === 3 &&
+        tokens[0]?.type === "heading_open" &&
+        tokens[1]?.type === "inline" &&
+        tokens[2]?.type === "heading_close"
+    );
 }
 
 // The page renderer turns relative image paths into application media URLs.

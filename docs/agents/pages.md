@@ -130,6 +130,12 @@ A `---` inside a fenced code block does not split the slideshow. A Setext
 heading (`Title` followed by `---`) is not a separator either, because it has no
 blank line before the rule.
 
+Slide content starts at the top of the frame, so the title keeps the same height
+from one slide to the next. A slide that holds only a heading is a section
+title slide; its content stays centered vertically. Put a `{center}` line as the
+first block of a slide to center another slide vertically. The `{center}` line
+is not rendered. An unknown directive stays visible.
+
 The footer shows page links only. It does not show a link to a slideshow. A
 page shows its slideshow link only when its frontmatter sets `slides`.
 

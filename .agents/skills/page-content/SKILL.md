@@ -73,7 +73,7 @@ Text.
 
 ## Slides
 
-- Separate slides with a `---` line that has a blank line before and after it. A `---` inside a fenced code block or a Setext heading (`Title` followed directly by `---`) is not a separator. A slide has a fixed logical size of 1280 by 720 and scales to fit; a taller slide is clipped, so keep every slide short.
+- Separate slides with a `---` line that has a blank line before and after it. A `---` inside a fenced code block or a Setext heading (`Title` followed directly by `---`) is not a separator. A slide has a fixed logical size of 1280 by 720 and scales to fit; a taller slide is clipped, so keep every slide short. Slide content starts at the top of the frame. A slide that holds only a heading is a section title slide and is centered vertically. Put a `{center}` line as the first block of a slide to center another slide vertically; the line is not rendered.
 
 ## Markdown rules
 

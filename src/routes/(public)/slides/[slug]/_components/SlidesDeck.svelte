@@ -450,6 +450,7 @@
             {#key index}
                 <article
                     class="slides-slide"
+                    class:is-centered={current.centered}
                     role="group"
                     aria-roledescription="slide"
                     aria-label={m.slides_position({ position: index + 1, total: count })}
@@ -683,7 +684,7 @@
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
-        justify-content: center;
+        justify-content: flex-start;
         grid-area: 1 / 1;
         width: 100%;
         height: 100%;
@@ -696,6 +697,10 @@
         font-size: 24px;
         line-height: 1.6;
         isolation: isolate;
+    }
+
+    .slides-slide.is-centered {
+        justify-content: center;
     }
 
     .slides-slide :global(> :not(.slide-media)) {

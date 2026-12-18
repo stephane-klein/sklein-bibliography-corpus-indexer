@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { renderMarkdown } from "../src/lib/server/markdown.js";
+import { renderMarkdown, renderSlide } from "../src/lib/server/markdown.js";
 
 test("renders a footnote reference and its note", () => {
     const html = renderMarkdown("Texte[^1].\n\n[^1]: La note.");
@@ -239,4 +239,41 @@ test("keeps an unknown slide image option as visible text", () => {
 
     assert.match(html, /<p><img src="photo\.png" alt="Photo">\{bogus\}<\/p>/);
     assert.doesNotMatch(html, /slide-media|slide-image/);
+});
+
+test("leaves a content slide at the top of the frame", () => {
+    const slide = renderSlide("## Title\n\nText.", { anchors: false, slideImages: true });
+
+    assert.equal(slide.centered, false);
+    assert.match(slide.html, /<h2>Title<\/h2>/);
+    assert.match(slide.html, /<p>Text\.<\/p>/);
+});
+
+test("centers a slide that holds only a heading", () => {
+    const slide = renderSlide("## Section title", { anchors: false, slideImages: true });
+
+    assert.equal(slide.centered, true);
+    assert.match(slide.html, /<h2>Section title<\/h2>/);
+});
+
+test("centers a slide marked with the center directive and hides the directive", () => {
+    const slide = renderSlide("{center}\n\n## Title\n\nText.", { anchors: false, slideImages: true });
+
+    assert.equal(slide.centered, true);
+    assert.match(slide.html, /^<h2>Title<\/h2>/);
+    assert.doesNotMatch(slide.html, /\{center\}/);
+});
+
+test("keeps an unknown slide directive as visible text", () => {
+    const slide = renderSlide("{bogus}\n\nText.", { anchors: false, slideImages: true });
+
+    assert.equal(slide.centered, false);
+    assert.match(slide.html, /\{bogus\}/);
+});
+
+test("only reads the center directive from the first block", () => {
+    const slide = renderSlide("Text.\n\n{center}", { anchors: false, slideImages: true });
+
+    assert.equal(slide.centered, false);
+    assert.match(slide.html, /\{center\}/);
 });
