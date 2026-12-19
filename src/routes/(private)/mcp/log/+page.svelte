@@ -172,10 +172,10 @@
 <main class="page px-5 pt-9 pb-24">
     <p class="mb-3 text-xs">
         <a
-            href="/my/profile"
+            href="/mcp/tokens"
             class="text-blue-600 no-underline hover:underline"
         >
-            ← {m.mcp_log_back_to_account()}
+            ← {m.mcp_log_back_to_mcp()}
         </a>
     </p>
 

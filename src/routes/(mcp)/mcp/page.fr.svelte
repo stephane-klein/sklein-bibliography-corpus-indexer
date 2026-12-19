@@ -92,10 +92,10 @@
         <p class="mb-2">
             Pour un client MCP qui accepte un en-tête statique, créez un jeton sur
             <a
-                href="/my/tokens/"
+                href="/mcp/tokens/"
                 class="text-blue-600 hover:underline"
             >
-                /my/tokens/
+                /mcp/tokens/
             </a>
             et envoyez l'en-tête <code class={codeClass}>Authorization: Bearer &lt;jeton&gt;</code>.
         </p>
@@ -137,10 +137,10 @@
             Le scope OAuth est <code class={codeClass}>mcp:read</code> : rechercher dans le corpus, lire des documents,
             lire des collections et exécuter du SQL en lecture seule. L'utilisateur peut révoquer un accès OAuth sur
             <a
-                href="/my/connections/"
+                href="/mcp/connections/"
                 class="text-blue-600 hover:underline"
             >
-                /my/connections/
+                /mcp/connections/
             </a>.
         </p>
     </section>

@@ -534,7 +534,7 @@ returns the three fields.
 
 ## Connected apps
 
-`/my/connections/` lists the active OAuth grants of the signed-in user, with the
+`/mcp/connections/` lists the active OAuth grants of the signed-in user, with the
 client name, the scopes, the creation date, the last use and the live token
 counts. The page reads `get_oauth_connections_page_data(_user_id)`. The Revoke
 action sets `oauth_grants.revoked_at`; every access and refresh token that refers

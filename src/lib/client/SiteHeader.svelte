@@ -20,7 +20,7 @@
     const accountMenuLinks = $derived(accountLinks(consentsEnabled));
 
     const isCurrent = (href) => isCurrentPath(page.url.pathname, href);
-    const inAccountArea = $derived(isCurrent("/my") || isCurrent("/mcp/log"));
+    const inAccountArea = $derived(isCurrent("/my"));
 
     function closeMenu() {
         if (menuEl?.matches(":popover-open")) menuEl.hidePopover();
@@ -109,6 +109,13 @@
                         class={navLinkClass(isCurrent("/documents"))}
                     >
                         {m.nav_documents()}
+                    </a>
+                    <a
+                        href="/mcp/tokens"
+                        aria-current={isCurrent("/mcp") ? "true" : undefined}
+                        class={navLinkClass(isCurrent("/mcp"))}
+                    >
+                        {m.nav_mcp()}
                     </a>
                     {#if invitationsEnabled && canInvite}
                         <a

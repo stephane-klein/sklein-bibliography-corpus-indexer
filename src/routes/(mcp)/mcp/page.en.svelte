@@ -92,10 +92,10 @@
         <p class="mb-2">
             For an MCP client that accepts a static header, create a token at
             <a
-                href="/my/tokens/"
+                href="/mcp/tokens/"
                 class="text-blue-600 hover:underline"
             >
-                /my/tokens/
+                /mcp/tokens/
             </a>
             and send the <code class={codeClass}>Authorization: Bearer &lt;token&gt;</code> header.
         </p>
@@ -137,10 +137,10 @@
             The OAuth scope is <code class={codeClass}>mcp:read</code>: search the corpus, read documents, read
             collections and run read-only SQL. A user can revoke an OAuth access at
             <a
-                href="/my/connections/"
+                href="/mcp/connections/"
                 class="text-blue-600 hover:underline"
             >
-                /my/connections/
+                /mcp/connections/
             </a>.
         </p>
     </section>

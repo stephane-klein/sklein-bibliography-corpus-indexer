@@ -237,7 +237,7 @@ $$;
 COMMENT ON FUNCTION create_oauth_authorization_code(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], TIMESTAMPTZ)
     IS 'Creates or updates one active OAuth grant and inserts one authorization code as one atomic statement. Returns {grant_id, code_id}.';
 
--- Serves the /my/connections render in one round-trip: the active grants of one
+-- Serves the /mcp/connections render in one round-trip: the active grants of one
 -- user, their client, scopes, dates and live token counts.
 CREATE OR REPLACE FUNCTION get_oauth_connections_page_data(_user_id TEXT)
 RETURNS jsonb
@@ -295,7 +295,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_oauth_connections_page_data(TEXT)
-    IS 'Returns the /my/connections page as one JSONB document: the active OAuth grants of one user with their client, scopes, dates and live token counts.';
+    IS 'Returns the /mcp/connections page as one JSONB document: the active OAuth grants of one user with their client, scopes, dates and live token counts.';
 
 -- Serves one /mcp/log render in a single round-trip. The `page` CTE uses
 -- idx_mcp_access_log_user_created_at for the user filter, the created_at order

@@ -282,7 +282,7 @@
                                 </p>
                                 <p class="mt-1 mb-0">
                                     <a
-                                        href="/my/tokens/"
+                                        href="/mcp/tokens/"
                                         class="text-blue-600 no-underline hover:underline"
                                     >
                                         {m.welcome_page_manage_tokens()} →
@@ -373,7 +373,7 @@
                                         </p>
                                         <p class="text-xs mt-2 mb-0">
                                             <a
-                                                href="/my/connections/"
+                                                href="/mcp/connections/"
                                                 class="text-blue-600 no-underline hover:underline"
                                             >
                                                 {m.welcome_page_manage_connections()} →
@@ -494,7 +494,7 @@
                             <p class="text-xs text-gray-500 mt-3 mb-0">
                                 {m.welcome_page_token_why()}
                                 <a
-                                    href="/my/tokens/"
+                                    href="/mcp/tokens/"
                                     class="text-blue-600 no-underline hover:underline"
                                 >
                                     {m.welcome_page_manage_tokens()} →

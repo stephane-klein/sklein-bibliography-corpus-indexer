@@ -136,7 +136,7 @@ to NetBird; ChatGPT still needs a public tunnel.
 9. Open the **Protocol** and **Network** tabs. The discovery requests, the
    registration, the authorization redirect and the token exchange are visible
    there.
-10. Open `/my/connections/`. The Inspector client is listed with its scopes and
+10. Open `/mcp/connections/`. The Inspector client is listed with its scopes and
     dates. Click **Revoke access**.
 11. Call `semanticSearch` again. The server answers 401. The Inspector may offer
     to reauthorize.

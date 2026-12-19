@@ -5,12 +5,9 @@ import { m } from "#lib/paraglide/messages.js";
 const ACCOUNT_NAV_ITEMS = [
     { href: "/my/profile", labelKey: "nav_profile" },
     { href: "/my/preference", labelKey: "nav_preferences" },
-    { href: "/my/tokens", labelKey: "nav_tokens" },
-    { href: "/my/connections", labelKey: "nav_connections" },
     { href: "/my/consents", labelKey: "nav_consents", consentsOnly: true },
     { href: "/my/activity", labelKey: "nav_activity", consentsOnly: true },
     { href: "/my/password", labelKey: "my_password_section" },
-    { href: "/mcp/log", labelKey: "nav_mcp_log" },
 ];
 
 // Returns the account entries with translated labels. The consent pages only

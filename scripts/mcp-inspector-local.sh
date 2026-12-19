@@ -56,7 +56,7 @@ printf '  4. Back in the Inspector, open Tools and run semanticSearch:\n'
 printf '       query:   le principe de Condorcet\n'
 printf '       purpose: Test OAuth local\n'
 printf '  5. Check the app pages:\n'
-printf '       connections: %s/my/connections/\n' "$base"
+printf '       connections: %s/mcp/connections/\n' "$base"
 printf '       access log:  %s/mcp/log/\n' "$base"
 printf '  6. Revoke the access, run semanticSearch again; it must answer 401.\n'
 printf '  7. Press Ctrl-C here, then run: mise run mcp-inspector-reset\n'

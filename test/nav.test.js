@@ -16,6 +16,6 @@ test("a longer segment is not the same section", () => {
 });
 
 test("the account section covers every my page", () => {
-    assert.equal(isCurrentPath("/my/tokens", "/my"), true);
+    assert.equal(isCurrentPath("/my/preference", "/my"), true);
     assert.equal(isCurrentPath("/myprofile", "/my"), false);
 });

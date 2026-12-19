@@ -1433,7 +1433,7 @@ export function GET() {
                 bearerAuth: {
                     type: "http",
                     scheme: "bearer",
-                    description: "API token generated from /my/tokens or create-api-token CLI",
+                    description: "API token generated from /mcp/tokens or create-api-token CLI",
                 },
                 adminBearer: {
                     type: "http",

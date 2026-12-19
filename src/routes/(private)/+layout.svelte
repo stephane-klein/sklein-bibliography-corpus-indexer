@@ -1,14 +1,19 @@
 <script>
     import { page } from "$app/state";
+    import { isCurrentPath } from "#lib/shared/nav.js";
     import AccountSectionNav from "./_components/AccountSectionNav.svelte";
     import AdminSectionNav from "./_components/AdminSectionNav.svelte";
+    import McpSectionNav from "./_components/McpSectionNav.svelte";
     import ConsentBanner from "./_components/ConsentBanner.svelte";
 
     let { data, children } = $props();
 
+    // The account and admin pages keep the section sidebar on every page. The
+    // MCP log keeps the full width its table needs and has no sidebar.
     function sectionOf(pathname) {
-        if (pathname === "/my" || pathname.startsWith("/my/")) return "account";
-        if (pathname === "/admin" || pathname.startsWith("/admin/")) return "admin";
+        if (isCurrentPath(pathname, "/my")) return "account";
+        if (isCurrentPath(pathname, "/admin")) return "admin";
+        if (isCurrentPath(pathname, "/mcp/tokens") || isCurrentPath(pathname, "/mcp/connections")) return "mcp";
         return null;
     }
 
@@ -27,8 +32,10 @@
         <aside class="section-sidebar">
             {#if section === "account"}
                 <AccountSectionNav consentsEnabled={data.consentsEnabled} />
-            {:else}
+            {:else if section === "admin"}
                 <AdminSectionNav pendingModerationCount={data.pendingModerationCount} />
+            {:else}
+                <McpSectionNav />
             {/if}
         </aside>
         <div class="section-content">

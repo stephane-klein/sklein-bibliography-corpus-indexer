@@ -791,14 +791,14 @@ is `/mcp/`.
 The endpoint accepts two kinds of Bearer credentials.
 
 - An **API token** for clients that send a static header. Create one in
-  `/my/tokens/`, then configure the client. A signed-in user can also follow the
+  `/mcp/tokens/`, then configure the client. A signed-in user can also follow the
   guided setup on `/welcome/`: create the token, configure a client, and run a
   first tool call.
 - An **OAuth 2.1 access token** for clients that discover an authorization
   server. ChatGPT and Claude.ai use this path. The client registers itself,
   opens the consent page and receives the token. The user copies nothing. The
   scope is `mcp:read`: search, read documents and collections, and run read-only
-  SQL. The user can revoke the access on `/my/connections/`.
+  SQL. The user can revoke the access on `/mcp/connections/`.
 
 For ChatGPT, open Plugins, add a custom MCP server, enter
 `https://your-host/mcp/readonly/` and choose OAuth. Custom MCP servers in ChatGPT
