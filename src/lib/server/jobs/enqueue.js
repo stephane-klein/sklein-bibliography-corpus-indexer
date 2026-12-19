@@ -1,7 +1,7 @@
 import { sql } from "#lib/server/pg.js";
 import { JOB_HANDLERS } from "./handlers.js";
 
-export async function enqueueJob(kind, payload = {}, db = sql) {
+export async function enqueueJob(kind, payload = {}, { db = sql, transientPayload = {} } = {}) {
     if (!Object.hasOwn(JOB_HANDLERS, kind)) {
         throw new Error(`Unknown job kind: ${kind}`);
     }
@@ -9,11 +9,13 @@ export async function enqueueJob(kind, payload = {}, db = sql) {
     const [job] = await db`
         INSERT INTO jobs (
             kind,
-            payload
+            payload,
+            transient_payload
         )
         VALUES (
             ${kind},
-            ${payload}::jsonb
+            ${payload}::jsonb,
+            ${transientPayload}::jsonb
         )
         RETURNING
             id::text AS id,

@@ -1046,6 +1046,7 @@ CREATE TABLE jobs (
     -- Job handler name, registered in JOB_HANDLERS.
     kind         TEXT                     NOT NULL,
     payload      JSONB                    NOT NULL DEFAULT '{}'::jsonb,
+    transient_payload JSONB               NOT NULL DEFAULT '{}'::jsonb,
     state        TEXT                     NOT NULL DEFAULT 'pending',
     run_at       TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
     attempts     INTEGER                  NOT NULL DEFAULT 0,
@@ -1101,7 +1102,9 @@ COMMENT ON TABLE jobs IS
 COMMENT ON COLUMN jobs.kind IS
     'Job handler name, registered in JOB_HANDLERS.';
 COMMENT ON COLUMN jobs.payload IS
-    'JSON input passed to the handler.';
+    'JSON input passed to the handler. Kept in the job history after the job ends.';
+COMMENT ON COLUMN jobs.transient_payload IS
+    'JSON input passed to the handler for this run only, such as a rendered email body or a link with a token. Cleared when the job succeeds or fails for good; kept across retries while the job is pending.';
 COMMENT ON COLUMN jobs.state IS
     'pending: waiting or retrying; running: claimed; succeeded: finished; failed: attempts exhausted.';
 COMMENT ON COLUMN jobs.run_at IS

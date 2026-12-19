@@ -277,6 +277,7 @@ async function runJob(job, { workerId, heartbeatMs }) {
 
         const result = await handler(job.payload, {
             job,
+            transientPayload: job.transient_payload,
             signal: controller.signal,
             workerId,
         });
