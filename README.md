@@ -191,8 +191,9 @@ the moderation queue and the admin notification email. It never appears in the
 invitation email, the acceptance page or the inviter's own cards.
 
 Set `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` to receive an email when a
-new invitation enters the queue. The value is optional; the admin page still
-lists the queue.
+new invitation enters the queue. The same address must name an active
+administrator account: content nodes imported with the shared admin token are
+attributed to it. The value is optional; the admin page still lists the queue.
 
 ### Consent collection
 
@@ -331,8 +332,9 @@ variable is unset or empty.
     on `/admin/invitations`. Only the literal `true` opens it; any other value,
     or an unset variable, keeps it closed. Default empty.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` — receives an email when an
-    invitation enters the moderation queue. No default; the admin page still
-    lists the queue.
+    invitation enters the moderation queue. It must name an active
+    administrator account; content nodes imported with the shared admin token
+    are attributed to it. No default; the admin page still lists the queue.
 - **Consent**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG` — path to the consent
     YAML file. No default; when it is unset and the database has no

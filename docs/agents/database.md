@@ -104,7 +104,15 @@ semantic searches. A source that declares a `nanoid` in its frontmatter, or in
 without one gets a new nanoid, so a link built from the old value stops working.
 The import needs the admin URL and token
 (`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_URL` and
-`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TOKEN`) or the CLI flags.
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TOKEN`) or the CLI flags. The admin token
+attributes imported nodes to the active administrator named by
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL`. Migration 00054 assigns the
+nodes that already existed to the first active administrator, ordered by
+`created_at` then `id`.
+
+`hierarchical_content_nodes.owner_user_id` also lives on the unlogged table. A
+crash truncates the nodes and this column, so owners are assigned again by a
+re-import.
 
 Check the persistence mode:
 
@@ -199,7 +207,8 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
   source of truth; `content_fr` and `content_en` are generated fields used by
   the single BM25 index (French and English stemmers). `derivative_kind` and
   `derivative_variant` describe a derived node; both are `NULL` for a source
-  document or book.
+  document or book. `owner_user_id` is the account that imported the node. It
+  is lost when the unlogged table is truncated.
 - `content_node_sources` — one row per source of a derived node. `role` says
   how the source participates (`primary`, `secondary`, `compared`);
   `position` orders the sources.

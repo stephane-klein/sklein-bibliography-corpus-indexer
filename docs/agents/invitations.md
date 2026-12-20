@@ -20,7 +20,9 @@ moderator cannot change their own quota.
 - `INVITATIONS_MODERATION_ENABLED` — makes new invitations wait for an
   administrator. Only the literal `true` opens it.
 - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL` — receives the email sent
-  when an invitation enters the moderation queue.
+  when an invitation enters the moderation queue. It also names the active
+  administrator account that owns content nodes imported with the shared admin
+  token.
 
 ## Tables
 

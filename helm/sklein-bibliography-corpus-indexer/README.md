@@ -416,7 +416,7 @@ Set `invitationsModeration.enabled=true` to make new invitations wait for an adm
 
 An invitation created by an administrator does not wait for approval. Its link works immediately, and the invitation email is sent at once when the creator asked for it.
 
-`invitationsModeration.adminEmail` receives an email when an invitation enters the queue. The approval sends the invitation email when requested and notifies the creator.
+`invitationsModeration.adminEmail` receives an email when an invitation enters the queue. The approval sends the invitation email when requested and notifies the creator. The same address must name an active administrator account: it becomes the owner of documents imported with the shared admin token. Set it even when invitation moderation is disabled.
 
 ```bash
 $ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stephane-klein/charts/sklein-bibliography-corpus-indexer \

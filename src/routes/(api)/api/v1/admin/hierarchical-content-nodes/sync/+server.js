@@ -3,7 +3,7 @@ import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { SyncError, planContentNodeIdentities } from "#lib/server/content-node-sync.js";
-import { requireAdminToken } from "../../_helpers.js";
+import { requireAdminActor } from "../../_helpers.js";
 
 const MAX_UPSERT_ITEMS = 500;
 const MAX_PRUNE_KEEP_ITEMS = 5000;
@@ -148,7 +148,7 @@ function normalizeItem(item) {
     };
 }
 
-async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
+async function sync(tx, { upsert, prune, pruneMode, dryRun, ownerUserId }) {
     const normalized = upsert.map((item) => normalizeItem(item));
     const payloadBySlug = new Map(normalized.map((item) => [item.slug, item]));
     const lookupSlugs = [
@@ -309,7 +309,8 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     markdown_source_file,
                     markdown_source_file_hash,
                     markdown_source_file_estimate_token_count,
-                    metadata
+                    metadata,
+                    owner_user_id
                 )
                 VALUES (
                     COALESCE(${nanoid}, generate_nanoid(10)),
@@ -330,7 +331,8 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
                     ${item.markdown_source_file},
                     ${item.markdown_source_file_hash},
                     ${item.markdown_source_file_estimate_token_count},
-                    ${item.metadata}::jsonb
+                    ${item.metadata}::jsonb,
+                    ${ownerUserId}
                 )
                 RETURNING id, nanoid, slug, markdown_source_file
             `;
@@ -539,6 +541,19 @@ async function sync(tx, { upsert, prune, pruneMode, dryRun }) {
         }
     }
 
+    // Existing documents imported before owners were recorded receive the
+    // acting administrator. A node that already has an owner keeps it.
+    const ownerBackfillIds = ordered.map((item) => idBySlug.get(item.slug)).filter((nodeId) => nodeId !== undefined);
+
+    if (ownerBackfillIds.length > 0) {
+        await tx`
+            UPDATE hierarchical_content_nodes
+               SET owner_user_id = ${ownerUserId}
+             WHERE id IN ${tx(ownerBackfillIds)}
+               AND owner_user_id IS NULL
+        `;
+    }
+
     const result = {
         dry_run: dryRun,
         inserted,
@@ -621,8 +636,8 @@ function stableStringify(value) {
 }
 
 export async function PUT(event) {
-    const authError = requireAdminToken(event);
-    if (authError) return authError;
+    const actor = await requireAdminActor(event);
+    if (actor.error) return actor.error;
 
     let body;
 
@@ -644,7 +659,7 @@ export async function PUT(event) {
     }
 
     try {
-        const result = await sql.begin((tx) => sync(tx, request));
+        const result = await sql.begin((tx) => sync(tx, { ...request, ownerUserId: actor.user.id }));
 
         return Response.json({
             data: result,

@@ -20,6 +20,8 @@ invitations:
 
 # Invitation moderation: new invitations from other users wait for an admin
 # approval. An admin's own invitations are approved at creation.
+# adminEmail also receives moderation emails and owns documents imported with
+# the shared admin token. It must name an active administrator account.
 invitationsModeration:
   enabled: false
   adminEmail: ""

@@ -62,6 +62,8 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
     markdown_source_file_estimate_token_count INTEGER NOT NULL
         CHECK (markdown_source_file_estimate_token_count >= 0),
     metadata                                  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    owner_user_id                             TEXT
+        REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT hierarchical_content_nodes_file_consistency CHECK (
         (markdown_source_file IS NULL AND markdown_source_file_hash IS NULL)
         OR
@@ -90,6 +92,9 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
         OR (derivative_kind IS NOT NULL AND length(derivative_variant) > 0)
     )
 );
+
+COMMENT ON COLUMN hierarchical_content_nodes.owner_user_id IS
+    'User who imported the node. The migration assigns existing nodes to the first active administrator. Lost when the unlogged corpus table is truncated.';
 
 CREATE INDEX idx_hierarchical_content_nodes_original_published_date
     ON hierarchical_content_nodes (original_published_date DESC NULLS LAST, id DESC);
