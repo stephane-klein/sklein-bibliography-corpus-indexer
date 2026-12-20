@@ -60,7 +60,7 @@ Rules:
   inserted node, or fills a missing owner. The account is the active
   administrator named by `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL`; an
   admin token without that account makes the sync fail with a configuration
-  error. An import never overwrites an existing owner.
+  error. An import never overwrites an existing owner or a verification.
 - Do not add application code to the CLI package, and do not import
   `$lib/server/...` from it: the package is published without the application.
 - There is no build step; `files` publishes `src/` as-is.

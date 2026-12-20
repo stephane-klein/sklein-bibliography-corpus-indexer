@@ -27,6 +27,7 @@ export async function searchDocuments({
     requestedPage,
     kind = "",
     content = "all",
+    verification = "all",
     nodeIds = [],
     pageSize = PAGE_SIZE,
 }) {
@@ -37,6 +38,9 @@ export async function searchDocuments({
         authorNames.length > 0 ? anyAuthorCondition(authorNames) : null,
         titleWords.length > 0 ? allWords(sql`immutable_unaccent(title)`, titleWords) : null,
         DOCUMENT_KINDS.includes(kind) ? documentKindCondition(kind) : null,
+        ["verified", "partial", "unverified"].includes(verification)
+            ? sql`content_node_verification_state(n.id) = ${verification}`
+            : null,
         // The collection scope applies to query searches: semanticSearch always
         // passes a query, and the no-query documents page stays unfiltered.
         nodeIds.length > 0 ? sql`n.id = ANY(${nodeIds})` : null,
@@ -59,6 +63,7 @@ export async function searchDocuments({
         titleWords: (titleWords ?? []).map((word) => escapeLike(word)),
         kind: DOCUMENT_KINDS.includes(kind) ? kind : "",
         content: content === "sources" || content === "derivatives" ? content : "all",
+        verification: ["verified", "partial", "unverified"].includes(verification) ? verification : "all",
     };
     const embeddingModel = getEmbeddingModel();
 
@@ -71,9 +76,10 @@ export async function searchDocuments({
                 _title_words => $3::text[],
                 _kind => $4::text,
                 _content => $5::text,
-                _embedding_model => $6::text,
-                _page => $7::int,
-                _page_size => $8::int
+                _verification => $6::text,
+                _embedding_model => $7::text,
+                _page => $8::int,
+                _page_size => $9::int
             ) AS data`,
             [
                 storedFilters.authorWords,
@@ -81,6 +87,7 @@ export async function searchDocuments({
                 storedFilters.titleWords,
                 storedFilters.kind,
                 storedFilters.content,
+                storedFilters.verification,
                 embeddingModel,
                 page,
                 effectivePageSize,
@@ -179,9 +186,10 @@ export async function searchDocuments({
             _title_words => $4::text[],
             _kind => $5::text,
             _content => $6::text,
-            _embedding_model => $7::text,
-            _page => $8::int,
-            _page_size => $9::int
+            _verification => $7::text,
+            _embedding_model => $8::text,
+            _page => $9::int,
+            _page_size => $10::int
         ) AS data`,
         [
             q,
@@ -190,6 +198,7 @@ export async function searchDocuments({
             storedFilters.titleWords,
             storedFilters.kind,
             storedFilters.content,
+            storedFilters.verification,
             embeddingModel,
             page,
             effectivePageSize,
@@ -272,6 +281,8 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
             SELECT n.id, n.nanoid, n.title, n.authors, n.original_published_date, n.video_duration_seconds,
                    n.source_url, n.source_kind,
                    n.derivative_kind, n.derivative_variant,
+                   n.verified_at IS NOT NULL AS verified,
+                   content_node_verification_state(n.id) AS verification_state,
                    ${documentKindExpression()} AS kind
               FROM hierarchical_content_nodes n
               ${whereClause([bm25Condition(q), ...filterConditions])}
@@ -289,6 +300,8 @@ async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corp
                    n.source_kind,
                    n.derivative_kind,
                    n.derivative_variant,
+                   n.verified_at IS NOT NULL AS verified,
+                   content_node_verification_state(n.id) AS verification_state,
                    ${documentKindExpression()} AS kind,
                    c.heading_path,
                    left(c.content, ${BEST_CHUNK_CHARS + 1}) AS best_chunk,
@@ -390,6 +403,8 @@ async function bm25Search({
                    source_kind,
                    derivative_kind,
                    derivative_variant,
+                   verified_at IS NOT NULL AS verified,
+                   content_node_verification_state(n.id) AS verification_state,
                    ${documentKindExpression()} AS kind,
                    pdb.snippets(
                        content_fr,
@@ -453,6 +468,8 @@ function groupVectorRows(rows) {
             source_kind: row.source_kind,
             derivative_kind: row.derivative_kind,
             derivative_variant: row.derivative_variant,
+            verified: row.verified,
+            verification_state: row.verification_state,
             kind: row.kind,
             bestChunk: {
                 heading_path: row.heading_path,

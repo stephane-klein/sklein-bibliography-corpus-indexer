@@ -30,6 +30,7 @@
     // back to an empty kind parameter.
     let kind = $state(untrack(() => data.kind || "all"));
     let content = $state(untrack(() => data.content));
+    let verification = $state(untrack(() => data.verification));
     let semantic = $state(untrack(() => data.semantic));
     let authors = $state(untrack(() => [...data.authors]));
 
@@ -68,6 +69,7 @@
             title !== data.title ||
             kind !== (data.kind || "all") ||
             content !== data.content ||
+            verification !== data.verification ||
             semantic !== data.semantic ||
             JSON.stringify(authors) !== JSON.stringify(data.authors)
         );
@@ -151,13 +153,16 @@
         title = data.title;
         kind = data.kind || "all";
         content = data.content;
+        verification = data.verification;
         semantic = data.semantic;
         authors = [...data.authors];
     });
 
     // The named author filter carries its own clear action. The generic clear
     // filters link stays only when another selection filter is active too.
-    const hasAuthorOnlyFilter = $derived(data.authors.length > 0 && !data.title && !data.kind);
+    const hasAuthorOnlyFilter = $derived(
+        data.authors.length > 0 && !data.title && !data.kind && data.verification === "all",
+    );
 
     const authorPickerOptions = $derived(data.authorOptions.map((author) => ({ value: author, label: author })));
     const typePickerOptions = $derived([
@@ -169,6 +174,12 @@
         { value: "sources", label: m.documents_filter_content_sources() },
         { value: "all", label: m.documents_filter_content_all() },
         { value: "derivatives", label: m.documents_filter_content_derivatives() },
+    ]);
+    const verificationPickerOptions = $derived([
+        { value: "all", label: m.documents_filter_verification_all() },
+        { value: "verified", label: m.documents_filter_verification_verified() },
+        { value: "partial", label: m.documents_filter_verification_partial() },
+        { value: "unverified", label: m.documents_filter_verification_unverified() },
     ]);
     const pageSizeOptions = $derived([
         { value: DOCUMENTS_PAGE_SIZE_AUTO, label: m.documents_page_size_auto({ min: DOCUMENTS_PAGE_SIZE_MIN }) },
@@ -231,12 +242,24 @@
 
     function documentTypeClass(document) {
         if (document.derivative_kind) {
-            return "inline-block rounded-sm border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700";
+            return "inline-flex items-center gap-1.5 rounded-sm border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700";
         }
 
         return document.kind === "book"
-            ? "inline-block rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
-            : "inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600";
+            ? "inline-flex items-center gap-1.5 rounded-sm bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700"
+            : "inline-flex items-center gap-1.5 rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600";
+    }
+
+    function verificationTitle(state) {
+        if (state === "verified") {
+            return m.documents_verification_title_verified();
+        }
+
+        if (state === "partial") {
+            return m.documents_verification_title_partial();
+        }
+
+        return m.documents_verification_title_unverified();
     }
 
     // Query embeddings cost a fraction of a cent, so the table shows millionths
@@ -339,6 +362,7 @@
             title: data.title,
             kind: data.kind,
             content: data.content,
+            verification: data.verification === "all" ? "" : data.verification,
             semantic: data.semantic ? "1" : "",
             page: data.page,
             [DOCUMENTS_PAGE_SIZE_PARAM]: data.pageSize,
@@ -446,7 +470,15 @@
         }
 
         const layoutKey = `${viewportWidth ?? 0}x${viewportHeight}:${Math.round(formSize)}`;
-        const searchKey = JSON.stringify([data.q, data.authors, data.title, data.kind, data.content, data.semantic]);
+        const searchKey = JSON.stringify([
+            data.q,
+            data.authors,
+            data.title,
+            data.kind,
+            data.content,
+            data.verification,
+            data.semantic,
+        ]);
         const pageChanged = page !== lastPage;
         const pageSizeChanged = pageSize !== lastPageSize;
         const layoutChanged = layoutKey !== lastLayoutKey;
@@ -647,7 +679,7 @@
     <p class="text-sm text-gray-500 italic mt-5">{m.documents_no_filter_results()}</p>
     <p class="text-sm mt-2">
         <a
-            href={documentsHref({ author: [], title: "", kind: "", page: "" })}
+            href={documentsHref({ author: [], title: "", kind: "", verification: "", page: "" })}
             class="text-blue-600 hover:underline"
         >
             {m.documents_clear_filters()}
@@ -669,7 +701,14 @@
     {#if data.filtered || data.content !== "all"}
         <p class="text-sm mt-2">
             <a
-                href={documentsHref({ author: [], title: "", kind: "", content: "all", page: "" })}
+                href={documentsHref({
+                    author: [],
+                    title: "",
+                    kind: "",
+                    content: "all",
+                    verification: "",
+                    page: "",
+                })}
                 class="text-blue-600 hover:underline"
             >
                 {m.documents_search_all_corpus()}
@@ -702,7 +741,7 @@
     {m.documents_selection_suffix()}
     {#if !hasAuthorOnlyFilter}
         · <a
-            href={documentsHref({ author: [], title: "", kind: "", page: "" })}
+            href={documentsHref({ author: [], title: "", kind: "", verification: "", page: "" })}
             class="text-blue-600 hover:underline"
         >
             {data.authors.length > 0 ? m.documents_clear_all_filters() : m.documents_clear_filters()}
@@ -802,6 +841,33 @@
             i18n={pickerI18n(m.documents_filter_content())}
         />
     </div>
+{/snippet}
+
+{#snippet verificationSelect()}
+    <div class="filter-picker static-picker">
+        <Svelecte
+            inputId="verification"
+            name="verification"
+            options={verificationPickerOptions}
+            bind:value={verification}
+            searchable={false}
+            placeholder={m.documents_filter_verification_all()}
+            i18n={pickerI18n(m.documents_filter_verification())}
+        />
+    </div>
+{/snippet}
+
+{#snippet verificationDot(state)}
+    <span
+        class={state === "verified"
+            ? "inline-block h-2 w-2 shrink-0 self-center rounded-full bg-green-500"
+            : state === "partial"
+              ? "inline-block h-2 w-2 shrink-0 self-center rounded-full bg-amber-400"
+              : "inline-block h-2 w-2 shrink-0 self-center rounded-full bg-gray-300"}
+        title={verificationTitle(state)}
+        role="img"
+        aria-label={verificationTitle(state)}
+    ></span>
 {/snippet}
 
 {#snippet filterButton()}
@@ -948,6 +1014,15 @@
                     <div></div>
 
                     <label
+                        for="verification"
+                        class="dense-label"
+                    >
+                        {m.documents_filter_verification()}
+                    </label>
+                    <div class="dense-control">{@render verificationSelect()}</div>
+                    <div></div>
+
+                    <label
                         for="authors"
                         class="dense-label"
                     >
@@ -1013,6 +1088,15 @@
                                 {m.documents_filter_content()}
                             </label>
                             {@render contentSelect()}
+                        </div>
+                        <div class="filter-verification">
+                            <label
+                                for="verification"
+                                class="block text-xs font-semibold mb-1 text-gray-700"
+                            >
+                                {m.documents_filter_verification()}
+                            </label>
+                            {@render verificationSelect()}
                         </div>
                     </div>
                     <div class="filter-authors">
@@ -1094,7 +1178,13 @@
                         <span class="text-[13px] text-gray-500">
                             {#if data.filtered && !hasAuthorOnlyFilter}
                                 <a
-                                    href={documentsHref({ author: [], title: "", kind: "", page: "" })}
+                                    href={documentsHref({
+                                        author: [],
+                                        title: "",
+                                        kind: "",
+                                        verification: "",
+                                        page: "",
+                                    })}
                                     class="text-blue-600 hover:underline"
                                 >
                                     {data.authors.length > 0
@@ -1123,8 +1213,11 @@
                 >
                     {#each data.documents as document (document.nanoid)}
                         <li class="px-3 py-3.5 border-b border-gray-200 hover:bg-gray-50 last:border-0">
-                            <p class="text-sm font-semibold leading-snug mb-0.5">
+                            <p
+                                class="text-sm font-semibold leading-snug mb-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1"
+                            >
                                 {@render documentTitleLink(document)}
+                                {@render verificationDot(document.verification_state)}
                             </p>
                             <div class="text-xs text-gray-500">
                                 {#if document.derivative_kind}
@@ -1228,7 +1321,7 @@
                 <table class="w-full text-sm border-collapse table-fixed">
                     <colgroup>
                         <col class="w-28" />
-                        <col class="w-24" />
+                        <col class="w-32" />
                         <col class="w-36 lg:w-52 xl:w-72" />
                         <col />
                         <col class="w-24" />
@@ -1297,7 +1390,10 @@
                                     {doc.original_published_date ?? "—"}
                                 </td>
                                 <td class="py-1.5 pr-2 border-b border-gray-200 align-top whitespace-nowrap">
-                                    <span class={documentTypeClass(doc)}>{documentTypeLabel(doc)}</span>
+                                    <span class={documentTypeClass(doc)}>
+                                        {@render verificationDot(doc.verification_state)}
+                                        {documentTypeLabel(doc)}
+                                    </span>
                                 </td>
                                 <td class="py-1.5 pr-2 border-b border-gray-200 align-top break-words">
                                     {#if doc.authors.length > 0}
@@ -1489,7 +1585,8 @@
     /* Wide enough for "Seulement les documents" even while the control has
        focus, when Svelecte also lays out its input. */
     .filter-type,
-    .filter-content {
+    .filter-content,
+    .filter-verification {
         flex: 0 1 20rem;
         min-width: 0;
     }

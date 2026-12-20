@@ -110,9 +110,10 @@ attributes imported nodes to the active administrator named by
 nodes that already existed to the first active administrator, ordered by
 `created_at` then `id`.
 
-`hierarchical_content_nodes.owner_user_id` also lives on the unlogged table. A
-crash truncates the nodes and this column, so owners are assigned again by a
-re-import.
+`hierarchical_content_nodes.owner_user_id`, `verified_at` and
+`verified_by_user_id` also live on the unlogged table. A crash truncates the
+nodes and these columns, so owners are assigned again by a re-import and
+verification statuses are lost.
 
 Check the persistence mode:
 
@@ -207,8 +208,9 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
   source of truth; `content_fr` and `content_en` are generated fields used by
   the single BM25 index (French and English stemmers). `derivative_kind` and
   `derivative_variant` describe a derived node; both are `NULL` for a source
-  document or book. `owner_user_id` is the account that imported the node. It
-  is lost when the unlogged table is truncated.
+  document or book. `owner_user_id` is the account that imported the node;
+  `verified_at` and `verified_by_user_id` record when its owner marked it
+  verified. These three columns are lost when the unlogged table is truncated.
 - `content_node_sources` — one row per source of a derived node. `role` says
   how the source participates (`primary`, `secondary`, `compared`);
   `position` orders the sources.

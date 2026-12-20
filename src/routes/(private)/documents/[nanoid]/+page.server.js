@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { error, fail } from "@sveltejs/kit";
 import { m } from "#lib/paraglide/messages.js";
 import { recordDocumentAccess } from "#lib/server/document-stats.js";
 import { renderMarkdown } from "#lib/server/markdown.js";
@@ -21,6 +21,8 @@ export async function load({ params, locals }) {
                n.derivative_kind,
                n.derivative_variant,
                n.content,
+               n.owner_user_id,
+               n.verified_at,
                n.markdown_source_file IS NULL AS is_container,
                n.parent_id IS NULL AS is_root,
                COALESCE(sources.items, '[]'::jsonb) AS sources,
@@ -84,16 +86,21 @@ export async function load({ params, locals }) {
 
     // The raw Markdown and the chunk texts do not reach the browser: only the
     // rendering does.
-    const { content, chunks, slug: nodeSlug, ...node } = contentNode;
+    const { content, chunks, slug: nodeSlug, owner_user_id, verified_at, ...node } = contentNode;
+    const user = locals.user;
 
-    await recordDocumentAccess({ nodeSlug, channel: "page", userId: locals.user?.id ?? null });
+    await recordDocumentAccess({ nodeSlug, channel: "page", userId: user?.id ?? null });
 
     // The page already shows the title as its heading, and every leaf starts
     // with the same heading again.
     const body = (content ?? "").replace(/^\s*#\s+[^\n]*\r?\n/, "");
 
     return {
-        contentNode: node,
+        contentNode: {
+            ...node,
+            verified: verified_at !== null,
+            canVerify: Boolean(user && owner_user_id !== null && owner_user_id === user.id),
+        },
         outline,
         navigation,
         embeddingModel: getEmbeddingModel(),
@@ -110,3 +117,34 @@ export async function load({ params, locals }) {
               }),
     };
 }
+
+async function setVerification({ params, locals, verified }) {
+    if (!locals.user) {
+        return fail(401, { errorKey: "forbidden" });
+    }
+
+    const [updated] = await sql`
+        UPDATE hierarchical_content_nodes
+           SET verified_at = CASE WHEN ${verified} THEN now() ELSE NULL END,
+               verified_by_user_id = CASE WHEN ${verified} THEN ${locals.user.id} ELSE NULL END
+         WHERE nanoid = ${params.nanoid}
+           AND owner_user_id = ${locals.user.id}
+        RETURNING id
+    `;
+
+    if (updated) {
+        return verified ? { verified: true } : { unverified: true };
+    }
+
+    const [node] = await sql`SELECT id FROM hierarchical_content_nodes WHERE nanoid = ${params.nanoid}`;
+
+    return node ? fail(403, { errorKey: "forbidden" }) : fail(404, { errorKey: "not_found" });
+}
+
+export const actions = {
+    setVerification: async ({ request, params, locals }) => {
+        const data = await request.formData();
+
+        return await setVerification({ params, locals, verified: data.get("verified") === "1" });
+    },
+};

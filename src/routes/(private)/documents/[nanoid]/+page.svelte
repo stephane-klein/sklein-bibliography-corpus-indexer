@@ -7,7 +7,7 @@
     import { formatFileSize } from "#lib/shared/format-file-size.js";
     import { startReadingTimer } from "./_components/reading-timer.js";
 
-    let { data } = $props();
+    let { data, form } = $props();
 
     const navigation = $derived(data.navigation);
     let articleElement = $state(null);
@@ -302,6 +302,10 @@
 
         return role;
     }
+
+    function verificationErrorMessage(key) {
+        return key === "not_found" ? m.documents_verify_error_not_found() : m.documents_verify_error_forbidden();
+    }
 </script>
 
 <svelte:head>
@@ -494,6 +498,66 @@
             </a>
         {/if}
     </div>
+
+    <div class="reading-measure mb-5">
+        {#if data.contentNode.canVerify}
+            <form
+                method="POST"
+                action="?/setVerification"
+            >
+                <label
+                    class="inline-flex cursor-pointer items-center gap-2 text-sm text-gray-700"
+                    title={data.contentNode.verified ? m.documents_unverify_action() : m.documents_verify_action()}
+                >
+                    <input
+                        type="checkbox"
+                        name="verified"
+                        value="1"
+                        checked={data.contentNode.verified}
+                        onchange={(event) => event.currentTarget.form.requestSubmit()}
+                        class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:outline-2 focus:outline-blue-600"
+                    />
+                    {m.documents_verified_badge()}
+                </label>
+            </form>
+        {:else}
+            <label
+                class="inline-flex items-center gap-2 text-sm text-gray-600"
+                title={m.documents_verify_error_forbidden()}
+            >
+                <input
+                    type="checkbox"
+                    checked={data.contentNode.verified}
+                    disabled
+                    class="h-4 w-4 rounded border-gray-300 text-blue-600"
+                />
+                {m.documents_verified_badge()}
+            </label>
+        {/if}
+    </div>
+
+    {#if form?.verified}
+        <p
+            class="reading-measure mb-5 text-sm text-green-700"
+            role="status"
+        >
+            {m.documents_verify_done()}
+        </p>
+    {:else if form?.unverified}
+        <p
+            class="reading-measure mb-5 text-sm text-green-700"
+            role="status"
+        >
+            {m.documents_unverify_done()}
+        </p>
+    {:else if form?.errorKey}
+        <p
+            class="reading-measure mb-5 text-sm text-red-600"
+            role="alert"
+        >
+            {verificationErrorMessage(form.errorKey)}
+        </p>
+    {/if}
 
     {#if data.contentNode.derivative_kind}
         <p class="reading-measure mb-5">

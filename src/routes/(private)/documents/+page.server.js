@@ -11,6 +11,8 @@ const MAX_FILTER_LENGTH = 200;
 const MAX_AUTHORS = 20;
 const CONTENT_FILTERS = ["all", "sources", "derivatives"];
 const DEFAULT_CONTENT = "sources";
+const VERIFICATION_FILTERS = ["all", "verified", "partial", "unverified"];
+const DEFAULT_VERIFICATION = "all";
 
 function readParam(value, maxLength) {
     return (value ?? "").replaceAll("\u0000", "").trim().slice(0, maxLength);
@@ -28,6 +30,12 @@ function readContent(searchParams) {
     const content = readParam(searchParams.get("content"), MAX_FILTER_LENGTH);
 
     return CONTENT_FILTERS.includes(content) ? content : DEFAULT_CONTENT;
+}
+
+function readVerification(searchParams) {
+    const verification = readParam(searchParams.get("verification"), MAX_FILTER_LENGTH);
+
+    return VERIFICATION_FILTERS.includes(verification) ? verification : DEFAULT_VERIFICATION;
 }
 
 // The URL wins over the cookie: a shared or bookmarked link keeps its page size.
@@ -69,6 +77,7 @@ export async function load(event) {
     const title = readParam(event.url.searchParams.get("title"), MAX_FILTER_LENGTH);
     const kind = readKind(event.url.searchParams);
     const content = readContent(event.url.searchParams);
+    const verification = readVerification(event.url.searchParams);
     const semantic = event.url.searchParams.get("semantic") === "1";
     const requestedPage = Number.parseInt(event.url.searchParams.get("page") ?? "1", 10);
     const pageSize = readPageSize(event);
@@ -82,13 +91,14 @@ export async function load(event) {
             semantic,
             kind,
             content,
+            verification,
             requestedPage,
             pageSize,
         }),
         listDocumentAuthors(),
     ]);
     const durationMs = Math.round(performance.now() - startedAt);
-    const hasMetadataFilter = authors.length > 0 || title.length > 0 || kind.length > 0;
+    const hasMetadataFilter = authors.length > 0 || title.length > 0 || kind.length > 0 || verification !== "all";
     const mode = q
         ? semantic
             ? "semantic"
@@ -112,5 +122,5 @@ export async function load(event) {
         });
     }
 
-    return { ...data, authorOptions, q, authors, title, kind, content };
+    return { ...data, authorOptions, q, authors, title, kind, content, verification };
 }

@@ -64,6 +64,9 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
     metadata                                  JSONB NOT NULL DEFAULT '{}'::jsonb,
     owner_user_id                             TEXT
         REFERENCES users(id) ON DELETE SET NULL,
+    verified_at                               TIMESTAMPTZ,
+    verified_by_user_id                       TEXT
+        REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT hierarchical_content_nodes_file_consistency CHECK (
         (markdown_source_file IS NULL AND markdown_source_file_hash IS NULL)
         OR
@@ -95,6 +98,10 @@ CREATE UNLOGGED TABLE hierarchical_content_nodes (
 
 COMMENT ON COLUMN hierarchical_content_nodes.owner_user_id IS
     'User who imported the node. The migration assigns existing nodes to the first active administrator. Lost when the unlogged corpus table is truncated.';
+COMMENT ON COLUMN hierarchical_content_nodes.verified_at IS
+    'When the owner marked the document verified; NULL means not verified. Lost when the unlogged corpus table is truncated.';
+COMMENT ON COLUMN hierarchical_content_nodes.verified_by_user_id IS
+    'The owner who marked the node verified; NULL when the document is not verified or the account was deleted.';
 
 CREATE INDEX idx_hierarchical_content_nodes_original_published_date
     ON hierarchical_content_nodes (original_published_date DESC NULLS LAST, id DESC);
