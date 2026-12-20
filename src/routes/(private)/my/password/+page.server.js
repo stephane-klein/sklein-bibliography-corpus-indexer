@@ -2,8 +2,9 @@ import { fail } from "@sveltejs/kit";
 import { getAppOrigin } from "#lib/server/app-origin.js";
 import { createPasswordResetToken, hashPassword, verifyPassword } from "#lib/server/auth/index.js";
 import { renderEmail } from "#lib/server/email/index.js";
+import { isMailAvailable } from "#lib/server/email/mailer.js";
+import { enqueueJob } from "#lib/server/jobs/enqueue.js";
 import { logger } from "#lib/server/logger.js";
-import { isMailAvailable, sendMail } from "#lib/server/email/mailer.js";
 import { sql } from "#lib/server/pg.js";
 
 export async function load({ locals }) {
@@ -74,10 +75,10 @@ export const actions = {
                 link: resetLink,
                 locale: user.locale || "en",
             });
-            await sendMail({ to: user.email, subject, text });
-            logger.info({ email: user.email }, "Password reset email sent");
+            await enqueueJob("email.send", {}, { transientPayload: { to: user.email, subject, text } });
+            logger.info({ email: user.email }, "Password reset email queued");
         } catch (err) {
-            logger.error({ err, email: user.email }, "Failed to send password reset email");
+            logger.error({ err, email: user.email }, "Failed to queue password reset email");
             return fail(500, { resetError: "Failed to send reset email. Please try again later." });
         }
 

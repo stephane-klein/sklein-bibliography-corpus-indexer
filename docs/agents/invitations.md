@@ -33,8 +33,8 @@ moderator cannot change their own quota.
   quota, the moderation fields and the accepted account. The admin user sync
   records an already-accepted invitation, with `firstname` and `lastname` NULL
   and `approved_at` NULL, when a payload declares `invited_by_email`.
-- `invitation_email_sends`: one row per invitation email handed to the SMTP
-  server.
+- `invitation_email_sends`: one row per invitation email, inserted by the
+  `email.invitation` job handler after the SMTP server accepts the message.
 
 An invitation holds its quota slot while it is `awaiting_moderation`, `pending`
 or `accepted`. An `expired`, `rejected` or `revoked` invitation frees the slot.
@@ -77,8 +77,9 @@ query calls it. Do not copy the order into JavaScript.
   quotas and active invitation counts.
 - `approve_invitation(...)` and `reject_invitation(...)` — one decision each.
 
-The email effects stay in `src/lib/server/invitation-moderation.js`, after the
-database transaction. A failed email never removes an invitation.
+The email queueing stays in `src/lib/server/invitation-moderation.js`, after the
+database transaction. The worker sends the message and records the send. A
+failed enqueue never removes an invitation or rolls back the approval.
 
 ## Code map
 
@@ -86,7 +87,8 @@ database transaction. A failed email never removes an invitation.
   rules and the self-change rule.
 - `src/lib/server/invitation-moderation.js` — approval, rejection and the admin
   notice.
-- `src/lib/server/email/invitation.js` — the three invitation emails.
+- `src/lib/server/email/invitation.js` — renders and queues the three invitation
+  emails.
 - `src/routes/(private)/invitations/` — the inviter page and its components.
 - `src/routes/(public)/invitations/accept/[token]/` — the acceptance page.
 - `src/routes/(private)/admin/invitations/` — the moderation page.

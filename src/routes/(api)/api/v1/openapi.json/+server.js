@@ -428,7 +428,7 @@ export function GET() {
                     responses: {
                         200: {
                             description:
-                                "Invitation approved; the invitation email and creator notification are attempted",
+                                "Invitation approved; the invitation email and creator notification are queued",
                             content: {
                                 "application/json": {
                                     schema: {
@@ -437,8 +437,8 @@ export function GET() {
                                             data: {
                                                 type: "object",
                                                 properties: {
-                                                    invitee_email_sent: { type: "boolean" },
-                                                    inviter_notified: { type: "boolean" },
+                                                    invitee_email_queued: { type: "boolean" },
+                                                    inviter_notification_queued: { type: "boolean" },
                                                 },
                                             },
                                         },
@@ -939,7 +939,7 @@ export function GET() {
                 post: {
                     summary: "Send a test email with hardcoded subject and body (admin)",
                     description:
-                        "Only the recipient address can be set — subject and text are hardcoded to prevent abuse.",
+                        "Only the recipient address can be set — subject and text are hardcoded to prevent abuse. The email is queued as an email.send job and sent by the worker.",
                     security: [{ adminBearer: [] }],
                     requestBody: {
                         required: false,
@@ -960,7 +960,7 @@ export function GET() {
                     },
                     responses: {
                         200: {
-                            description: "Email sent",
+                            description: "Test email queued",
                             content: {
                                 "application/json": {
                                     schema: {
@@ -969,7 +969,7 @@ export function GET() {
                                             data: {
                                                 type: "object",
                                                 properties: {
-                                                    messageId: { type: "string", example: "<abc123@localhost>" },
+                                                    jobId: { type: "string", example: "42" },
                                                     to: { type: "string", format: "email" },
                                                     subject: { type: "string" },
                                                 },

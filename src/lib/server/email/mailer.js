@@ -46,7 +46,7 @@ export async function verifySmtpConnection() {
     } catch (err) {
         logger.error(
             { err, smtpHost: SMTP_HOST, smtpPort: SMTP_PORT },
-            "SMTP connection failed at startup — email features (send-test-mail) will fail",
+            "SMTP connection failed at startup — email jobs will fail",
         );
         return false;
     }

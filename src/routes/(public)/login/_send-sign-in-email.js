@@ -3,7 +3,8 @@ import { createMagicLoginToken } from "#lib/server/auth/index.js";
 import { createLoginCode, isLoginCodeEnabled } from "#lib/server/auth/login-code.js";
 import { isLoginThrottled, registerLoginAttempt } from "#lib/server/auth/rate-limit.js";
 import { renderEmail } from "#lib/server/email/index.js";
-import { isMailAvailable, sendMail } from "#lib/server/email/mailer.js";
+import { isMailAvailable } from "#lib/server/email/mailer.js";
+import { enqueueJob } from "#lib/server/jobs/enqueue.js";
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";
 
@@ -41,18 +42,16 @@ export async function sendSignInEmail({ email, ip }) {
             ? renderEmail("magic-link-code", { code: loginCode.code, link, locale })
             : renderEmail("magic-link", { link, locale });
 
-    // Send the email in the background so existing and unknown accounts get
-    // the same response time, and never surface SMTP failures.
-    void (async () => {
-        try {
-            await sendMail({ to: email, subject, text });
-            logger.info({ email }, "Sign-in email sent");
-            await registerLoginAttempt({ ip, email, action: "magic_link", success: true });
-        } catch (err) {
-            logger.error({ err, email }, "Failed to send sign-in email");
-            await registerLoginAttempt({ ip, email, action: "magic_link", success: false });
-        }
-    })();
+    // Queue the email so existing and unknown accounts get the same response
+    // time, and never surface SMTP failures.
+    try {
+        await enqueueJob("email.send", {}, { transientPayload: { to: email, subject, text } });
+        logger.info({ email }, "Sign-in email queued");
+        await registerLoginAttempt({ ip, email, action: "magic_link", success: true });
+    } catch (err) {
+        logger.error({ err, email }, "Failed to queue sign-in email");
+        await registerLoginAttempt({ ip, email, action: "magic_link", success: false });
+    }
 
     return { status: "sent", mode };
 }

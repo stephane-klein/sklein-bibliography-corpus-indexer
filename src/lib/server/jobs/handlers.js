@@ -1,6 +1,71 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { sendMail } from "#lib/server/email/mailer.js";
 import { sql } from "#lib/server/pg.js";
+
+function readEmailMessage(payload) {
+    const { to, subject, text, html } = payload ?? {};
+
+    if (typeof to !== "string" || to.trim() === "") {
+        throw new Error("payload.to must be a non-empty string");
+    }
+
+    if (typeof subject !== "string" || subject.trim() === "") {
+        throw new Error("payload.subject must be a non-empty string");
+    }
+
+    if (typeof text !== "string" || text === "") {
+        throw new Error("payload.text must be a non-empty string");
+    }
+
+    if (html !== undefined && typeof html !== "string") {
+        throw new Error("payload.html must be a string when present");
+    }
+
+    return { to, subject, text, ...(html === undefined ? {} : { html }) };
+}
+
+function readInvitationId(payload) {
+    const invitationId = payload?.invitationId;
+
+    if (typeof invitationId !== "string" || !/^\d+$/.test(invitationId)) {
+        throw new Error("payload.invitationId must be a numeric string");
+    }
+
+    return invitationId;
+}
+
+async function emailSend(_payload, { transientPayload }) {
+    const info = await sendMail(readEmailMessage(transientPayload));
+    return { messageId: info.messageId };
+}
+
+async function emailInvitation(payload, { transientPayload }) {
+    const message = readEmailMessage(transientPayload);
+    const invitationId = readInvitationId(payload);
+    const info = await sendMail(message);
+
+    await sql`
+        INSERT INTO invitation_email_sends (invitation_id, recipient)
+        VALUES (${invitationId}::bigint, ${message.to})
+    `;
+
+    return { messageId: info.messageId };
+}
+
+async function emailInviterNotification(payload, { transientPayload }) {
+    const message = readEmailMessage(transientPayload);
+    const invitationId = readInvitationId(payload);
+    const info = await sendMail(message);
+
+    await sql`
+        UPDATE invitations
+        SET inviter_notified_at = now()
+        WHERE id = ${invitationId}::bigint
+    `;
+
+    return { messageId: info.messageId };
+}
 
 // Example handler used by test/jobs/db.js. Real handlers are added here.
 async function demoWait(payload, { signal, workerId }) {
@@ -30,4 +95,7 @@ async function statsDaily() {
 export const JOB_HANDLERS = {
     "demo.wait": demoWait,
     "stats.daily": statsDaily,
+    "email.send": emailSend,
+    "email.invitation": emailInvitation,
+    "email.inviter_notification": emailInviterNotification,
 };

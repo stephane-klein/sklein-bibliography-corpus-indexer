@@ -2,7 +2,7 @@ import { error, fail } from "@sveltejs/kit";
 import { email as emailSchema, pipe, safeParse, string } from "valibot";
 import { isLocale } from "#lib/paraglide/runtime.js";
 import { getAppOrigin } from "#lib/server/app-origin.js";
-import { sendInvitationEmail } from "#lib/server/email/invitation.js";
+import { enqueueInvitationEmail } from "#lib/server/email/invitation.js";
 import { isMailAvailable } from "#lib/server/email/mailer.js";
 import { notifyAdminOfAwaitingInvitation } from "#lib/server/invitation-moderation.js";
 import { isInvitationsEnabled, isInvitationsModerationEnabled, planGrantedQuota } from "#lib/server/invitations.js";
@@ -177,28 +177,19 @@ export const actions = {
 
         if (sendEmail && email) {
             try {
-                await sendInvitationEmail({
+                await enqueueInvitationEmail({
                     to: email,
+                    invitationId: invitation.id,
                     inviterName: user.display_name,
                     firstname,
                     link,
                     locale,
                 });
-                emailStatus = "sent";
-
-                try {
-                    await sql`
-                        INSERT INTO invitation_email_sends (invitation_id, recipient)
-                        VALUES (${invitation.id}::bigint, ${email})
-                    `;
-                } catch (err) {
-                    logger.error({ err, invitationId: invitation.id }, "Failed to record invitation email send");
-                }
-
-                logger.info({ email, inviter: user.id }, "Invitation email sent");
+                emailStatus = "queued";
+                logger.info({ email, inviter: user.id }, "Invitation email queued");
             } catch (err) {
                 emailStatus = "failed";
-                logger.error({ err, email, inviter: user.id }, "Failed to send invitation email");
+                logger.error({ err, email, inviter: user.id }, "Failed to queue invitation email");
             }
         }
 
@@ -253,26 +244,18 @@ export const actions = {
         }
 
         try {
-            await sendInvitationEmail({
+            await enqueueInvitationEmail({
                 to: invitation.email,
+                invitationId: invitation.id,
                 inviterName: user.display_name,
                 firstname: invitation.firstname,
                 link: `${getAppOrigin()}/invitations/accept/${invitation.token}`,
                 locale: invitation.locale ?? locals.effectiveLocale ?? user.locale,
             });
 
-            try {
-                await sql`
-                    INSERT INTO invitation_email_sends (invitation_id, recipient)
-                    VALUES (${invitation.id}::bigint, ${invitation.email})
-                `;
-            } catch (err) {
-                logger.error({ err, invitationId: invitation.id }, "Failed to record invitation email send");
-            }
-
-            logger.info({ email: invitation.email, inviter: user.id }, "Invitation email resent");
+            logger.info({ email: invitation.email, inviter: user.id }, "Invitation email resend queued");
         } catch (err) {
-            logger.error({ err, email: invitation.email, inviter: user.id }, "Failed to resend invitation email");
+            logger.error({ err, email: invitation.email, inviter: user.id }, "Failed to queue invitation email resend");
             return fail(502, { errorKey: "mail_failed" });
         }
 

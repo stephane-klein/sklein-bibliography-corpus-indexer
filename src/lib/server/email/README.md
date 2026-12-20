@@ -1,12 +1,13 @@
 # Email
 
-This folder contains the transactional email templates and the SMTP transport
-that sends them. It is server-only.
+This folder contains the transactional email templates, the enqueue helpers and
+the SMTP transport that sends them. It is server-only.
 
 - `index.js` — loads the YAML templates, selects the locale and renders
   placeholders such as `{{ link }}` and `{{ code }}`.
+- `invitation.js` — renders the invitation emails and queues them.
 - `mailer.js` — nodemailer transport: `sendMail`, `isMailAvailable`,
-  `verifySmtpConnection`.
+  `verifySmtpConnection`. The worker calls `sendMail` through the job handlers.
 - Templates:
   - `magic-link.yaml` — magic link email, en and fr.
   - `magic-link-code.yaml` — magic link and sign-in code in one email, en and

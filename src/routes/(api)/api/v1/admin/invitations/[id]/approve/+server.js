@@ -14,8 +14,8 @@ export async function POST(event) {
 
     return Response.json({
         data: {
-            invitee_email_sent: result.inviteeEmailSent,
-            inviter_notified: result.inviterNotified,
+            invitee_email_queued: result.inviteeEmailQueued,
+            inviter_notification_queued: result.inviterNotificationQueued,
         },
         _links: {
             self: { href: `/api/v1/admin/invitations/${event.params.id}/approve` },

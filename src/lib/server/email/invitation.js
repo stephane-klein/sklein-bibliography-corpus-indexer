@@ -1,7 +1,7 @@
 import { getAppOrigin } from "../app-origin.js";
 import { INVITATION_VALIDITY_DAYS } from "../invitations.js";
+import { enqueueJob } from "../jobs/enqueue.js";
 import { renderEmail } from "./index.js";
-import { sendMail } from "./mailer.js";
 
 function formatDate(value, locale) {
     return new Date(value).toLocaleDateString(locale === "fr" ? "fr-FR" : "en-GB", {
@@ -11,7 +11,7 @@ function formatDate(value, locale) {
     });
 }
 
-export function sendInvitationEmail({ to, inviterName, firstname, link, locale }) {
+export function enqueueInvitationEmail({ to, invitationId, inviterName, firstname, link, locale }) {
     const { subject, text } = renderEmail("invitation", {
         locale,
         inviter_name: inviterName,
@@ -20,10 +20,14 @@ export function sendInvitationEmail({ to, inviterName, firstname, link, locale }
         expires_in_days: INVITATION_VALIDITY_DAYS,
     });
 
-    return sendMail({ to, subject, text });
+    return enqueueJob(
+        "email.invitation",
+        { invitationId: String(invitationId) },
+        { transientPayload: { to, subject, text } },
+    );
 }
 
-export function sendInviterApprovalEmail({ to, inviterName, firstname, lastname, expiresAt, locale }) {
+export function enqueueInviterApprovalEmail({ to, invitationId, inviterName, firstname, lastname, expiresAt, locale }) {
     const { subject, text } = renderEmail("invitation-approved", {
         locale,
         inviter_name: inviterName,
@@ -33,10 +37,22 @@ export function sendInviterApprovalEmail({ to, inviterName, firstname, lastname,
         link: `${getAppOrigin()}/invitations`,
     });
 
-    return sendMail({ to, subject, text });
+    return enqueueJob(
+        "email.inviter_notification",
+        { invitationId: String(invitationId) },
+        { transientPayload: { to, subject, text } },
+    );
 }
 
-export function sendAdminModerationEmail({ to, inviterName, firstname, lastname, deadline, moderatorMessage, locale }) {
+export function enqueueAdminModerationEmail({
+    to,
+    inviterName,
+    firstname,
+    lastname,
+    deadline,
+    moderatorMessage,
+    locale,
+}) {
     const label = locale === "fr" ? "Message de l'invitant :" : "Message from the inviter:";
     const messageBlock = moderatorMessage ? `\n${label}\n${moderatorMessage}\n` : "";
     const { subject, text } = renderEmail("invitation-moderation", {
@@ -49,5 +65,5 @@ export function sendAdminModerationEmail({ to, inviterName, firstname, lastname,
         moderator_message: messageBlock,
     });
 
-    return sendMail({ to, subject, text });
+    return enqueueJob("email.send", {}, { transientPayload: { to, subject, text } });
 }

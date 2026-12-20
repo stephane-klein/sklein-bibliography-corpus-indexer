@@ -58,7 +58,7 @@
     {#if form?.approved}
         <p class="text-sm text-green-700 mb-3.5">
             {m.admin_invitations_approved()}
-            {#if form.inviterNotified}
+            {#if form.inviterNotificationQueued}
                 {m.admin_invitations_creator_notified()}
             {:else}
                 {m.admin_invitations_creator_not_notified()}

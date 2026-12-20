@@ -36,8 +36,8 @@ export const actions = {
 
         return {
             approved: true,
-            inviteeEmailSent: result.inviteeEmailSent,
-            inviterNotified: result.inviterNotified,
+            inviteeEmailQueued: result.inviteeEmailQueued,
+            inviterNotificationQueued: result.inviterNotificationQueued,
         };
     },
 

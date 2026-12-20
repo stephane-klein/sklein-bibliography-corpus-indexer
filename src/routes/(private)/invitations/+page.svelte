@@ -178,7 +178,7 @@
                     class="w-full mb-2 px-2 py-1.5 border border-gray-300 rounded-sm text-xs text-gray-900 bg-gray-50"
                 />
                 <CopyLinkButton link={form.link} />
-                {#if form.emailStatus === "sent"}
+                {#if form.emailStatus === "queued"}
                     <p class="text-sm text-green-700 mt-2">{m.invitations_email_sent()}</p>
                 {:else if form.emailStatus === "failed"}
                     <p class="text-sm text-red-600 mt-2">{m.invitations_email_failed()}</p>
