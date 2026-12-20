@@ -9,10 +9,12 @@ The admin CLI imports and deletes collections. There is no browser editor yet.
 
 ## Tables
 
-`collections` holds the owner, the slug, the nanoid, the title, `body_html` and
-`body_js`. The table is logged user data. `body_html` is limited to 262144 bytes
-and `body_js` to 65536 bytes by a `CHECK`. A declared trigger maintains
-`updated_at`.
+`collections` holds the owner, the slug, the nanoid, the title, `draft`,
+`body_html` and `body_js`. The table is logged user data. `draft` defaults to
+`true`; a draft collection is visible only to its owner. `body_html` is limited
+to 262144 bytes and `body_js` to 65536 bytes by a `CHECK`. A declared trigger
+maintains `updated_at`. Migration `00051_collections_draft.sql` added the column
+with `false` for existing collections, so they stay published.
 
 `collection_items` holds one row per book or document the page presents. It
 stores the content node `nanoid`, not its slug and not its internal id: a slug
@@ -23,25 +25,33 @@ the corpus for that reason, like `content_node_source_files`.
 
 ## Page
 
-`/collections/` lists every collection, most recently updated first, with its
-owner, item count, creation date and last update. It is paginated 18 per page by
-`get_collections_page_data(_page, _page_size)`.
+`/collections/` lists every published collection and the viewer's own drafts,
+most recently updated first, with its owner, item count, creation date and last
+update. It is paginated 18 per page by
+`get_collections_page_data(_viewer_user_id, _page, _page_size)`. A draft card
+shows an amber `Brouillon` / `Draft` badge next to its title.
 
 The routes live under `src/routes/(private)/`, so the group guard in
 `src/routes/(private)/+layout.server.js` sends an anonymous visitor to `/login`.
-A logged-in user sees every collection, not only their own. The site header
-shows the link only when a user is signed in.
+A logged-in user sees every published collection and only their own drafts. The
+site header shows the link only when a user is signed in.
 
 `src/routes/(private)/collections/[nanoid]/[slug]/` renders the page. The load
-calls `get_collection_page_data(_nanoid => $1::text)` and gets one JSONB
-document: the collection, its owner display name, and its items ordered by
-title. The page shows the body; the body can render the curated timeline. The
-items remain the RAG scope and are not rendered as a separate list.
+calls
+`get_collection_page_data(_nanoid => $1::text, _viewer_user_id => $2::text)` and
+gets one JSONB document: the collection, its owner display name, and its items
+ordered by title. A draft collection resolves only for its owner; another user
+gets a `404`, and `/collections/<nanoid>/script.js` refuses the same way. The
+page shows the body; the body can render the curated timeline. The items remain
+the RAG scope and are not rendered as a separate list.
 
 The page header has three parts. A `← Collections` link returns to the index.
 Under the title, a `Collection` badge, the owner display name and a nanoid pill
 share one row; the pill copies the nanoid to the clipboard and shows `copied`
-for a moment. A second muted line gives the creation date and the last update.
+for a moment. A draft page adds an amber `Brouillon` / `Draft` badge after the
+`Collection` badge and the line `Visible uniquement par vous.` /
+`Only you can see this draft.` below the dates. A second muted line gives the
+creation date and the last update.
 `PageBody` exposes the `beforeTitle` and `meta` snippets for that header, and
 document pages pass neither, so their render does not change.
 
@@ -129,8 +139,10 @@ compares the generated file with the module and fails when it is stale.
 
 The command reads a `collections/<slug>/` directory with a `config.yaml`, a
 `body.html` and an optional `script.js`. The config holds `title`,
-`owner_email`, an optional `slug`, an optional collection `nanoid` and an
-optional `items` list. An item is a content
+`owner_email`, an optional `slug`, an optional collection `nanoid`, an optional
+`draft` boolean (`true` by default) and an optional `items` list. Write
+`draft: false` to publish; omitting the field makes the collection a draft. An
+item is a content
 node slug or a content node nanoid; the endpoint resolves it to the nanoid it
 stores. A bare value that matches both is read as a nanoid, so the result does
 not depend on the corpus. An unknown reference and two references to the same
@@ -170,15 +182,16 @@ the owner only when the target carries an email too.
 ## MCP
 
 `semanticSearch` accepts `collection_nanoid`, `collection_slug` or
-`collection_url`, at most one. A nanoid and a URL are global; a slug is resolved
-for the token owner. The scope expands a book root to its chapters. An empty
-collection returns an empty result with a `next_step`; an unknown reference is a
-validation error.
+`collection_url`, at most one. A nanoid and a URL resolve published collections
+globally; a draft resolves only for its owner. A slug is resolved for the token
+owner. The scope expands a book root to its chapters. An empty collection
+returns an empty result with a `next_step`; an unknown reference is a validation
+error.
 
 `listCollections` lists the token owner's collections with their nanoid, slug,
-title, item count and URL. `readCollection` returns the collection, its items
-and its body converted to text with `html-to-text`, paginated with `offset` and
-`next_offset`.
+title, `draft`, item count and URL. `readCollection` returns the collection, its
+`draft` flag, its items and its body converted to text with `html-to-text`,
+paginated with `offset` and `next_offset`.
 
 ## Stable document links
 

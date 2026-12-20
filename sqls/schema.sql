@@ -343,6 +343,7 @@ CREATE TABLE collections (
     owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     slug          TEXT NOT NULL CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
     title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    draft         BOOLEAN NOT NULL DEFAULT true,
     body_html     TEXT NOT NULL DEFAULT ''
         CHECK (octet_length(body_html) <= 262144),
     body_js       TEXT NOT NULL DEFAULT ''
@@ -356,6 +357,8 @@ COMMENT ON COLUMN collections.nanoid IS
     'Stable public reference; the page URL is /collections/<nanoid>/<slug>.';
 COMMENT ON COLUMN collections.slug IS
     'Human-readable segment, unique per owner.';
+COMMENT ON COLUMN collections.draft IS
+    'When true, only the owner can list, read or scope a search with the collection.';
 COMMENT ON COLUMN collections.body_html IS
     'HTML body imported by the admin CLI; stored as-is and rendered under the application CSP.';
 COMMENT ON COLUMN collections.body_js IS

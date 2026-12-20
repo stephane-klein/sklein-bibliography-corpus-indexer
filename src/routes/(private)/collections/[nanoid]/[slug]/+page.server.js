@@ -5,12 +5,19 @@ import { formatDay } from "#lib/shared/format-day.js";
 
 const NANOID_PATTERN = /^[0-9a-z]{10}$/;
 
-export async function load({ params }) {
+export async function load({ params, locals }) {
+    if (!locals.user) {
+        throw redirect(302, "/login");
+    }
+
     if (!NANOID_PATTERN.test(params.nanoid)) {
         throw error(404, "Collection not found");
     }
 
-    const [row] = await sql.unsafe("SELECT get_collection_page_data(_nanoid => $1::text) AS data", [params.nanoid]);
+    const [row] = await sql.unsafe(
+        "SELECT get_collection_page_data(_nanoid => $1::text, _viewer_user_id => $2::text) AS data",
+        [params.nanoid, locals.user.id],
+    );
 
     if (!row.data.collection) {
         throw error(404, "Collection not found");

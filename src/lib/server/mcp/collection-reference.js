@@ -6,8 +6,9 @@ import {
     parseCollectionUrl,
 } from "./collection-url.js";
 
-// Resolves a reference to a collection. A nanoid and a URL are global; a slug
-// is resolved for the token owner, because slugs are unique per owner.
+// Resolves a reference to a collection. A nanoid and a URL are global for
+// published collections; a draft resolves only for its owner. A slug is
+// resolved for the token owner, because slugs are unique per owner.
 export async function resolveCollection(reference, userId) {
     if (reference === null) {
         return null;
@@ -18,7 +19,7 @@ export async function resolveCollection(reference, userId) {
             throw new CollectionReferenceError("The 'collection_nanoid' field must be a 10-character nanoid.");
         }
 
-        return await findByNanoid(reference.value);
+        return await findByNanoid(reference.value, userId);
     }
 
     if (reference.type === "slug") {
@@ -41,7 +42,7 @@ export async function resolveCollection(reference, userId) {
         throw new CollectionReferenceError("The 'collection_url' field must be a /collections/<nanoid>/<slug>/ URL.");
     }
 
-    return await findByNanoid(parsed.nanoid);
+    return await findByNanoid(parsed.nanoid, userId);
 }
 
 // Expands the collection items to their full subtree: a book item selects the
@@ -64,12 +65,13 @@ export async function resolveCollectionNodeIds(collectionId) {
     return rows.map((row) => row.id);
 }
 
-async function findByNanoid(nanoid) {
+async function findByNanoid(nanoid, userId) {
     const [row] = await sql`
-        SELECT c.id, c.nanoid, c.slug, c.title, c.owner_user_id, u.display_name AS owner_display_name
+        SELECT c.id, c.nanoid, c.slug, c.title, c.draft, c.owner_user_id, u.display_name AS owner_display_name
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
          WHERE c.nanoid = ${nanoid}
+           AND (NOT c.draft OR c.owner_user_id = ${userId})
     `;
 
     return row ?? null;
@@ -77,7 +79,7 @@ async function findByNanoid(nanoid) {
 
 async function findByOwnerSlug(userId, slug) {
     const [row] = await sql`
-        SELECT c.id, c.nanoid, c.slug, c.title, c.owner_user_id, u.display_name AS owner_display_name
+        SELECT c.id, c.nanoid, c.slug, c.title, c.draft, c.owner_user_id, u.display_name AS owner_display_name
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
          WHERE c.owner_user_id = ${userId}

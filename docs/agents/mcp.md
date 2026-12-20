@@ -351,7 +351,8 @@ scope and as a readable page.
 `semanticSearch` accepts `collection_nanoid`, `collection_slug` or
 `collection_url`. The resolver lives in
 `src/lib/server/mcp/collection-reference.js`; the pure parsing and building
-functions live in `src/lib/server/mcp/collection-url.js`. The scope resolves the
+functions live in `src/lib/server/mcp/collection-url.js`. A draft collection
+resolves only for its owner, whatever the reference form. The scope resolves the
 collection items by stable slug, then expands each root to its whole subtree, so
 a book collection also searches its chapters. The node ids are passed to
 `searchDocuments()` as `nodeIds` and become an `n.id = ANY(...)` filter on the
@@ -363,11 +364,11 @@ resolved nanoid, slug, title and URL.
 
 `listCollections` takes `limit` (default 50, max 200), `offset` and `purpose`.
 It lists the token owner's collections only, with `nanoid`, `slug`, `title`,
-`item_count`, `updated_at` and `url`.
+`draft`, `item_count`, `updated_at` and `url`.
 
 `readCollection` takes one collection reference, `offset`, `maxCharacters` and
-`purpose`. It returns the collection, its items and its body converted from HTML
-to text with `html-to-text`. The body is paginated: when `next_offset` is not
+`purpose`. It returns the collection with its `draft` flag, its items and its
+body converted from HTML to text with `html-to-text`. The body is paginated: when `next_offset` is not
 null, the agent calls the tool again. A document that disappeared from the
 corpus keeps its slug and has `available=false`.
 

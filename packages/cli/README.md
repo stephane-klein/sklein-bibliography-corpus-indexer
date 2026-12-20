@@ -462,6 +462,7 @@ title: Démocratie et mathématiques
 owner_email: owner@example.com
 slug: democratie # optional, the directory name by default
 nanoid: "a1b2c3d4e5" # optional, the collection reference
+draft: false # optional, true (draft) by default
 items:
   - wealth-of-nations
   - a-philosophy-of-software-design
@@ -471,6 +472,11 @@ An entry of `items` is a content node slug or a content node nanoid. The sync
 endpoint stores the nanoid, because a slug follows the source path and changes
 on a rename. An unknown reference, or two references to the same node, stops the
 import with an error.
+
+A collection is a draft by default: only its owner can see it. Set `draft: false`
+to publish it. The sync replaces the value on every import, so an existing
+`config.yaml` without `draft: false` turns its collection into a draft at the
+next import.
 
 `body.html` is required and limited to 262144 bytes. It is a semantic HTML
 fragment: no image, no inline style, no iframe, no form and no script. The

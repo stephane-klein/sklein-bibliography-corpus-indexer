@@ -19,6 +19,7 @@ export async function GET({ params, locals }) {
         SELECT body_js
           FROM collections
          WHERE nanoid = ${params.nanoid}
+           AND (NOT draft OR owner_user_id = ${locals.user.id})
     `;
 
     if (!row || row.body_js === "") {

@@ -540,6 +540,8 @@
   "collections_index_previous": "Précédent",
   "collections_index_next": "Suivant",
   "collection_badge": "Collection",
+  "collection_draft_badge": "Brouillon",
+  "collection_draft_visibility_note": "Visible uniquement par vous.",
   "collection_by": "par {name}",
   "collection_created": "Créée le {date}",
   "collection_updated": "Modifiée le {date}",

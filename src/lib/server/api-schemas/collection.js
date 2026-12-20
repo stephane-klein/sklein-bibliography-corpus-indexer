@@ -27,6 +27,7 @@ const collectionUpsertObject = object({
     slug,
     nanoid: optional(nanoid),
     title,
+    draft: optional(boolean(), true),
     body_html: optional(string(), ""),
     body_js: optional(string(), ""),
     items: optional(array(itemReference), []),

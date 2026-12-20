@@ -1,8 +1,9 @@
 <script>
     import { m } from "#lib/paraglide/messages.js";
     import { createFloating, flip, offset, shift } from "svelte-floating-attach";
+    import CollectionDraftBadge from "#lib/client/CollectionDraftBadge.svelte";
 
-    let { nanoid, ownerName, createdLabel, updatedLabel } = $props();
+    let { nanoid, ownerName, draft, createdLabel, updatedLabel } = $props();
 
     let state = $state("idle");
     let helpOpen = $state(false);
@@ -73,6 +74,9 @@
 >
     <div class="row">
         <span class="badge">{m.collection_badge()}</span>
+        {#if draft}
+            <CollectionDraftBadge />
+        {/if}
         <span
             class="separator"
             aria-hidden="true"
@@ -152,6 +156,9 @@
         </span>
         {m.collection_updated({ date: updatedLabel })}
     </p>
+    {#if draft}
+        <p class="draft-note">{m.collection_draft_visibility_note()}</p>
+    {/if}
 </div>
 
 <style>
@@ -172,6 +179,11 @@
     .dates {
         margin: 0;
         color: #6b7280;
+    }
+
+    .draft-note {
+        margin: 0;
+        color: #92400e;
     }
 
     .badge {

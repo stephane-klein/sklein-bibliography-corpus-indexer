@@ -10,6 +10,7 @@ function upsertItem(overrides) {
         slug: "democratie",
         nanoid: undefined,
         title: "Démocratie",
+        draft: true,
         body_html: "<p>Body</p>",
         items: [],
         ...overrides,
@@ -36,6 +37,7 @@ test("inserts a new collection and its items", () => {
 
     assert.equal(plan.collectionInserts.length, 1);
     assert.equal(plan.collectionInserts[0].key, "user-1\u0000democratie");
+    assert.equal(plan.collectionInserts[0].draft, true);
     assert.deepEqual(
         plan.itemInserts.map((item) => [item.collectionKey, item.nodeNanoid]),
         [
@@ -61,6 +63,49 @@ test("updates an existing collection and diffs its items", () => {
     assert.deepEqual(plan.itemInserts, [{ collectionId: 1, nodeNanoid: "cccccccccc" }]);
     assert.deepEqual(plan.itemDeletes, [{ collectionId: 1, nodeNanoid: "bbbbbbbbbb" }]);
     assert.deepEqual(plan.summary, { created: 0, updated: 1, deleted: 0, itemsAdded: 1, itemsRemoved: 1 });
+});
+
+test("stores the draft flag on insert and update", () => {
+    const insertPlan = planCollectionSync({
+        upsertItems: [upsertItem({ draft: false })],
+        deleteTargets: [],
+        existingCollections: [],
+        existingItems: [],
+    });
+    const updatePlan = planCollectionSync({
+        upsertItems: [upsertItem({ draft: false })],
+        deleteTargets: [],
+        existingCollections: [existingCollection()],
+        existingItems: [],
+    });
+
+    assert.equal(insertPlan.collectionInserts[0].draft, false);
+    assert.equal(updatePlan.collectionUpdates[0].draft, false);
+});
+
+test("defaults the draft flag to true and accepts false", () => {
+    const omitted = validateCollectionSync({
+        upsert: [
+            {
+                owner_email: "owner@example.com",
+                slug: "democratie",
+                title: "Démocratie",
+            },
+        ],
+    });
+    const published = validateCollectionSync({
+        upsert: [
+            {
+                owner_email: "owner@example.com",
+                slug: "democratie",
+                title: "Démocratie",
+                draft: false,
+            },
+        ],
+    });
+
+    assert.equal(omitted.upsert[0].draft, true);
+    assert.equal(published.upsert[0].draft, false);
 });
 
 test("renames a collection found by nanoid when the slug changes", () => {

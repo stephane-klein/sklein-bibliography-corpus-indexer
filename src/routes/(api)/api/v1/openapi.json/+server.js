@@ -1153,6 +1153,7 @@ export function GET() {
                             nullable: true,
                             example: "a1b2c3d4e5",
                         },
+                        draft: { type: "boolean", example: false },
                         url: {
                             type: "string",
                             nullable: true,
@@ -1160,7 +1161,7 @@ export function GET() {
                         },
                         action: { type: "string", enum: ["created", "updated"] },
                     },
-                    required: ["slug", "nanoid", "url", "action"],
+                    required: ["slug", "nanoid", "draft", "url", "action"],
                 },
                 CollectionSyncResult: {
                     type: "object",

@@ -121,6 +121,7 @@ export async function PUT(event) {
                         return {
                             slug: item.slug,
                             nanoid: update?.nanoid ?? insert?.nanoid ?? null,
+                            draft: item.draft,
                             url: null,
                             action: update ? "updated" : "created",
                         };
@@ -138,6 +139,7 @@ export async function PUT(event) {
                     UPDATE collections
                        SET slug = ${row.slug},
                            title = ${row.title},
+                           draft = ${row.draft},
                            body_html = ${row.bodyHtml},
                            body_js = ${row.bodyJs}
                      WHERE id = ${row.id}
@@ -150,6 +152,7 @@ export async function PUT(event) {
                         slug,
                         nanoid,
                         title,
+                        draft,
                         body_html,
                         body_js
                     )
@@ -158,6 +161,7 @@ export async function PUT(event) {
                         ${row.slug},
                         COALESCE(${row.nanoid}, generate_nanoid(10)),
                         ${row.title},
+                        ${row.draft},
                         ${row.bodyHtml},
                         ${row.bodyJs}
                     )
@@ -208,12 +212,17 @@ export async function PUT(event) {
                 const update = updateByKey.get(key);
 
                 if (update) {
-                    return { slug: update.slug, nanoid: update.nanoid, action: "updated" };
+                    return { slug: update.slug, nanoid: update.nanoid, draft: update.draft, action: "updated" };
                 }
 
                 const inserted = insertedByKey.get(key);
 
-                return { slug: inserted.slug, nanoid: inserted.nanoid, action: "created" };
+                return {
+                    slug: inserted.slug,
+                    nanoid: inserted.nanoid,
+                    draft: item.draft,
+                    action: "created",
+                };
             });
 
             return { summary: plan.summary, collections };

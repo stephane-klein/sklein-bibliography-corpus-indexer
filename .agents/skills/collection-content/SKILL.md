@@ -12,11 +12,12 @@ A collection presents a selection of books and documents and scopes a RAG search
 ```yaml
 title: "Example collection"
 owner_email: "owner@example.com"
+draft: false
 items:
   - "path/to/a/document"
 ```
 
-An item is a node slug or a node nanoid; `body.html` is the body.
+An item is a node slug or a node nanoid; `body.html` is the body. A collection is a draft by default: `draft: true`, or no `draft` field, hides it from everyone except its owner. Write `draft: false` to publish the collection.
 
 ## Body rules
 
@@ -90,7 +91,7 @@ root.querySelectorAll("[data-filter]").forEach((button) => {
 
 ## Check before finishing
 
-- [ ] `config.yaml` has `title`, `owner_email` and its `items`; each item is a corpus slug or nanoid.
+- [ ] `config.yaml` has `title`, `owner_email` and its `items`; each item is a corpus slug or nanoid; `draft` is `false` when other users must see the collection.
 - [ ] The body uses semantic HTML, no forbidden construct, and only allowed or scoped classes.
 - [ ] Every `<style>` block is wrapped in `@scope (.page-body)`; sizes stay under their limits.
 - [ ] A `script.js` anchors on `.page-body`, listens on its elements, makes no network call and uses `data-*` attributes.

@@ -1131,7 +1131,7 @@ async function handleReadCollection(args, context, server, clientSessionId) {
             throw new CollectionReferenceError(`Collection not found: ${reference.value}.`);
         }
 
-        const page = await readCollectionPage(collection.nanoid);
+        const page = await readCollectionPage(collection.nanoid, context.userId);
 
         if (!page.collection) {
             throw new CollectionReferenceError(`Collection not found: ${collection.nanoid}.`);
@@ -1145,6 +1145,7 @@ async function handleReadCollection(args, context, server, clientSessionId) {
                 nanoid: page.collection.nanoid,
                 slug: page.collection.slug,
                 title: page.collection.title,
+                draft: page.collection.draft,
                 owner: page.collection.owner_display_name,
                 url: collectionUrl(context.origin, page.collection),
             },

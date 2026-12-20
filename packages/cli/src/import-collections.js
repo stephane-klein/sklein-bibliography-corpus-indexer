@@ -38,6 +38,7 @@ export async function runImportCollections({ path, url, token, dryRun }) {
             slug: collection.slug,
             ...(collection.nanoid === null ? {} : { nanoid: collection.nanoid }),
             title: collection.title,
+            draft: collection.draft,
             body_html: collection.bodyHtml,
             body_js: collection.bodyJs,
             items: collection.items,
@@ -50,6 +51,7 @@ export async function runImportCollections({ path, url, token, dryRun }) {
             {
                 slug: collection.slug,
                 nanoid: collection.nanoid,
+                draft: collection.draft,
                 url: collection.url,
                 action: collection.action,
             },
@@ -137,6 +139,7 @@ async function readCollection(directory) {
     const ownerEmail = stringField(config.owner_email, "owner_email", label);
     const slug = stringField(config.slug, "slug", label) || basename(directory);
     const nanoid = parseNanoid(config.nanoid, `${label}/config.yaml`);
+    const draft = booleanField(config.draft, "draft", label, true);
     const items = itemList(config.items, label);
     const bodyHtml = await readBody(join(directory, "body.html"), label);
     const bodyJs = await readScript(join(directory, "script.js"), label);
@@ -166,7 +169,7 @@ async function readCollection(directory) {
         throw new Error(`${label}: slug must be lowercase letters, digits and hyphens`);
     }
 
-    return { directory, label, slug, title, ownerEmail, nanoid, bodyHtml, bodyJs, items };
+    return { directory, label, slug, title, ownerEmail, nanoid, draft, bodyHtml, bodyJs, items };
 }
 
 async function readConfig(path, label) {
@@ -213,6 +216,18 @@ function stringField(value, name, label) {
     }
 
     return trimmed;
+}
+
+function booleanField(value, name, label, fallback) {
+    if (value === undefined || value === null) {
+        return fallback;
+    }
+
+    if (typeof value !== "boolean") {
+        throw new Error(`${label}: ${name} must be a boolean`);
+    }
+
+    return value;
 }
 
 function itemList(value, label) {

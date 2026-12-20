@@ -540,6 +540,8 @@
   "collections_index_previous": "Previous",
   "collections_index_next": "Next",
   "collection_badge": "Collection",
+  "collection_draft_badge": "Draft",
+  "collection_draft_visibility_note": "Only you can see this draft.",
   "collection_by": "by {name}",
   "collection_created": "Created {date}",
   "collection_updated": "Updated {date}",

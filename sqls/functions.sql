@@ -937,11 +937,20 @@ COMMENT ON FUNCTION put_query_embeddings(JSONB)
     IS 'Inserts the given query embedding cache rows in one statement; existing keys are kept.';
 
 -- Returns one collection page as a single JSONB document: the collection, its
--- owner display name, and its items ordered by title. A node that disappeared
--- from the corpus keeps its slug and has available=false. The kind follows the
--- root of the node, as in document-search.js: a chapter takes the kind of its
--- book.
-CREATE OR REPLACE FUNCTION get_collection_page_data(_nanoid TEXT)
+-- owner display name, and its items ordered by title. A draft collection is
+-- returned only to its owner. A node that disappeared from the corpus keeps its
+-- slug and has available=false. The kind follows the root of the node, as in
+-- document-search.js: a chapter takes the kind of its book.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS get_collection_page_data(TEXT);
+
+SET LOCAL client_min_messages = notice;
+
+CREATE OR REPLACE FUNCTION get_collection_page_data(
+    _nanoid TEXT,
+    _viewer_user_id TEXT
+)
 RETURNS JSONB
 LANGUAGE sql
 STABLE
@@ -952,6 +961,7 @@ AS $$
             c.nanoid,
             c.slug,
             c.title,
+            c.draft,
             c.body_html,
             (c.body_js <> '') AS has_script,
             to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -960,6 +970,7 @@ AS $$
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
          WHERE c.nanoid = _nanoid
+           AND (NOT c.draft OR c.owner_user_id = _viewer_user_id)
     ),
     items AS (
         SELECT
@@ -995,6 +1006,7 @@ AS $$
                 'nanoid', c.nanoid,
                 'slug', c.slug,
                 'title', c.title,
+                'draft', c.draft,
                 'body_html', c.body_html,
                 'has_script', c.has_script,
                 'created_at', c.created_at,
@@ -1022,14 +1034,22 @@ AS $$
     );
 $$;
 
-COMMENT ON FUNCTION get_collection_page_data(TEXT)
-    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
+COMMENT ON FUNCTION get_collection_page_data(TEXT, TEXT)
+    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. A draft collection is returned only when _viewer_user_id is its owner. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
 
 -- Returns the /collections/ index page as one JSONB document: a page of
 -- collections with their owner and item count, plus the pagination bounds.
+-- Draft collections are listed only when _viewer_user_id is their owner.
 -- The requested page is clamped to the last page, so an out-of-range URL still
 -- shows the last page instead of an empty list.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS get_collections_page_data(INT, INT);
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION get_collections_page_data(
+    _viewer_user_id TEXT,
     _page INT DEFAULT 1,
     _page_size INT DEFAULT 20
 )
@@ -1043,6 +1063,7 @@ AS $$
             c.nanoid,
             c.slug,
             c.title,
+            c.draft,
             u.display_name AS owner_display_name,
             count(ci.node_nanoid)::int AS item_count,
             c.created_at,
@@ -1050,6 +1071,7 @@ AS $$
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
           LEFT JOIN collection_items ci ON ci.collection_id = c.id
+         WHERE NOT c.draft OR c.owner_user_id = _viewer_user_id
          GROUP BY c.id, u.display_name
     ),
     meta AS (
@@ -1067,6 +1089,7 @@ AS $$
             f.nanoid,
             f.slug,
             f.title,
+            f.draft,
             f.owner_display_name,
             f.item_count,
             to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -1088,8 +1111,8 @@ AS $$
     );
 $$;
 
-COMMENT ON FUNCTION get_collections_page_data(INT, INT)
-    IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds.';
+COMMENT ON FUNCTION get_collections_page_data(TEXT, INT, INT)
+    IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds. Draft collections are listed only when _viewer_user_id is their owner.';
 
 -- Returns the /welcome/ page as one JSONB document: the four latest collections
 -- and the user's MCP onboarding state. The collections part reuses
@@ -1140,7 +1163,7 @@ AS $$
          WHERE l.user_id = _user_id
     )
     SELECT jsonb_build_object(
-        'collections', get_collections_page_data(_page => 1, _page_size => 4)->'collections',
+        'collections', get_collections_page_data(_viewer_user_id => _user_id, _page => 1, _page_size => 4)->'collections',
         'mcp', jsonb_build_object(
             'active_token_count', (SELECT active_token_count FROM tokens),
             'latest_token_name', (SELECT name FROM latest_token),

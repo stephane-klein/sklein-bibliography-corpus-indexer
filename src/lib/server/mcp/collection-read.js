@@ -1,7 +1,10 @@
 import { sql } from "#lib/server/pg.js";
 
-export async function readCollectionPage(nanoid) {
-    const [row] = await sql.unsafe("SELECT get_collection_page_data(_nanoid => $1::text) AS data", [nanoid]);
+export async function readCollectionPage(nanoid, viewerUserId) {
+    const [row] = await sql.unsafe(
+        "SELECT get_collection_page_data(_nanoid => $1::text, _viewer_user_id => $2::text) AS data",
+        [nanoid, viewerUserId],
+    );
 
     return row.data;
 }
@@ -11,6 +14,7 @@ export async function listUserCollections(userId, { limit, offset }) {
         SELECT c.nanoid,
                c.slug,
                c.title,
+               c.draft,
                count(ci.node_nanoid)::int AS item_count,
                to_char(c.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
           FROM collections c

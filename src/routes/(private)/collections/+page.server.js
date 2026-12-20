@@ -1,15 +1,20 @@
+import { redirect } from "@sveltejs/kit";
 import { sql } from "#lib/server/pg.js";
 import { getLocale } from "#lib/paraglide/runtime.js";
 import { formatDay } from "#lib/shared/format-day.js";
 
 const PAGE_SIZE = 18;
 
-export async function load({ url }) {
+export async function load({ url, locals }) {
+    if (!locals.user) {
+        throw redirect(302, "/login");
+    }
+
     const rawPage = url.searchParams.get("page");
     const requestedPage = rawPage !== null && /^[0-9]+$/.test(rawPage) ? Number(rawPage) : 1;
     const [row] = await sql.unsafe(
-        "SELECT get_collections_page_data(_page => $1::int, _page_size => $2::int) AS data",
-        [requestedPage, PAGE_SIZE],
+        "SELECT get_collections_page_data(_viewer_user_id => $1::text, _page => $2::int, _page_size => $3::int) AS data",
+        [locals.user.id, requestedPage, PAGE_SIZE],
     );
     const locale = getLocale();
 

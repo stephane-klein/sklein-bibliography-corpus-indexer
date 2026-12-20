@@ -44,6 +44,7 @@
         <CollectionIdentity
             nanoid={data.collection.nanoid}
             ownerName={data.collection.owner_display_name}
+            draft={data.collection.draft}
             createdLabel={data.createdLabel}
             updatedLabel={data.updatedLabel}
         />

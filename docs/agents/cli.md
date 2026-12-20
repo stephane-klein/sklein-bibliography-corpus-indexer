@@ -102,8 +102,10 @@ collections/
 
 `config.yaml` holds `title`, `owner_email`, an optional `slug` (the directory
 name by default), an optional collection `nanoid` (to rename the slug without
-creating a new collection) and an optional `items` list. An item is a content
-node slug or a content node nanoid; the sync endpoint resolves it and stores the
+creating a new collection), an optional `draft` boolean (`true` by default) and
+an optional `items` list. `draft: false` publishes the collection; omitting the
+field makes it a draft and only its owner can see it. An item is a content node
+slug or a content node nanoid; the sync endpoint resolves it and stores the
 nanoid. `body.html` is required and limited to 262144 bytes.
 
 The body is a semantic HTML fragment: no image, no inline style, no iframe, no

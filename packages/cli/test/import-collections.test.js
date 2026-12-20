@@ -41,6 +41,7 @@ test("loads a collection with the folder name as the default slug", async () => 
         assert.equal(collection.title, "Démocratie et mathématiques");
         assert.equal(collection.ownerEmail, "owner@example.com");
         assert.equal(collection.nanoid, null);
+        assert.equal(collection.draft, true);
         assert.deepEqual(collection.items, ["books/democratie", "single-document-texts/nash"]);
         assert.match(collection.bodyHtml, /Nash/);
     });
@@ -60,6 +61,34 @@ test("uses the explicit slug and nanoid", async () => {
         assert.equal(collection.slug, "democratie");
         assert.equal(collection.nanoid, "a1b2c3d4e5");
         assert.deepEqual(collection.items, []);
+    });
+});
+
+test("reads draft false from config.yaml", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\ndraft: false\n",
+            "<p>Body</p>",
+        );
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.draft, false);
+    });
+});
+
+test("rejects a draft that is not a boolean", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            'title: Démocratie\nowner_email: owner@example.com\ndraft: "yes"\n',
+            "<p>Body</p>",
+        );
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /draft must be a boolean/);
     });
 });
 

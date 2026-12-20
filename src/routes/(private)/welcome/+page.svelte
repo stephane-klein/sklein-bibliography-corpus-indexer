@@ -1,5 +1,6 @@
 <script>
     import { m } from "#lib/paraglide/messages.js";
+    import CollectionDraftBadge from "#lib/client/CollectionDraftBadge.svelte";
 
     import CopyButton from "./_components/CopyButton.svelte";
 
@@ -99,9 +100,14 @@
                                 href={`/collections/${collection.nanoid}/${collection.slug}/`}
                                 class="flex h-full flex-col border border-gray-300 bg-white rounded-sm p-3.5 no-underline hover:border-blue-600"
                             >
-                                <h3 class="text-sm font-semibold text-gray-900 leading-snug m-0">
-                                    {collection.title}
-                                </h3>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-sm font-semibold text-gray-900 leading-snug m-0">
+                                        {collection.title}
+                                    </h3>
+                                    {#if collection.draft}
+                                        <CollectionDraftBadge />
+                                    {/if}
+                                </div>
                                 <p class="text-xs text-gray-500 mt-1 mb-0">
                                     {m.collections_index_owner({ name: collection.owner_display_name })}
                                 </p>
