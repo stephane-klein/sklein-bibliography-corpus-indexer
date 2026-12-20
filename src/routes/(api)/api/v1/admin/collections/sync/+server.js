@@ -122,6 +122,7 @@ export async function PUT(event) {
                             slug: item.slug,
                             nanoid: update?.nanoid ?? insert?.nanoid ?? null,
                             draft: item.draft,
+                            public: item.public,
                             url: null,
                             action: update ? "updated" : "created",
                         };
@@ -140,6 +141,7 @@ export async function PUT(event) {
                        SET slug = ${row.slug},
                            title = ${row.title},
                            draft = ${row.draft},
+                           public = ${row.public},
                            body_html = ${row.bodyHtml},
                            body_js = ${row.bodyJs}
                      WHERE id = ${row.id}
@@ -153,6 +155,7 @@ export async function PUT(event) {
                         nanoid,
                         title,
                         draft,
+                        public,
                         body_html,
                         body_js
                     )
@@ -162,6 +165,7 @@ export async function PUT(event) {
                         COALESCE(${row.nanoid}, generate_nanoid(10)),
                         ${row.title},
                         ${row.draft},
+                        ${row.public},
                         ${row.bodyHtml},
                         ${row.bodyJs}
                     )
@@ -212,7 +216,13 @@ export async function PUT(event) {
                 const update = updateByKey.get(key);
 
                 if (update) {
-                    return { slug: update.slug, nanoid: update.nanoid, draft: update.draft, action: "updated" };
+                    return {
+                        slug: update.slug,
+                        nanoid: update.nanoid,
+                        draft: update.draft,
+                        public: update.public,
+                        action: "updated",
+                    };
                 }
 
                 const inserted = insertedByKey.get(key);
@@ -221,6 +231,7 @@ export async function PUT(event) {
                     slug: inserted.slug,
                     nanoid: inserted.nanoid,
                     draft: item.draft,
+                    public: item.public,
                     action: "created",
                 };
             });

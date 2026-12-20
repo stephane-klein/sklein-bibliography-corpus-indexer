@@ -39,6 +39,7 @@ export async function runImportCollections({ path, url, token, dryRun }) {
             ...(collection.nanoid === null ? {} : { nanoid: collection.nanoid }),
             title: collection.title,
             draft: collection.draft,
+            public: collection.public,
             body_html: collection.bodyHtml,
             body_js: collection.bodyJs,
             items: collection.items,
@@ -52,6 +53,7 @@ export async function runImportCollections({ path, url, token, dryRun }) {
                 slug: collection.slug,
                 nanoid: collection.nanoid,
                 draft: collection.draft,
+                public: collection.public,
                 url: collection.url,
                 action: collection.action,
             },
@@ -140,6 +142,7 @@ async function readCollection(directory) {
     const slug = stringField(config.slug, "slug", label) || basename(directory);
     const nanoid = parseNanoid(config.nanoid, `${label}/config.yaml`);
     const draft = booleanField(config.draft, "draft", label, true);
+    const isPublic = booleanField(config.public, "public", label, false);
     const items = itemList(config.items, label);
     const bodyHtml = await readBody(join(directory, "body.html"), label);
     const bodyJs = await readScript(join(directory, "script.js"), label);
@@ -169,7 +172,19 @@ async function readCollection(directory) {
         throw new Error(`${label}: slug must be lowercase letters, digits and hyphens`);
     }
 
-    return { directory, label, slug, title, ownerEmail, nanoid, draft, bodyHtml, bodyJs, items };
+    return {
+        directory,
+        label,
+        slug,
+        title,
+        ownerEmail,
+        nanoid,
+        draft,
+        public: isPublic,
+        bodyHtml,
+        bodyJs,
+        items,
+    };
 }
 
 async function readConfig(path, label) {

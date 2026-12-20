@@ -463,6 +463,7 @@ owner_email: owner@example.com
 slug: democratie # optional, the directory name by default
 nanoid: "a1b2c3d4e5" # optional, the collection reference
 draft: false # optional, true (draft) by default
+public: true # optional, false (private) by default
 items:
   - wealth-of-nations
   - a-philosophy-of-software-design
@@ -474,9 +475,10 @@ on a rename. An unknown reference, or two references to the same node, stops the
 import with an error.
 
 A collection is a draft by default: only its owner can see it. Set `draft: false`
-to publish it. The sync replaces the value on every import, so an existing
-`config.yaml` without `draft: false` turns its collection into a draft at the
-next import.
+to publish it. A published collection stays private to its owner until
+`public: true` makes it visible to every user. The sync replaces the values on
+every import, so an existing `config.yaml` without `draft: false` turns its
+collection into a draft at the next import.
 
 `body.html` is required and limited to 262144 bytes. It is a semantic HTML
 fragment: no image, no inline style, no iframe, no form and no script. The

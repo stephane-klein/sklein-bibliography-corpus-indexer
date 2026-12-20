@@ -45,6 +45,7 @@
             nanoid={data.collection.nanoid}
             ownerName={data.collection.owner_display_name}
             draft={data.collection.draft}
+            isPublic={data.collection.public}
             createdLabel={data.createdLabel}
             updatedLabel={data.updatedLabel}
         />

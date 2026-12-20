@@ -11,6 +11,7 @@ function upsertItem(overrides) {
         nanoid: undefined,
         title: "Démocratie",
         draft: true,
+        public: false,
         body_html: "<p>Body</p>",
         items: [],
         ...overrides,
@@ -65,25 +66,27 @@ test("updates an existing collection and diffs its items", () => {
     assert.deepEqual(plan.summary, { created: 0, updated: 1, deleted: 0, itemsAdded: 1, itemsRemoved: 1 });
 });
 
-test("stores the draft flag on insert and update", () => {
+test("stores the draft and public flags on insert and update", () => {
     const insertPlan = planCollectionSync({
-        upsertItems: [upsertItem({ draft: false })],
+        upsertItems: [upsertItem({ draft: false, public: true })],
         deleteTargets: [],
         existingCollections: [],
         existingItems: [],
     });
     const updatePlan = planCollectionSync({
-        upsertItems: [upsertItem({ draft: false })],
+        upsertItems: [upsertItem({ draft: false, public: true })],
         deleteTargets: [],
         existingCollections: [existingCollection()],
         existingItems: [],
     });
 
     assert.equal(insertPlan.collectionInserts[0].draft, false);
+    assert.equal(insertPlan.collectionInserts[0].public, true);
     assert.equal(updatePlan.collectionUpdates[0].draft, false);
+    assert.equal(updatePlan.collectionUpdates[0].public, true);
 });
 
-test("defaults the draft flag to true and accepts false", () => {
+test("defaults the draft flag to true and the public flag to false", () => {
     const omitted = validateCollectionSync({
         upsert: [
             {
@@ -100,12 +103,15 @@ test("defaults the draft flag to true and accepts false", () => {
                 slug: "democratie",
                 title: "Démocratie",
                 draft: false,
+                public: true,
             },
         ],
     });
 
     assert.equal(omitted.upsert[0].draft, true);
+    assert.equal(omitted.upsert[0].public, false);
     assert.equal(published.upsert[0].draft, false);
+    assert.equal(published.upsert[0].public, true);
 });
 
 test("renames a collection found by nanoid when the slug changes", () => {

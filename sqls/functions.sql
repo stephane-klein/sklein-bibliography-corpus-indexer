@@ -936,10 +936,35 @@ $$;
 COMMENT ON FUNCTION put_query_embeddings(JSONB)
     IS 'Inserts the given query embedding cache rows in one statement; existing keys are kept.';
 
+-- Tells whether a viewer may see a collection. The owner always sees it; other
+-- users see a published public collection. A future share table joins the
+-- condition here, so every list, page and MCP query keeps one rule.
+CREATE OR REPLACE FUNCTION can_view_collection(
+    _collection_id BIGINT,
+    _viewer_user_id TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+          FROM collections c
+         WHERE c.id = _collection_id
+           AND (
+               c.owner_user_id = _viewer_user_id
+               OR (NOT c.draft AND c.public)
+           )
+    );
+$$;
+
+COMMENT ON FUNCTION can_view_collection(BIGINT, TEXT)
+    IS 'Tells whether a viewer may see a collection: its owner, or any user when the collection is published and public.';
+
 -- Returns one collection page as a single JSONB document: the collection, its
--- owner display name, and its items ordered by title. A draft collection is
--- returned only to its owner. A node that disappeared from the corpus keeps its
--- slug and has available=false. The kind follows the root of the node, as in
+-- owner display name, and its items ordered by title. A collection the viewer
+-- cannot see is absent. A node that disappeared from the corpus keeps its slug
+-- and has available=false. The kind follows the root of the node, as in
 -- document-search.js: a chapter takes the kind of its book.
 SET LOCAL client_min_messages = warning;
 
@@ -962,6 +987,7 @@ AS $$
             c.slug,
             c.title,
             c.draft,
+            c.public,
             c.body_html,
             (c.body_js <> '') AS has_script,
             to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -970,7 +996,7 @@ AS $$
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
          WHERE c.nanoid = _nanoid
-           AND (NOT c.draft OR c.owner_user_id = _viewer_user_id)
+           AND can_view_collection(c.id, _viewer_user_id)
     ),
     items AS (
         SELECT
@@ -1007,6 +1033,7 @@ AS $$
                 'slug', c.slug,
                 'title', c.title,
                 'draft', c.draft,
+                'public', c.public,
                 'body_html', c.body_html,
                 'has_script', c.has_script,
                 'created_at', c.created_at,
@@ -1035,11 +1062,11 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_collection_page_data(TEXT, TEXT)
-    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. A draft collection is returned only when _viewer_user_id is its owner. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
+    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. The collection is present only when can_view_collection allows the viewer. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
 
 -- Returns the /collections/ index page as one JSONB document: a page of
 -- collections with their owner and item count, plus the pagination bounds.
--- Draft collections are listed only when _viewer_user_id is their owner.
+-- Only the collections can_view_collection allows for the viewer are listed.
 -- The requested page is clamped to the last page, so an out-of-range URL still
 -- shows the last page instead of an empty list.
 SET LOCAL client_min_messages = warning;
@@ -1064,6 +1091,7 @@ AS $$
             c.slug,
             c.title,
             c.draft,
+            c.public,
             u.display_name AS owner_display_name,
             count(ci.node_nanoid)::int AS item_count,
             c.created_at,
@@ -1071,7 +1099,7 @@ AS $$
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
           LEFT JOIN collection_items ci ON ci.collection_id = c.id
-         WHERE NOT c.draft OR c.owner_user_id = _viewer_user_id
+         WHERE can_view_collection(c.id, _viewer_user_id)
          GROUP BY c.id, u.display_name
     ),
     meta AS (
@@ -1090,6 +1118,7 @@ AS $$
             f.slug,
             f.title,
             f.draft,
+            f.public,
             f.owner_display_name,
             f.item_count,
             to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -1112,7 +1141,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_collections_page_data(TEXT, INT, INT)
-    IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds. Draft collections are listed only when _viewer_user_id is their owner.';
+    IS 'Returns the /collections/ index page as one JSONB document: a page of collections with their owner and item count, plus the pagination bounds. Only the collections can_view_collection allows for the viewer are listed.';
 
 -- Returns the /welcome/ page as one JSONB document: the four latest collections
 -- and the user's MCP onboarding state. The collections part reuses

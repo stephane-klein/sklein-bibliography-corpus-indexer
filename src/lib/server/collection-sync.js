@@ -145,6 +145,7 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                 slug: item.slug,
                 title: item.title,
                 draft: item.draft,
+                public: item.public,
                 bodyHtml: item.body_html,
                 bodyJs: item.body_js,
             });
@@ -171,6 +172,7 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                 nanoid: item.nanoid ?? null,
                 title: item.title,
                 draft: item.draft,
+                public: item.public,
                 bodyHtml: item.body_html,
                 bodyJs: item.body_js,
             });

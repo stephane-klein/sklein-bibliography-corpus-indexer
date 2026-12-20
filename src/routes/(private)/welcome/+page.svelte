@@ -1,6 +1,6 @@
 <script>
     import { m } from "#lib/paraglide/messages.js";
-    import CollectionDraftBadge from "#lib/client/CollectionDraftBadge.svelte";
+    import CollectionStateBadge from "#lib/client/CollectionStateBadge.svelte";
 
     import CopyButton from "./_components/CopyButton.svelte";
 
@@ -104,9 +104,10 @@
                                     <h3 class="text-sm font-semibold text-gray-900 leading-snug m-0">
                                         {collection.title}
                                     </h3>
-                                    {#if collection.draft}
-                                        <CollectionDraftBadge />
-                                    {/if}
+                                    <CollectionStateBadge
+                                        draft={collection.draft}
+                                        isPublic={collection.public}
+                                    />
                                 </div>
                                 <p class="text-xs text-gray-500 mt-1 mb-0">
                                     {m.collections_index_owner({ name: collection.owner_display_name })}

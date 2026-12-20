@@ -5,7 +5,7 @@ visibility: public
 slides: privacy
 author: John Doe
 published_at: 2026-12-16
-reading_minutes: 2
+reading_minutes: 3
 ---
 
 ## Quels sont les activités enregistré par l'application ?
@@ -19,3 +19,7 @@ En tant qu’administrateur du site, je (John Doe, john@example.com) m’engage 
 Les autres utilisateurs de ce site ne peuvent pas voir vos requêtes présentes sur la page [Journal d'accès MCP](/mcp/log/).
 
 En tant qu'administrateur du site, je (John Doe, john@example.com) n'ai pas de page d'administration dédiée pour les consulter. Toutefois, j'ai un accès direct à la base de données. Par conséquent, je peux techniquement accéder à vos données privées, mais je m'interdis de le faire. Ce qu'il faut retenir, c'est que je n'ai pas d'accès simple à votre journal. Cela évite que je le consulte par simple curiosité pulsionnelle 😉.
+
+## Est-ce que l'administrateur peut consulter vos collections privées ?
+
+Les autres utilisateurs de ce site ne peuvent pas voir vos collections privées ni vos brouillons. En tant qu'administrateur du site, je (John Doe, john@example.com) n'ai pas d'interface web pour les consulter. Toutefois, j'ai un accès direct à la base de données : ces informations y sont donc visibles, mais je m'interdis de les consulter.

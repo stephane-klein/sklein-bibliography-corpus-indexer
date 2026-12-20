@@ -42,6 +42,7 @@ test("loads a collection with the folder name as the default slug", async () => 
         assert.equal(collection.ownerEmail, "owner@example.com");
         assert.equal(collection.nanoid, null);
         assert.equal(collection.draft, true);
+        assert.equal(collection.public, false);
         assert.deepEqual(collection.items, ["books/democratie", "single-document-texts/nash"]);
         assert.match(collection.bodyHtml, /Nash/);
     });
@@ -89,6 +90,35 @@ test("rejects a draft that is not a boolean", async () => {
         );
 
         await assert.rejects(() => loadCollections(join(root, "collections")), /draft must be a boolean/);
+    });
+});
+
+test("reads public true from config.yaml", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\ndraft: false\npublic: true\n",
+            "<p>Body</p>",
+        );
+
+        const [collection] = await loadCollections(join(root, "collections"));
+
+        assert.equal(collection.draft, false);
+        assert.equal(collection.public, true);
+    });
+});
+
+test("rejects a public flag that is not a boolean", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            'title: Démocratie\nowner_email: owner@example.com\npublic: "yes"\n',
+            "<p>Body</p>",
+        );
+
+        await assert.rejects(() => loadCollections(join(root, "collections")), /public must be a boolean/);
     });
 });
 

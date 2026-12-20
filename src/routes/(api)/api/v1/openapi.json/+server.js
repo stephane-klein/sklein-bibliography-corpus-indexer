@@ -1154,6 +1154,7 @@ export function GET() {
                             example: "a1b2c3d4e5",
                         },
                         draft: { type: "boolean", example: false },
+                        public: { type: "boolean", example: true },
                         url: {
                             type: "string",
                             nullable: true,
@@ -1161,7 +1162,7 @@ export function GET() {
                         },
                         action: { type: "string", enum: ["created", "updated"] },
                     },
-                    required: ["slug", "nanoid", "draft", "url", "action"],
+                    required: ["slug", "nanoid", "draft", "public", "url", "action"],
                 },
                 CollectionSyncResult: {
                     type: "object",
