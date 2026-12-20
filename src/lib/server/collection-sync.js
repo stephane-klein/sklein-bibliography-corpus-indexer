@@ -6,6 +6,7 @@ const SCOPED_STYLE_PATTERN = /^\s*@scope\s*\(\s*\.page-body\s*\)\s*\{/;
 
 const MAX_BATCH_SIZE = 1000;
 const MAX_ITEMS_PER_COLLECTION = 500;
+const MAX_SHARES_PER_COLLECTION = 500;
 const MAX_BODY_BYTES = 262144;
 const MAX_SCRIPT_BYTES = 65536;
 
@@ -61,16 +62,36 @@ export function validateCollectionSync(body) {
         if (item.items.length > MAX_ITEMS_PER_COLLECTION) {
             throw new SyncError(422, `items of ${item.slug} must not exceed ${MAX_ITEMS_PER_COLLECTION} entries`);
         }
+
+        if (item.shared_with.length > MAX_SHARES_PER_COLLECTION) {
+            throw new SyncError(
+                422,
+                `shared_with of ${item.slug} must not exceed ${MAX_SHARES_PER_COLLECTION} entries`,
+            );
+        }
     }
 
-    return { upsert, delete: deleteTargets, dryRun };
+    return {
+        upsert: upsert.map((item) => ({
+            ...item,
+            shared_with: item.shared_with.map((entry) => entry.trim().toLowerCase()),
+        })),
+        delete: deleteTargets,
+        dryRun,
+    };
 }
 
 // Decides the whole sync from rows already loaded from the database. The route
 // resolves the owner emails, loads the existing collections and items, then
 // applies the plan. The function is pure, so the conflict rules are tested
 // without a database.
-export function planCollectionSync({ upsertItems, deleteTargets, existingCollections, existingItems }) {
+export function planCollectionSync({
+    upsertItems,
+    deleteTargets,
+    existingCollections,
+    existingItems,
+    existingShares = [],
+}) {
     const existingByOwnerSlug = new Map(
         existingCollections.map((row) => [collectionKey(row.owner_user_id, row.slug), row]),
     );
@@ -83,6 +104,14 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
         existingItemsByCollection.set(row.collection_id, entries);
     }
 
+    const existingSharesByCollection = new Map();
+
+    for (const row of existingShares) {
+        const entries = existingSharesByCollection.get(row.collection_id) ?? new Set();
+        entries.add(row.user_id);
+        existingSharesByCollection.set(row.collection_id, entries);
+    }
+
     const claimedCollectionIds = new Map();
     const claimedPayloadNanoids = new Map();
     const claimedSlugs = new Map();
@@ -91,6 +120,8 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
     const collectionDeletes = [];
     const itemInserts = [];
     const itemDeletes = [];
+    const shareInserts = [];
+    const shareDeletes = [];
 
     for (const item of upsertItems) {
         const key = collectionKey(item.ownerUserId, item.slug);
@@ -145,7 +176,7 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                 slug: item.slug,
                 title: item.title,
                 draft: item.draft,
-                public: item.public,
+                visibility: item.visibility,
                 bodyHtml: item.body_html,
                 bodyJs: item.body_js,
             });
@@ -164,6 +195,21 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                     itemDeletes.push({ collectionId: existing.id, nodeNanoid });
                 }
             }
+
+            const desiredShares = new Set(item.sharedUserIds);
+            const currentShares = existingSharesByCollection.get(existing.id) ?? new Set();
+
+            for (const userId of desiredShares) {
+                if (!currentShares.has(userId)) {
+                    shareInserts.push({ collectionId: existing.id, userId });
+                }
+            }
+
+            for (const userId of currentShares) {
+                if (!desiredShares.has(userId)) {
+                    shareDeletes.push({ collectionId: existing.id, userId });
+                }
+            }
         } else {
             collectionInserts.push({
                 key,
@@ -172,13 +218,17 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
                 nanoid: item.nanoid ?? null,
                 title: item.title,
                 draft: item.draft,
-                public: item.public,
+                visibility: item.visibility,
                 bodyHtml: item.body_html,
                 bodyJs: item.body_js,
             });
 
             for (const nodeNanoid of new Set(item.items)) {
                 itemInserts.push({ collectionKey: key, nodeNanoid });
+            }
+
+            for (const userId of new Set(item.sharedUserIds)) {
+                shareInserts.push({ collectionKey: key, userId });
             }
         }
     }
@@ -212,6 +262,8 @@ export function planCollectionSync({ upsertItems, deleteTargets, existingCollect
         collectionDeletes,
         itemInserts,
         itemDeletes,
+        shareInserts,
+        shareDeletes,
         summary: {
             created: collectionInserts.length,
             updated: collectionUpdates.length,

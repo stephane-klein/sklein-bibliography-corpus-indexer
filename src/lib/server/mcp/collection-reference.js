@@ -6,10 +6,10 @@ import {
     parseCollectionUrl,
 } from "./collection-url.js";
 
-// Resolves a reference to a collection. A nanoid and a URL are global for
-// published public collections; a draft or private collection resolves only
-// for its owner. A slug is resolved for the token owner, because slugs are
-// unique per owner.
+// Resolves a reference to a collection. A nanoid and a URL resolve any
+// collection can_view_collection allows the viewer: own collections, public
+// published collections and shared collections. A slug is resolved for the
+// token owner, because slugs are unique per owner.
 export async function resolveCollection(reference, userId) {
     if (reference === null) {
         return null;
@@ -68,7 +68,7 @@ export async function resolveCollectionNodeIds(collectionId) {
 
 async function findByNanoid(nanoid, userId) {
     const [row] = await sql`
-        SELECT c.id, c.nanoid, c.slug, c.title, c.draft, c.public, c.owner_user_id, u.display_name AS owner_display_name
+        SELECT c.id, c.nanoid, c.slug, c.title, c.draft, c.visibility, c.owner_user_id, u.display_name AS owner_display_name
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
          WHERE c.nanoid = ${nanoid}
@@ -80,7 +80,7 @@ async function findByNanoid(nanoid, userId) {
 
 async function findByOwnerSlug(userId, slug) {
     const [row] = await sql`
-        SELECT c.id, c.nanoid, c.slug, c.title, c.draft, c.public, c.owner_user_id, u.display_name AS owner_display_name
+        SELECT c.id, c.nanoid, c.slug, c.title, c.draft, c.visibility, c.owner_user_id, u.display_name AS owner_display_name
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
          WHERE c.owner_user_id = ${userId}

@@ -11,6 +11,7 @@ const SYNC_ENDPOINT = "/api/v1/admin/collections/sync";
 const MAX_BODY_BYTES = 262144;
 const MAX_SCRIPT_BYTES = 65536;
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const VISIBILITIES = new Set(["private", "shared", "public"]);
 const DOCUMENT_LINK_PATTERN = /\/documents\/([0-9a-z]{10})(?=[/#?]|$)/g;
 const STYLE_BLOCK_PATTERN = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
 const SCOPED_STYLE_PATTERN = /^\s*@scope\s*\(\s*\.page-body\s*\)\s*\{/;
@@ -39,7 +40,8 @@ export async function runImportCollections({ path, url, token, dryRun }) {
             ...(collection.nanoid === null ? {} : { nanoid: collection.nanoid }),
             title: collection.title,
             draft: collection.draft,
-            public: collection.public,
+            visibility: collection.visibility,
+            shared_with: collection.sharedWith,
             body_html: collection.bodyHtml,
             body_js: collection.bodyJs,
             items: collection.items,
@@ -53,7 +55,7 @@ export async function runImportCollections({ path, url, token, dryRun }) {
                 slug: collection.slug,
                 nanoid: collection.nanoid,
                 draft: collection.draft,
-                public: collection.public,
+                visibility: collection.visibility,
                 url: collection.url,
                 action: collection.action,
             },
@@ -142,7 +144,8 @@ async function readCollection(directory) {
     const slug = stringField(config.slug, "slug", label) || basename(directory);
     const nanoid = parseNanoid(config.nanoid, `${label}/config.yaml`);
     const draft = booleanField(config.draft, "draft", label, true);
-    const isPublic = booleanField(config.public, "public", label, false);
+    const visibility = visibilityField(config.visibility, label);
+    const sharedWith = emailList(config.shared_with, label);
     const items = itemList(config.items, label);
     const bodyHtml = await readBody(join(directory, "body.html"), label);
     const bodyJs = await readScript(join(directory, "script.js"), label);
@@ -180,7 +183,8 @@ async function readCollection(directory) {
         ownerEmail,
         nanoid,
         draft,
-        public: isPublic,
+        visibility,
+        sharedWith,
         bodyHtml,
         bodyJs,
         items,
@@ -243,6 +247,37 @@ function booleanField(value, name, label, fallback) {
     }
 
     return value;
+}
+
+function visibilityField(value, label) {
+    if (value === undefined || value === null) {
+        return "private";
+    }
+
+    if (typeof value !== "string" || !VISIBILITIES.has(value.trim())) {
+        throw new Error(`${label}: visibility must be private, shared or public`);
+    }
+
+    return value.trim();
+}
+
+function emailList(value, label) {
+    if (value === undefined || value === null) {
+        return [];
+    }
+
+    if (!Array.isArray(value) || value.some((email) => typeof email !== "string" || !email.trim().includes("@"))) {
+        throw new Error(`${label}: shared_with must be a list of email addresses`);
+    }
+
+    const emails = value.map((email) => email.trim());
+    const normalized = emails.map((email) => email.toLowerCase());
+
+    if (new Set(normalized).size !== normalized.length) {
+        throw new Error(`${label}: shared_with must not contain duplicates`);
+    }
+
+    return emails;
 }
 
 function itemList(value, label) {

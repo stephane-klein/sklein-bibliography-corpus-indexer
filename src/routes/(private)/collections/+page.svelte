@@ -39,7 +39,7 @@
                         <span class="visibility">
                             <CollectionStateBadge
                                 draft={collection.draft}
-                                isPublic={collection.public}
+                                visibility={collection.visibility}
                             />
                             <HelpTip
                                 id={`collection-visibility-help-${collection.nanoid}`}

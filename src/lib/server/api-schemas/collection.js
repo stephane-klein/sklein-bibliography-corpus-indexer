@@ -1,4 +1,4 @@
-import { array, boolean, check, maxLength, minLength, object, optional, pipe, string } from "valibot";
+import { array, boolean, check, maxLength, minLength, object, optional, picklist, pipe, string } from "valibot";
 
 const nanoid = pipe(
     string(),
@@ -19,6 +19,13 @@ const email = pipe(
 );
 
 const title = pipe(string(), minLength(1), maxLength(200));
+const visibility = picklist(["private", "shared", "public"]);
+const sharedEmail = pipe(
+    string(),
+    minLength(1),
+    maxLength(320),
+    check((value) => value.includes("@"), "must be an email address"),
+);
 // An item is a node slug or a node nanoid; the sync endpoint resolves it.
 const itemReference = pipe(string(), minLength(1), maxLength(500));
 
@@ -28,7 +35,8 @@ const collectionUpsertObject = object({
     nanoid: optional(nanoid),
     title,
     draft: optional(boolean(), true),
-    public: optional(boolean(), false),
+    visibility: optional(visibility, "private"),
+    shared_with: optional(array(sharedEmail), []),
     body_html: optional(string(), ""),
     body_js: optional(string(), ""),
     items: optional(array(itemReference), []),
@@ -37,6 +45,16 @@ const collectionUpsertObject = object({
 export const collectionUpsertSchema = pipe(
     collectionUpsertObject,
     check((value) => new Set(value.items).size === value.items.length, "items must not contain duplicates"),
+    check((value) => {
+        const emails = value.shared_with.map((entry) => entry.trim().toLowerCase());
+
+        return new Set(emails).size === emails.length;
+    }, "shared_with must not contain duplicates"),
+    check((value) => {
+        const owner = value.owner_email.trim().toLowerCase();
+
+        return !value.shared_with.some((entry) => entry.trim().toLowerCase() === owner);
+    }, "shared_with must not contain the owner email"),
 );
 
 // A nanoid is global, so it identifies the collection alone. A slug is unique

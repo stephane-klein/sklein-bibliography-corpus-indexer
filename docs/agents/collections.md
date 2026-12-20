@@ -10,15 +10,17 @@ The admin CLI imports and deletes collections. There is no browser editor yet.
 ## Tables
 
 `collections` holds the owner, the slug, the nanoid, the title, `draft`,
-`public`, `body_html` and `body_js`. The table is logged user data. `draft`
-defaults to `true` and `public` defaults to `false`. The function
-`can_view_collection(_collection_id, _viewer_user_id)` is the single access
-rule: the owner always sees the collection; other users see it only when
-`NOT draft AND public`. Migration `00051_collections_draft.sql` set `draft` to
-`false` for existing collections, and `00052_collections_public.sql` set
-`public` to `true` for those published collections, so they stay visible.
-`body_html` is limited to 262144 bytes and `body_js` to 65536 bytes by a
-`CHECK`. A declared trigger maintains `updated_at`.
+`visibility`, `body_html` and `body_js`. The table is logged user data. `draft`
+defaults to `true` and `visibility` defaults to `private` (`private`, `shared`
+or `public`). `collection_shares` holds one row per user a shared collection is
+shared with. The function `can_view_collection(_collection_id, _viewer_user_id)`
+is the single access rule: the owner always sees the collection; other users
+see it when it is not a draft and either `visibility = 'public'`, or
+`visibility = 'shared'` with a matching row in `collection_shares`. Migration
+`00053_collections_visibility.sql` replaced the `public` boolean with
+`visibility` and created `collection_shares`; collections that were public keep
+`visibility = 'public'`. `body_html` is limited to 262144 bytes and `body_js` to
+65536 bytes by a `CHECK`. A declared trigger maintains `updated_at`.
 
 `collection_items` holds one row per book or document the page presents. It
 stores the content node `nanoid`, not its slug and not its internal id: a slug
@@ -29,38 +31,42 @@ the corpus for that reason, like `content_node_source_files`.
 
 ## Page
 
-`/collections/` lists the collections the viewer may see: public published
-collections from every owner and all the viewer's own collections, most
-recently updated first, with the owner, item count, creation date and last
-update. It is paginated 18 per page by
+`/collections/` lists the collections the viewer may see through
+`can_view_collection`: own collections, shared collections and public published
+collections, most recently updated first, with the owner, item count, creation
+date and last update. It is paginated 18 per page by
 `get_collections_page_data(_viewer_user_id, _page, _page_size)`. Each card shows
 a `CollectionStateBadge`: amber `Brouillon` / `Draft` when `draft` is true,
-green `Publique` / `Public` when `public` is true, and gray `Privée` /
-`Private` otherwise.
+green `Publique` / `Public` for `visibility = 'public'`, blue `Partagée` /
+`Shared` for `visibility = 'shared'`, and gray `Privée` / `Private` otherwise.
 
 The routes live under `src/routes/(private)/`, so the group guard in
 `src/routes/(private)/+layout.server.js` sends an anonymous visitor to `/login`.
-A logged-in user sees public published collections and their own collections.
-The site header shows the link only when a user is signed in.
+A logged-in user sees their own collections, the collections shared with them
+and the public published collections. The site header shows the link only when
+a user is signed in.
 
 `src/routes/(private)/collections/[nanoid]/[slug]/` renders the page. The load
 calls
 `get_collection_page_data(_nanoid => $1::text, _viewer_user_id => $2::text)` and
 gets one JSONB document: the collection, its owner display name, and its items
-ordered by title. A private or draft collection resolves only for its owner;
-another user gets a `404`, and `/collections/<nanoid>/script.js` refuses the
-same way. The page shows the body; the body can render the curated timeline.
-The items remain the RAG scope and are not rendered as a separate list.
+ordered by title. A collection that `can_view_collection` refuses resolves to
+nothing; another user gets a `404`, and `/collections/<nanoid>/script.js`
+refuses the same way. The page shows the body; the body can render the curated
+timeline. The items remain the RAG scope and are not rendered as a separate
+list.
 
 The page header has three parts. A `← Collections` link returns to the index.
 Under the title, a `Collection` badge, a visibility badge (`Brouillon`,
-`Publique` or `Privée`), the owner display name and a nanoid pill share one row;
-the pill copies the nanoid to the clipboard and shows `copied` for a moment. A
-visibility badge carries a `?` help bubble that explains the public, private
-and draft visibility rules. Each card of `/collections/` carries the same help
-bubble next to its visibility badge. A draft page adds the line
-`Visible uniquement par vous.` / `Only you can see this draft.` below the dates. A second muted line gives the
-creation date and the last update.
+`Publique`, `Partagée` or `Privée`), the owner display name and a nanoid pill
+share one row; the pill copies the nanoid to the clipboard and shows `copied`
+for a moment. A visibility badge carries a `?` help bubble that explains the
+public, shared, private and draft visibility rules. Each card of `/collections/`
+carries the same help bubble next to its visibility badge. The owner of a
+shared collection sees a `Partagée avec :` / `Shared with:` line listing each
+shared user as `display_name (email)`. A draft page adds the line
+`Visible uniquement par vous.` / `Only you can see this draft.` below the dates.
+A second muted line gives the creation date and the last update.
 `PageBody` exposes the `beforeTitle` and `meta` snippets for that header, and
 document pages pass neither, so their render does not change.
 
@@ -149,10 +155,13 @@ compares the generated file with the module and fails when it is stale.
 The command reads a `collections/<slug>/` directory with a `config.yaml`, a
 `body.html` and an optional `script.js`. The config holds `title`,
 `owner_email`, an optional `slug`, an optional collection `nanoid`, an optional
-`draft` boolean (`true` by default), an optional `public` boolean (`false` by
-default) and an optional `items` list. Write `draft: false` to publish;
-omitting the field makes the collection a draft. Write `public: true` to make a
-published collection visible to every user. An item is a content node slug or
+`draft` boolean (`true` by default), an optional `visibility` string (`private`
+by default, or `shared`, or `public`), an optional `shared_with` list of emails
+and an optional `items` list. Write `draft: false` to publish; omitting the
+field makes the collection a draft. `visibility: public` makes a published
+collection visible to every user; `visibility: shared` makes it visible to the
+users listed in `shared_with`. The sync resolves those emails to existing users
+and replaces the share list on every import. An item is a content node slug or
 a content node nanoid; the endpoint resolves it to the nanoid it
 stores. A bare value that matches both is read as a nanoid, so the result does
 not depend on the corpus. An unknown reference and two references to the same
@@ -192,17 +201,18 @@ the owner only when the target carries an email too.
 ## MCP
 
 `semanticSearch` accepts `collection_nanoid`, `collection_slug` or
-`collection_url`, at most one. A nanoid and a URL resolve public published
-collections for every user; a private or draft collection resolves only for its
-owner. A slug is resolved for the token owner. The scope expands a book root to
-its chapters. An empty collection returns an empty result with a `next_step`;
-an unknown reference is a validation error.
+`collection_url`, at most one. A nanoid and a URL resolve any collection
+`can_view_collection` allows the token owner: own collections, shared
+collections and public published collections. A slug is resolved for the token
+owner. The scope expands a book root to its chapters. An empty collection
+returns an empty result with a `next_step`; an unknown reference is a validation
+error.
 
-`listCollections` lists the token owner's collections and the public published
-collections of other users, with their nanoid, slug, title, `draft`, `public`,
-owner display name, `is_owner`, item count and URL. `readCollection` returns the
-collection with its `draft` and `public` flags, its items and its body converted
-to text with `html-to-text`, paginated with `offset` and `next_offset`.
+`listCollections` lists the collections the token owner may see, with their
+nanoid, slug, title, `draft`, `visibility`, owner display name, `is_owner`,
+item count and URL. `readCollection` returns the collection with its `draft`
+and `visibility` fields, its items and its body converted to text with
+`html-to-text`, paginated with `offset` and `next_offset`.
 
 ## Stable document links
 

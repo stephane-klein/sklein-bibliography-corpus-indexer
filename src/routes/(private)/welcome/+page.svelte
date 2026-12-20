@@ -106,7 +106,7 @@
                                     </h3>
                                     <CollectionStateBadge
                                         draft={collection.draft}
-                                        isPublic={collection.public}
+                                        visibility={collection.visibility}
                                     />
                                 </div>
                                 <p class="text-xs text-gray-500 mt-1 mb-0">

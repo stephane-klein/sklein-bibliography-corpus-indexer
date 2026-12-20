@@ -351,9 +351,10 @@ scope and as a readable page.
 `semanticSearch` accepts `collection_nanoid`, `collection_slug` or
 `collection_url`. The resolver lives in
 `src/lib/server/mcp/collection-reference.js`; the pure parsing and building
-functions live in `src/lib/server/mcp/collection-url.js`. A private or draft
-collection resolves only for its owner; a public published collection resolves
-for every user, whatever the reference form. The scope resolves the
+functions live in `src/lib/server/mcp/collection-url.js`. Any collection
+`can_view_collection` allows the token owner resolves, whatever the reference
+form: own collections, shared collections and public published collections. The
+scope resolves the
 collection items by stable slug, then expands each root to its whole subtree, so
 a book collection also searches its chapters. The node ids are passed to
 `searchDocuments()` as `nodeIds` and become an `n.id = ANY(...)` filter on the
@@ -364,14 +365,15 @@ reference is a validation error. The `filters.collection` object echoes the
 resolved nanoid, slug, title and URL.
 
 `listCollections` takes `limit` (default 50, max 200), `offset` and `purpose`.
-It lists the token owner's collections and the public published collections of
-other users, with `nanoid`, `slug`, `title`, `draft`, `public`,
-`owner_display_name`, `is_owner`, `item_count`, `updated_at` and `url`.
+It lists the collections the token owner may see: own collections, shared
+collections and public published collections, with `nanoid`, `slug`, `title`,
+`draft`, `visibility`, `owner_display_name`, `is_owner`, `item_count`,
+`updated_at` and `url`.
 
 `readCollection` takes one collection reference, `offset`, `maxCharacters` and
-`purpose`. It returns the collection with its `draft` and `public` flags, its
-items and its body converted from HTML to text with `html-to-text`. The body is
-paginated: when `next_offset` is not null, the agent calls the tool again. A
+`purpose`. It returns the collection with its `draft` and `visibility` fields,
+its items and its body converted from HTML to text with `html-to-text`. The body
+is paginated: when `next_offset` is not null, the agent calls the tool again. A
 document that disappeared from the corpus keeps its slug and has
 `available=false`.
 

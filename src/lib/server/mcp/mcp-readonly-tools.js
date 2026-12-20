@@ -391,10 +391,10 @@ export async function createMcpReadonlyServer({ context }) {
                 annotations: TOOL_ANNOTATIONS,
                 _meta: TOOL_META,
                 description:
-                    "List the collections owned by the token user and the public collections of other users, " +
-                    "with their nanoid, slug, title, owner, draft and public flags, item count and URL. " +
-                    "Use it to discover a collection reference for semanticSearch or readCollection. " +
-                    "The list is paginated with limit and offset.",
+                    "List the collections the token user can see: their own collections, collections shared with " +
+                    "them and public collections, with their nanoid, slug, title, owner, draft and visibility " +
+                    "fields, item count and URL. Use it to discover a collection reference for semanticSearch " +
+                    "or readCollection. The list is paginated with limit and offset.",
                 inputSchema: {
                     type: "object",
                     properties: {
@@ -1147,7 +1147,7 @@ async function handleReadCollection(args, context, server, clientSessionId) {
                 slug: page.collection.slug,
                 title: page.collection.title,
                 draft: page.collection.draft,
-                public: page.collection.public,
+                visibility: page.collection.visibility,
                 owner: page.collection.owner_display_name,
                 url: collectionUrl(context.origin, page.collection),
             },

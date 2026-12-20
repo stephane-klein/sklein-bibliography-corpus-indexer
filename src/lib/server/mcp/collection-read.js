@@ -15,7 +15,7 @@ export async function listUserCollections(userId, { limit, offset }) {
                c.slug,
                c.title,
                c.draft,
-               c.public,
+               c.visibility,
                u.display_name AS owner_display_name,
                (c.owner_user_id = ${userId}) AS is_owner,
                count(ci.node_nanoid)::int AS item_count,
@@ -23,8 +23,7 @@ export async function listUserCollections(userId, { limit, offset }) {
           FROM collections c
           JOIN users u ON u.id = c.owner_user_id
           LEFT JOIN collection_items ci ON ci.collection_id = c.id
-         WHERE c.owner_user_id = ${userId}
-            OR (NOT c.draft AND c.public)
+         WHERE can_view_collection(c.id, ${userId})
          GROUP BY c.id, u.display_name
          ORDER BY c.title, c.nanoid
          LIMIT ${limit} OFFSET ${offset}

@@ -60,6 +60,10 @@ Default user (see [`./sqls/seeds/00002_users.sql`](./sqls/seeds/00002_users.sql)
 - email: `alice@example.com`
 - password: `password123`
 
+Five extra demo accounts exist for testing collection sharing:
+`bob@example.com`, `carol@example.com`, `dave@example.com`,
+`erin@example.com` and `frank@example.com`, all with the password `password123`.
+
 To send a test email, run `mise run send-test-mail`. Mailpit captures all the
 emails it sends: run `pitchfork proxy status` to get its URL.
 

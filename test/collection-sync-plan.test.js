@@ -11,7 +11,8 @@ function upsertItem(overrides) {
         nanoid: undefined,
         title: "Démocratie",
         draft: true,
-        public: false,
+        visibility: "private",
+        sharedUserIds: [],
         body_html: "<p>Body</p>",
         items: [],
         ...overrides,
@@ -66,27 +67,59 @@ test("updates an existing collection and diffs its items", () => {
     assert.deepEqual(plan.summary, { created: 0, updated: 1, deleted: 0, itemsAdded: 1, itemsRemoved: 1 });
 });
 
-test("stores the draft and public flags on insert and update", () => {
+test("stores the draft and visibility values on insert and update", () => {
     const insertPlan = planCollectionSync({
-        upsertItems: [upsertItem({ draft: false, public: true })],
+        upsertItems: [upsertItem({ draft: false, visibility: "public" })],
         deleteTargets: [],
         existingCollections: [],
         existingItems: [],
     });
     const updatePlan = planCollectionSync({
-        upsertItems: [upsertItem({ draft: false, public: true })],
+        upsertItems: [upsertItem({ draft: false, visibility: "public" })],
         deleteTargets: [],
         existingCollections: [existingCollection()],
         existingItems: [],
     });
 
     assert.equal(insertPlan.collectionInserts[0].draft, false);
-    assert.equal(insertPlan.collectionInserts[0].public, true);
+    assert.equal(insertPlan.collectionInserts[0].visibility, "public");
     assert.equal(updatePlan.collectionUpdates[0].draft, false);
-    assert.equal(updatePlan.collectionUpdates[0].public, true);
+    assert.equal(updatePlan.collectionUpdates[0].visibility, "public");
 });
 
-test("defaults the draft flag to true and the public flag to false", () => {
+test("plans share inserts on a new collection", () => {
+    const plan = planCollectionSync({
+        upsertItems: [upsertItem({ visibility: "shared", sharedUserIds: ["user-2", "user-3"] })],
+        deleteTargets: [],
+        existingCollections: [],
+        existingItems: [],
+        existingShares: [],
+    });
+
+    assert.deepEqual(plan.shareInserts, [
+        { collectionKey: "user-1\u0000democratie", userId: "user-2" },
+        { collectionKey: "user-1\u0000democratie", userId: "user-3" },
+    ]);
+    assert.deepEqual(plan.shareDeletes, []);
+});
+
+test("diffs the share list of an existing collection", () => {
+    const plan = planCollectionSync({
+        upsertItems: [upsertItem({ visibility: "shared", sharedUserIds: ["user-2", "user-4"] })],
+        deleteTargets: [],
+        existingCollections: [existingCollection()],
+        existingItems: [],
+        existingShares: [
+            { collection_id: 1, user_id: "user-2" },
+            { collection_id: 1, user_id: "user-3" },
+        ],
+    });
+
+    assert.deepEqual(plan.shareInserts, [{ collectionId: 1, userId: "user-4" }]);
+    assert.deepEqual(plan.shareDeletes, [{ collectionId: 1, userId: "user-3" }]);
+});
+
+test("defaults draft to true and visibility to private", () => {
     const omitted = validateCollectionSync({
         upsert: [
             {
@@ -103,15 +136,45 @@ test("defaults the draft flag to true and the public flag to false", () => {
                 slug: "democratie",
                 title: "Démocratie",
                 draft: false,
-                public: true,
+                visibility: "shared",
+                shared_with: [" Bob@Example.com "],
             },
         ],
     });
 
     assert.equal(omitted.upsert[0].draft, true);
-    assert.equal(omitted.upsert[0].public, false);
+    assert.equal(omitted.upsert[0].visibility, "private");
+    assert.deepEqual(omitted.upsert[0].shared_with, []);
     assert.equal(published.upsert[0].draft, false);
-    assert.equal(published.upsert[0].public, true);
+    assert.equal(published.upsert[0].visibility, "shared");
+    assert.deepEqual(published.upsert[0].shared_with, ["bob@example.com"]);
+});
+
+test("rejects an unknown visibility, duplicate shared emails and the owner email", () => {
+    const base = {
+        owner_email: "owner@example.com",
+        slug: "democratie",
+        title: "Démocratie",
+    };
+
+    assert.throws(
+        () => validateCollectionSync({ upsert: [{ ...base, visibility: "friends" }] }),
+        (error) => error instanceof SyncError && error.status === 422,
+    );
+    assert.throws(
+        () =>
+            validateCollectionSync({
+                upsert: [{ ...base, shared_with: ["bob@example.com", "Bob@Example.com"] }],
+            }),
+        (error) => error instanceof SyncError && error.status === 422,
+    );
+    assert.throws(
+        () =>
+            validateCollectionSync({
+                upsert: [{ ...base, shared_with: ["owner@example.com"] }],
+            }),
+        (error) => error instanceof SyncError && error.status === 422,
+    );
 });
 
 test("renames a collection found by nanoid when the slug changes", () => {

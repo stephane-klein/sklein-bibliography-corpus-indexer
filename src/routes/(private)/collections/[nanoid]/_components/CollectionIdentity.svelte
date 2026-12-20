@@ -3,7 +3,7 @@
     import CollectionStateBadge from "#lib/client/CollectionStateBadge.svelte";
     import HelpTip from "#lib/client/HelpTip.svelte";
 
-    let { nanoid, ownerName, draft, isPublic, createdLabel, updatedLabel } = $props();
+    let { nanoid, ownerName, draft, visibility, isOwner, sharedWith, createdLabel, updatedLabel } = $props();
 
     let state = $state("idle");
 
@@ -27,7 +27,7 @@
         <span class="visibility">
             <CollectionStateBadge
                 {draft}
-                {isPublic}
+                {visibility}
             />
             <HelpTip
                 id="collection-visibility-help"
@@ -90,6 +90,12 @@
     {#if draft}
         <p class="draft-note">{m.collection_draft_visibility_note()}</p>
     {/if}
+    {#if isOwner && visibility === "shared" && sharedWith.length > 0}
+        <p class="shared-with">
+            {m.collection_shared_with_label()}
+            {sharedWith.map((user) => `${user.display_name} (${user.email})`).join(", ")}
+        </p>
+    {/if}
 </div>
 
 <style>
@@ -121,6 +127,11 @@
     .draft-note {
         margin: 0;
         color: #92400e;
+    }
+
+    .shared-with {
+        margin: 0;
+        color: #4b5563;
     }
 
     .badge {

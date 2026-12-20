@@ -103,10 +103,13 @@ collections/
 `config.yaml` holds `title`, `owner_email`, an optional `slug` (the directory
 name by default), an optional collection `nanoid` (to rename the slug without
 creating a new collection), an optional `draft` boolean (`true` by default), an
-optional `public` boolean (`false` by default) and an optional `items` list.
+optional `visibility` string (`private` by default, or `shared`, or `public`),
+an optional `shared_with` list of user emails and an optional `items` list.
 `draft: false` publishes the collection; omitting the field makes it a draft and
-only its owner can see it. `public: true` makes a published collection visible
-to every signed-in user. An item is a content node
+only its owner can see it. `visibility: public` makes a published collection
+visible to every signed-in user; `visibility: shared` makes it visible to the
+users listed in `shared_with`. An unknown shared email stops the import. An item
+is a content node
 slug or a content node nanoid; the sync endpoint resolves it and stores the
 nanoid. `body.html` is required and limited to 262144 bytes.
 

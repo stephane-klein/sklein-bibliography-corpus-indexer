@@ -42,7 +42,8 @@ test("loads a collection with the folder name as the default slug", async () => 
         assert.equal(collection.ownerEmail, "owner@example.com");
         assert.equal(collection.nanoid, null);
         assert.equal(collection.draft, true);
-        assert.equal(collection.public, false);
+        assert.equal(collection.visibility, "private");
+        assert.deepEqual(collection.sharedWith, []);
         assert.deepEqual(collection.items, ["books/democratie", "single-document-texts/nash"]);
         assert.match(collection.bodyHtml, /Nash/);
     });
@@ -93,32 +94,68 @@ test("rejects a draft that is not a boolean", async () => {
     });
 });
 
-test("reads public true from config.yaml", async () => {
+test("reads the visibility and shared emails from config.yaml", async () => {
     await withFixture(async (root) => {
         await writeCollection(
             root,
             "democratie",
-            "title: Démocratie\nowner_email: owner@example.com\ndraft: false\npublic: true\n",
+            "title: Démocratie\nowner_email: owner@example.com\ndraft: false\nvisibility: shared\nshared_with:\n  - bob@example.com\n  - Carol@Example.com\n",
             "<p>Body</p>",
         );
 
         const [collection] = await loadCollections(join(root, "collections"));
 
         assert.equal(collection.draft, false);
-        assert.equal(collection.public, true);
+        assert.equal(collection.visibility, "shared");
+        assert.deepEqual(collection.sharedWith, ["bob@example.com", "Carol@Example.com"]);
     });
 });
 
-test("rejects a public flag that is not a boolean", async () => {
+test("rejects an unknown visibility", async () => {
     await withFixture(async (root) => {
         await writeCollection(
             root,
             "democratie",
-            'title: Démocratie\nowner_email: owner@example.com\npublic: "yes"\n',
+            "title: Démocratie\nowner_email: owner@example.com\nvisibility: friends\n",
             "<p>Body</p>",
         );
 
-        await assert.rejects(() => loadCollections(join(root, "collections")), /public must be a boolean/);
+        await assert.rejects(
+            () => loadCollections(join(root, "collections")),
+            /visibility must be private, shared or public/,
+        );
+    });
+});
+
+test("rejects malformed shared emails", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\nshared_with:\n  - not-an-email\n",
+            "<p>Body</p>",
+        );
+
+        await assert.rejects(
+            () => loadCollections(join(root, "collections")),
+            /shared_with must be a list of email addresses/,
+        );
+    });
+});
+
+test("rejects duplicate shared emails", async () => {
+    await withFixture(async (root) => {
+        await writeCollection(
+            root,
+            "democratie",
+            "title: Démocratie\nowner_email: owner@example.com\nshared_with:\n  - bob@example.com\n  - Bob@example.com\n",
+            "<p>Body</p>",
+        );
+
+        await assert.rejects(
+            () => loadCollections(join(root, "collections")),
+            /shared_with must not contain duplicates/,
+        );
     });
 });
 

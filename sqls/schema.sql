@@ -344,7 +344,8 @@ CREATE TABLE collections (
     slug          TEXT NOT NULL CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
     title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
     draft         BOOLEAN NOT NULL DEFAULT true,
-    public        BOOLEAN NOT NULL DEFAULT false,
+    visibility    TEXT NOT NULL DEFAULT 'private'
+        CHECK (visibility IN ('private', 'shared', 'public')),
     body_html     TEXT NOT NULL DEFAULT ''
         CHECK (octet_length(body_html) <= 262144),
     body_js       TEXT NOT NULL DEFAULT ''
@@ -360,8 +361,8 @@ COMMENT ON COLUMN collections.slug IS
     'Human-readable segment, unique per owner.';
 COMMENT ON COLUMN collections.draft IS
     'When true, only the owner can list, read or scope a search with the collection.';
-COMMENT ON COLUMN collections.public IS
-    'When true and draft is false, every signed-in user can see the collection in the web interface and through MCP.';
+COMMENT ON COLUMN collections.visibility IS
+    'private: owner only; shared: owner and collection_shares; public: every signed-in user. Ignored while draft is true.';
 COMMENT ON COLUMN collections.body_html IS
     'HTML body imported by the admin CLI; stored as-is and rendered under the application CSP.';
 COMMENT ON COLUMN collections.body_js IS
@@ -382,6 +383,18 @@ COMMENT ON COLUMN collection_items.node_nanoid IS
     'Content node nanoid, pinned by assign-nanoids; no foreign key because hierarchical_content_nodes is unlogged.';
 
 CREATE INDEX idx_collection_items_node ON collection_items (node_nanoid);
+
+CREATE TABLE collection_shares (
+    collection_id BIGINT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (collection_id, user_id)
+);
+
+COMMENT ON TABLE collection_shares IS
+    'Users a shared collection is visible to; only active when the collection is published and visibility = shared.';
+
+CREATE INDEX idx_collection_shares_user ON collection_shares (user_id);
 
 -- trigger_collections_before_update_set_updated_at() is defined in sqls/functions.sql.
 CREATE TRIGGER collections_set_updated_at

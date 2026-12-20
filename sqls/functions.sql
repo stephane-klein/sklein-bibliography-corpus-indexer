@@ -937,8 +937,9 @@ COMMENT ON FUNCTION put_query_embeddings(JSONB)
     IS 'Inserts the given query embedding cache rows in one statement; existing keys are kept.';
 
 -- Tells whether a viewer may see a collection. The owner always sees it; other
--- users see a published public collection. A future share table joins the
--- condition here, so every list, page and MCP query keeps one rule.
+-- users see a published public collection, or a published shared collection
+-- when they appear in collection_shares. Every list, page and MCP query uses
+-- this single rule.
 CREATE OR REPLACE FUNCTION can_view_collection(
     _collection_id BIGINT,
     _viewer_user_id TEXT
@@ -953,13 +954,27 @@ AS $$
          WHERE c.id = _collection_id
            AND (
                c.owner_user_id = _viewer_user_id
-               OR (NOT c.draft AND c.public)
+               OR (
+                   NOT c.draft
+                   AND (
+                       c.visibility = 'public'
+                       OR (
+                           c.visibility = 'shared'
+                           AND EXISTS (
+                               SELECT 1
+                                 FROM collection_shares s
+                                WHERE s.collection_id = c.id
+                                  AND s.user_id = _viewer_user_id
+                           )
+                       )
+                   )
+               )
            )
     );
 $$;
 
 COMMENT ON FUNCTION can_view_collection(BIGINT, TEXT)
-    IS 'Tells whether a viewer may see a collection: its owner, or any user when the collection is published and public.';
+    IS 'Tells whether a viewer may see a collection: its owner, any user when it is published and public, or a user listed in collection_shares when it is published and shared.';
 
 -- Returns one collection page as a single JSONB document: the collection, its
 -- owner display name, and its items ordered by title. A collection the viewer
@@ -987,7 +1002,8 @@ AS $$
             c.slug,
             c.title,
             c.draft,
-            c.public,
+            c.visibility,
+            c.owner_user_id,
             c.body_html,
             (c.body_js <> '') AS has_script,
             to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -1033,7 +1049,23 @@ AS $$
                 'slug', c.slug,
                 'title', c.title,
                 'draft', c.draft,
-                'public', c.public,
+                'visibility', c.visibility,
+                'is_owner', c.owner_user_id = _viewer_user_id,
+                'shared_with', CASE
+                    WHEN c.owner_user_id = _viewer_user_id THEN COALESCE((
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'email', shared_user.email,
+                                'display_name', shared_user.display_name
+                            )
+                            ORDER BY shared_user.display_name, shared_user.email
+                        )
+                          FROM collection_shares s
+                          JOIN users shared_user ON shared_user.id = s.user_id
+                         WHERE s.collection_id = c.id
+                    ), '[]'::jsonb)
+                    ELSE '[]'::jsonb
+                END,
                 'body_html', c.body_html,
                 'has_script', c.has_script,
                 'created_at', c.created_at,
@@ -1062,7 +1094,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_collection_page_data(TEXT, TEXT)
-    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. The collection is present only when can_view_collection allows the viewer. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
+    IS 'Returns one collection page as a JSONB document: the collection, its owner display name, and its items ordered by title. The collection is present only when can_view_collection allows the viewer. shared_with lists the shared users only for the owner. Items are stored by node nanoid; a missing node keeps its nanoid and has available=false.';
 
 -- Returns the /collections/ index page as one JSONB document: a page of
 -- collections with their owner and item count, plus the pagination bounds.
@@ -1091,7 +1123,7 @@ AS $$
             c.slug,
             c.title,
             c.draft,
-            c.public,
+            c.visibility,
             u.display_name AS owner_display_name,
             count(ci.node_nanoid)::int AS item_count,
             c.created_at,
@@ -1118,7 +1150,7 @@ AS $$
             f.slug,
             f.title,
             f.draft,
-            f.public,
+            f.visibility,
             f.owner_display_name,
             f.item_count,
             to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,

@@ -34,6 +34,22 @@ export async function PUT(event) {
             throw new SyncError(422, `unknown owner email: ${missing.join(", ")}`);
         }
 
+        const sharedEmails = [...new Set(upsert.flatMap((item) => item.shared_with))];
+        const sharedUsers =
+            sharedEmails.length === 0
+                ? []
+                : await sql`
+                      SELECT id, lower(email) AS email
+                        FROM users
+                       WHERE lower(email) = ANY(${sharedEmails}::text[])
+                  `;
+        const userIdBySharedEmail = new Map(sharedUsers.map((row) => [row.email, row.id]));
+        const unknownSharedEmails = sharedEmails.filter((email) => !userIdBySharedEmail.has(email));
+
+        if (unknownSharedEmails.length > 0) {
+            throw new SyncError(422, `unknown shared email: ${unknownSharedEmails.join(", ")}`);
+        }
+
         // A config lists a node by slug or by nanoid. The stored reference is the
         // nanoid, which assign-nanoids pins in the source across a re-import.
         const references = [...new Set(upsert.flatMap((item) => item.items))];
@@ -61,7 +77,12 @@ export async function PUT(event) {
                 throw new SyncError(422, `items of ${item.slug} resolve to the same node: ${pairs}`);
             }
 
-            return { ...item, ownerUserId: userIdByEmail.get(item.owner_email), items: nanoids };
+            return {
+                ...item,
+                ownerUserId: userIdByEmail.get(item.owner_email),
+                items: nanoids,
+                sharedUserIds: item.shared_with.map((email) => userIdBySharedEmail.get(email)),
+            };
         });
         const targets = deleteTargets.map((item) => ({
             ...item,
@@ -95,11 +116,20 @@ export async function PUT(event) {
                         FROM collection_items
                        WHERE collection_id IN ${sql(collectionIds)}
                   `;
+        const existingShares =
+            collectionIds.length === 0
+                ? []
+                : await sql`
+                      SELECT collection_id, user_id
+                        FROM collection_shares
+                       WHERE collection_id IN ${sql(collectionIds)}
+                  `;
         const plan = planCollectionSync({
             upsertItems,
             deleteTargets: targets,
             existingCollections,
             existingItems,
+            existingShares,
         });
         const updateByKey = new Map(plan.collectionUpdates.map((row) => [row.key, row]));
         const insertByKey = new Map(plan.collectionInserts.map((row) => [row.key, row]));
@@ -122,7 +152,7 @@ export async function PUT(event) {
                             slug: item.slug,
                             nanoid: update?.nanoid ?? insert?.nanoid ?? null,
                             draft: item.draft,
-                            public: item.public,
+                            visibility: item.visibility,
                             url: null,
                             action: update ? "updated" : "created",
                         };
@@ -141,7 +171,7 @@ export async function PUT(event) {
                        SET slug = ${row.slug},
                            title = ${row.title},
                            draft = ${row.draft},
-                           public = ${row.public},
+                           visibility = ${row.visibility},
                            body_html = ${row.bodyHtml},
                            body_js = ${row.bodyJs}
                      WHERE id = ${row.id}
@@ -155,7 +185,7 @@ export async function PUT(event) {
                         nanoid,
                         title,
                         draft,
-                        public,
+                        visibility,
                         body_html,
                         body_js
                     )
@@ -165,7 +195,7 @@ export async function PUT(event) {
                         COALESCE(${row.nanoid}, generate_nanoid(10)),
                         ${row.title},
                         ${row.draft},
-                        ${row.public},
+                        ${row.visibility},
                         ${row.bodyHtml},
                         ${row.bodyJs}
                     )
@@ -211,6 +241,38 @@ export async function PUT(event) {
                 `;
             }
 
+            const shareInsertRows = plan.shareInserts.map((row) => ({
+                collection_id: row.collectionId ?? insertedByKey.get(row.collectionKey).id,
+                user_id: row.userId,
+            }));
+            const shareDeleteRows = plan.shareDeletes.map((row) => ({
+                collection_id: row.collectionId,
+                user_id: row.userId,
+            }));
+
+            if (shareDeleteRows.length > 0) {
+                await tx`
+                    DELETE FROM collection_shares cs
+                     USING jsonb_to_recordset(${tx.json(shareDeleteRows)}::jsonb)
+                           AS x(collection_id bigint, user_id text)
+                     WHERE cs.collection_id = x.collection_id
+                       AND cs.user_id = x.user_id
+                `;
+            }
+
+            if (shareInsertRows.length > 0) {
+                await tx`
+                    INSERT INTO collection_shares (
+                        collection_id,
+                        user_id
+                    )
+                    SELECT x.collection_id, x.user_id
+                      FROM jsonb_to_recordset(${tx.json(shareInsertRows)}::jsonb)
+                           AS x(collection_id bigint, user_id text)
+                    ON CONFLICT (collection_id, user_id) DO NOTHING
+                `;
+            }
+
             const collections = upsertItems.map((item) => {
                 const key = collectionKey(item.ownerUserId, item.slug);
                 const update = updateByKey.get(key);
@@ -220,7 +282,7 @@ export async function PUT(event) {
                         slug: update.slug,
                         nanoid: update.nanoid,
                         draft: update.draft,
-                        public: update.public,
+                        visibility: update.visibility,
                         action: "updated",
                     };
                 }
@@ -231,7 +293,7 @@ export async function PUT(event) {
                     slug: inserted.slug,
                     nanoid: inserted.nanoid,
                     draft: item.draft,
-                    public: item.public,
+                    visibility: item.visibility,
                     action: "created",
                 };
             });
