@@ -23,15 +23,21 @@ proxy_url=$(
 )
 
 if [ -n "$proxy_url" ]; then
-    echo "${proxy_url%/}/rustfs/console/"
-    exit 0
+    url="${proxy_url%/}/rustfs/console/"
+else
+    port=$(podman compose port rustfs 9001 2>/dev/null | awk -F: 'NF {print $NF}')
+
+    if [ -z "$port" ]; then
+        echo "RustFS console is not running" >&2
+        exit 1
+    fi
+
+    url="http://127.0.0.1:${port}/rustfs/console/"
 fi
 
-port=$(podman compose port rustfs 9001 2>/dev/null | awk -F: 'NF {print $NF}')
+login="${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY:-sklein-corpus}"
+password="${SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY:-change-me-rustfs-dev-secret}"
 
-if [ -z "$port" ]; then
-    echo "RustFS console is not running" >&2
-    exit 1
-fi
-
-echo "http://127.0.0.1:${port}/rustfs/console/"
+echo "$url"
+echo "Login: $login"
+echo "Password: $password"

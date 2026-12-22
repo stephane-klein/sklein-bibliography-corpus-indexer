@@ -46,9 +46,10 @@ daemon's `rustfs` hostname, at `/rustfs/console/`. For example:
 `https://rustfs.pipeline-import-books.<project>.<tld>/rustfs/console/`.
 The S3 API stays on loopback and is never exposed by the proxy. Run
 `pitchfork proxy status` to see the exact hostname, or
-`mise run rustfs-console-url` which prints the proxy console URL for the
-current worktree and falls back to the loopback console URL. The console
-credentials are the development access key and secret in `compose.yaml`.
+`mise run rustfs-console-url` which prints the proxy console URL, login and
+password for the current worktree and falls back to the loopback console URL.
+The console credentials are the development access key and secret in
+`compose.yaml`.
 
 Signing in to the proxy console requires Pitchfork 2.41.0 or later, which
 supports `proxy_host_header = "routed"` on the daemon. Pitchfork 2.39.0 ignores
@@ -63,7 +64,7 @@ you start the webapp another way.
 # Start the full development stack.
 $ pitchfork start
 
-# Print the console URL (proxy URL when available, else loopback).
+# Print the console URL and credentials (proxy URL when available, else loopback).
 $ mise run rustfs-console-url
 
 # List the stable Pitchfork hostnames and their state.

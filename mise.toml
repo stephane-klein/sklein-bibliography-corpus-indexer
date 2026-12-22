@@ -149,7 +149,7 @@ description = "Upload fixtures/pages, or the given folder, to the local RustFS p
 run = "scripts/upload-dev-pages.sh"
 
 [tasks.rustfs-console-url]
-description = "Print the RustFS console URL, preferring the Pitchfork proxy"
+description = "Print the RustFS console URL and development credentials, preferring the Pitchfork proxy"
 run = "scripts/rustfs-console-url.sh"
 
 [tasks.test-rustfs]

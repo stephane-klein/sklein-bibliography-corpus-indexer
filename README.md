@@ -504,7 +504,7 @@ health endpoint, then `src/ensure-bucket.js` creates the buckets and uploads
 `books/<book-slug>/<file-name>`.
 
 ```bash
-# Console URL (Pitchfork proxy when available). The credentials are in compose.yaml.
+# Console URL and development credentials (Pitchfork proxy when available).
 $ mise run rustfs-console-url
 
 # Create the bucket without starting the whole stack.
