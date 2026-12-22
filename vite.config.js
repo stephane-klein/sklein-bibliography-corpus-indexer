@@ -42,6 +42,8 @@ const config = {
                     "form-action": ["self"],
                 },
             },
+            experimental: { remoteFunctions: true },
+            compilerOptions: { experimental: { async: true } },
         }),
         paraglideVitePlugin({
             project: "./project.inlang",
