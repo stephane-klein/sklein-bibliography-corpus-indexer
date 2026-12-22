@@ -1066,6 +1066,44 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/{id}/confirm": {
+                post: {
+                    summary: "Confirm a slug conflict and continue the import (admin)",
+                    description:
+                        "Confirms the readable title slug conflict of an import in waiting_confirmation, stores slug_confirmed_at and schedules the next handled stage.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    responses: {
+                        200: {
+                            description: "Slug conflict confirmed",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    confirmed: { type: "boolean" },
+                                                    state: { type: "string" },
+                                                    next_stage: { type: "string", nullable: true },
+                                                    job_id: { type: "string", nullable: true },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                    },
+                },
+            },
             "/api/v1/admin/model-prices/refresh": {
                 post: {
                     summary: "Queue a model prices refresh (admin)",

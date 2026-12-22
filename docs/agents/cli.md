@@ -159,7 +159,8 @@ that case.
 `--no-markdown-clean`, `--pause-at <stage>` and `--batch` / `--no-batch` set the
 per-import options; `--watch` follows the import until it stops.
 `beta import list` prints the imports page. `beta import show <id> [--watch]`
-prints the import, its stages, artifacts and cost.
+prints the import, its stages, artifacts and cost. `beta import confirm <id>`
+confirms a readable slug conflict and continues the import.
 
 They use the usual `--url` and `--token` options, which need the admin token.
 The `beta` namespace is temporary and will be removed with the

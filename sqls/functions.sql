@@ -5169,6 +5169,48 @@ $$;
 COMMENT ON FUNCTION fail_import_stage(BIGINT, TEXT, TEXT)
     IS 'Marks the given import stage failed and stores the truncated error on the stage and on the import. Sets imports.state = failed and finished_at. Returns JSONB {ok, state, stage, error}. The worker job remains responsible for retry attempts.';
 
+-- Confirms a readable title slug conflict and continues the pipeline from the
+-- stage after metadata. Returns {ok:false, reason} when the import is not
+-- waiting for confirmation.
+CREATE OR REPLACE FUNCTION confirm_import_slug(
+    _import_id BIGINT,
+    _handled_stages TEXT[] DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_scheduled JSONB;
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.state <> 'waiting_confirmation' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_waiting_confirmation');
+    END IF;
+
+    IF v_import.slug_conflict_root_nanoid IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'no_slug_conflict');
+    END IF;
+
+    UPDATE imports
+       SET slug_confirmed_at = now(),
+           last_error = NULL
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    v_scheduled := schedule_next_import_stage(_import_id, 1::smallint, _handled_stages);
+
+    RETURN v_scheduled || jsonb_build_object('confirmed', true);
+END;
+$$;
+
+COMMENT ON FUNCTION confirm_import_slug(BIGINT, TEXT[])
+    IS 'Confirms the slug conflict of one import in waiting_confirmation, sets slug_confirmed_at and calls schedule_next_import_stage after metadata (position 1) with the handled stages. Returns {ok:false, reason} when the import is not waiting_confirmation or has no conflict.';
+
 -- Returns one page of imports as a JSONB document with total and imports.
 CREATE OR REPLACE FUNCTION get_imports_page_data(
     _limit INT DEFAULT 50,

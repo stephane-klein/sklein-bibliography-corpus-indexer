@@ -49,6 +49,9 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
 - `fail_import_stage(_import_id, _stage, _error)`: marks the stage and import
   `failed` with the truncated error. The job queue handles retries and calls
   `start_import_stage` again on the same attempt.
+- `confirm_import_slug(_import_id, _handled_stages)`: confirms a readable slug
+  conflict in `waiting_confirmation`, sets `slug_confirmed_at`, clears the
+  error and schedules the next handled stage after metadata.
 - `import_stage_position(_stage)`: returns the fixed stage order.
 
 Stage transitions ack the job `import.stage` with payload
@@ -81,8 +84,19 @@ stage prefix forces the stage to run again.
 - `GET /api/v1/admin/imports` lists imports (`page_size`, `offset`).
 - `GET /api/v1/admin/imports/<id>` returns the import, stages, cost totals and
   `has_active_job`.
+- `POST /api/v1/admin/imports/<id>/confirm` confirms a readable slug conflict
+  and continues the pipeline.
 - CLI commands: `beta import create <file>`, `beta import list`,
-  `beta import show <id> [--watch]`.
+  `beta import show <id> [--watch]`, `beta import confirm <id>`.
+
+## Slug conflict
+
+After metadata, `findSlugConflictRootNanoid` looks for another active import
+with the same `title_slug` and a different SHA-256, or a root content node with
+the same slug. When found, the metadata completion stores
+`slug_conflict_root_nanoid` and sets the import `waiting_confirmation` without
+a next job. `confirm` records `slug_confirmed_at` and schedules the next
+handled stage.
 
 ## Metadata stage
 

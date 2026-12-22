@@ -9,6 +9,7 @@ import { buildImportConfig, buildMetadataResult, dumpYaml, parseYaml, readMetada
 import { readEpubBook } from "./readers/epub.js";
 import { readPdfBook } from "./readers/pdf/index.js";
 import { importTitleSlug } from "./slug.js";
+import { findSlugConflictRootNanoid } from "./slug-conflict.js";
 
 const CONFIG_NAME = "config.yaml";
 const TOC_RAW_NAME = "toc.raw.yaml";
@@ -29,6 +30,7 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
     await checkpoint();
 
     const [configExists, tocExists] = await Promise.all([importObjectExists(configKey), importObjectExists(tocKey)]);
+    let prepared;
 
     if (configExists && tocExists) {
         const [configText, tocText] = await Promise.all([
@@ -43,61 +45,73 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
         }
 
         const parsed = readMetadataFromConfig(config, importRecord.root_nanoid);
-        const result = buildMetadataResult({
-            ...parsed,
+
+        prepared = {
+            title: parsed.title,
+            titleSlug: parsed.titleSlug,
+            rootSlug: parsed.rootSlug,
             toc: tocRaw.toc,
             cacheHit: true,
-        });
+            resultBase: parsed,
+        };
+    } else {
+        const reader = READERS.get(importRecord.source_content_type);
 
-        return {
-            cacheKey: cache.cacheKey,
-            artifactPrefix: cache.artifactPrefix,
-            result,
-            metadata: {
-                title: parsed.title,
-                title_slug: parsed.titleSlug,
-                root_slug: parsed.rootSlug,
-            },
+        if (!reader) {
+            throw new Error(`Unsupported source content type for metadata: ${importRecord.source_content_type}`);
+        }
+
+        const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
+        await checkpoint();
+
+        const book = await reader(sourceBytes, { fileName: importRecord.source_file_name });
+        await checkpoint();
+
+        const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
+        const title = (book.metadata.title ?? "").trim() || fallbackTitle;
+        const titleSlug = importTitleSlug(title);
+        const rootSlug = `${importRecord.root_nanoid}-${titleSlug}`;
+        const metadata = { ...book.metadata, title };
+        const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
+        const toc = book.toc.toc;
+        const tocRaw = { title, toc };
+
+        await writeImportObjectText(configKey, dumpYaml(config));
+        await checkpoint();
+        await writeImportObjectText(tocKey, dumpYaml(tocRaw));
+        await checkpoint();
+
+        prepared = {
+            title,
+            titleSlug,
+            rootSlug,
+            toc,
+            cacheHit: false,
+            resultBase: { ...metadata, titleSlug, rootSlug },
         };
     }
 
-    const reader = READERS.get(importRecord.source_content_type);
-
-    if (!reader) {
-        throw new Error(`Unsupported source content type for metadata: ${importRecord.source_content_type}`);
-    }
-
-    const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
-    await checkpoint();
-
-    const book = await reader(sourceBytes, { fileName: importRecord.source_file_name });
-    await checkpoint();
-
-    const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
-    const title = (book.metadata.title ?? "").trim() || fallbackTitle;
-    const titleSlug = importTitleSlug(title);
-    const rootSlug = `${importRecord.root_nanoid}-${titleSlug}`;
-    const metadata = { ...book.metadata, title };
-    const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
-    const toc = book.toc.toc;
-    const tocRaw = { title, toc };
-    const result = buildMetadataResult({
-        ...metadata,
-        titleSlug,
-        rootSlug,
-        toc,
-        cacheHit: false,
+    const conflictRootNanoid = await findSlugConflictRootNanoid({
+        importId: Number(importRecord.id),
+        titleSlug: prepared.titleSlug,
+        sourceSha256: importRecord.source_sha256,
     });
-
-    await writeImportObjectText(configKey, dumpYaml(config));
-    await checkpoint();
-    await writeImportObjectText(tocKey, dumpYaml(tocRaw));
-    await checkpoint();
+    const result = buildMetadataResult({
+        ...prepared.resultBase,
+        toc: prepared.toc,
+        cacheHit: prepared.cacheHit,
+        slugConflictRootNanoid: conflictRootNanoid,
+    });
 
     return {
         cacheKey: cache.cacheKey,
         artifactPrefix: cache.artifactPrefix,
         result,
-        metadata: { title, title_slug: titleSlug, root_slug: rootSlug },
+        metadata: {
+            title: prepared.title,
+            title_slug: prepared.titleSlug,
+            root_slug: prepared.rootSlug,
+            slug_conflict_root_nanoid: conflictRootNanoid,
+        },
     };
 }

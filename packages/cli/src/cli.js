@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
+import { runBetaImportConfirm } from "./beta-import-confirm.js";
 import { runBetaImportCreate } from "./beta-import-create.js";
 import { runBetaImportList } from "./beta-import-list.js";
 import { runBetaImportShow } from "./beta-import-show.js";
@@ -360,6 +361,18 @@ const cli = yargs(hideBin(process.argv))
             runBetaImportShow({
                 id: argv.id,
                 watch: argv.watch,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta import confirm <id>",
+        "Confirm a readable slug conflict and continue the import",
+        () => {},
+        handle((argv) =>
+            runBetaImportConfirm({
+                id: argv.id,
                 url: argv.url,
                 token: argv.token,
             }),

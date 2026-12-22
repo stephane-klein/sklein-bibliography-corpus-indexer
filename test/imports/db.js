@@ -6,6 +6,9 @@ import { generateId } from "../../src/lib/server/auth/index.js";
 
 const hasDatabase = Boolean(process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL);
 const { sql } = hasDatabase ? await import("../../src/lib/server/pg.js") : { sql: null };
+const { findSlugConflictRootNanoid } = hasDatabase
+    ? await import("../../src/lib/server/imports/slug-conflict.js")
+    : { findSlugConflictRootNanoid: null };
 
 class Rollback extends Error {}
 
@@ -389,6 +392,98 @@ test("create_import_with_stages_and_first_job enqueues the metadata job", { skip
 
         assert.equal(paused.data.state, "paused");
         assert.equal(paused.data.job_id, null);
+    });
+});
+
+test("metadata conflict stops in waiting_confirmation and confirm continues", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "conflict");
+        const first = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("conflict-first"),
+        });
+        const second = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("conflict-second"),
+        });
+
+        await startStage(tx, first.id, "metadata");
+        await completeStage(tx, first.id, "metadata", {
+            handledStages: ["metadata"],
+            title: "Same Title",
+            titleSlug: "same-title",
+            rootSlug: `${first.root_nanoid}-same-title`,
+        });
+
+        const conflictRootNanoid = await findSlugConflictRootNanoid(
+            {
+                importId: Number(second.id),
+                titleSlug: "same-title",
+                sourceSha256: sourceSha("conflict-second"),
+            },
+            { db: tx },
+        );
+        assert.equal(conflictRootNanoid, first.root_nanoid);
+
+        await startStage(tx, second.id, "metadata");
+        const completed = await completeStage(tx, second.id, "metadata", {
+            handledStages: ["metadata", "markdown"],
+            title: "Same Title",
+            titleSlug: "same-title",
+            rootSlug: `${second.root_nanoid}-same-title`,
+            conflict: conflictRootNanoid,
+        });
+
+        assert.equal(completed.state, "waiting_confirmation");
+        assert.equal(completed.next_stage, null);
+        assert.equal(completed.job_id, null);
+        assert.equal(completed.slug_conflict_root_nanoid, first.root_nanoid);
+
+        const [beforeConfirm] = await tx`
+            SELECT state, slug_conflict_root_nanoid, slug_confirmed_at
+              FROM imports
+             WHERE id = ${second.id}::bigint
+        `;
+        assert.equal(beforeConfirm.state, "waiting_confirmation");
+        assert.equal(beforeConfirm.slug_conflict_root_nanoid, first.root_nanoid);
+        assert.equal(beforeConfirm.slug_confirmed_at, null);
+
+        const [confirmed] = await tx.unsafe(
+            `SELECT confirm_import_slug(
+                _import_id => $1::bigint,
+                _handled_stages => $2::text[]
+            ) AS data`,
+            [second.id, ["metadata", "markdown"]],
+        );
+
+        assert.equal(confirmed.data.ok, true);
+        assert.equal(confirmed.data.confirmed, true);
+        assert.equal(confirmed.data.state, "pending");
+        assert.equal(confirmed.data.next_stage, "markdown");
+        assert.match(confirmed.data.job_id, /^\d+$/);
+
+        const [afterConfirm] = await tx`
+            SELECT state, slug_confirmed_at
+              FROM imports
+             WHERE id = ${second.id}::bigint
+        `;
+        assert.equal(afterConfirm.state, "pending");
+        assert.notEqual(afterConfirm.slug_confirmed_at, null);
+
+        const stages = await stageRows(tx, second.id);
+        assert.equal(stages[1].state, "skipped");
+        assert.equal(stages[1].result.reason, "handler_not_available");
+        assert.equal(stages[2].state, "pending");
+
+        const [again] = await tx.unsafe(
+            `SELECT confirm_import_slug(
+                _import_id => $1::bigint,
+                _handled_stages => $2::text[]
+            ) AS data`,
+            [second.id, ["metadata", "markdown"]],
+        );
+        assert.equal(again.data.ok, false);
+        assert.equal(again.data.reason, "import_not_waiting_confirmation");
     });
 });
 

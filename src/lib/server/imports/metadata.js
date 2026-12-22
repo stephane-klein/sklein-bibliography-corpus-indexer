@@ -58,6 +58,7 @@ export function buildMetadataResult({
     rootSlug,
     toc,
     cacheHit,
+    slugConflictRootNanoid = null,
 }) {
     return {
         title,
@@ -72,6 +73,7 @@ export function buildMetadataResult({
         toc_entries: countTocEntries(toc),
         artifacts: ["config.yaml", "toc.raw.yaml"],
         cache_hit: cacheHit,
+        slug_conflict_root_nanoid: slugConflictRootNanoid,
     };
 }
 
