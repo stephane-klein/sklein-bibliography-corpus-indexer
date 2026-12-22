@@ -66,6 +66,201 @@ const embeddingsOptions = (yargs) =>
             default: false,
         });
 
+const betaImportCommands = (yargs) =>
+    yargs
+        .command(
+            "create <file>",
+            "Upload an EPUB or PDF file and create an import",
+            (yargs) =>
+                yargs
+                    .option("toc-review", {
+                        describe: "Review the table of contents with the LLM",
+                        type: "boolean",
+                        default: true,
+                    })
+                    .option("markdown-clean", {
+                        describe: "Clean the Markdown text with the LLM",
+                        type: "boolean",
+                        default: true,
+                    })
+                    .option("pause-at", {
+                        describe: "Stop before this stage",
+                        type: "string",
+                        choices: IMPORT_STAGES,
+                    })
+                    .option("batch", {
+                        describe: "Use the batch API when batch is enabled",
+                        type: "boolean",
+                        default: false,
+                    })
+                    .option("watch", {
+                        describe: "Follow the import until it stops",
+                        type: "boolean",
+                        default: false,
+                    }),
+            handle((argv) =>
+                runBetaImportCreate({
+                    filePath: argv.file,
+                    tocReview: argv.tocReview,
+                    markdownClean: argv.markdownClean,
+                    pauseAt: argv.pauseAt ?? null,
+                    batch: argv.batch,
+                    watch: argv.watch,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "list",
+            "List recent imports",
+            (yargs) =>
+                yargs
+                    .option("limit", {
+                        describe: "Maximum number of imports",
+                        type: "number",
+                        default: 50,
+                    })
+                    .option("offset", {
+                        describe: "Number of imports to skip",
+                        type: "number",
+                        default: 0,
+                    }),
+            handle((argv) =>
+                runBetaImportList({
+                    url: argv.url,
+                    token: argv.token,
+                    pageSize: argv.limit,
+                    offset: argv.offset,
+                }),
+            ),
+        )
+        .command(
+            "show <id>",
+            "Show one import and its stages",
+            (yargs) =>
+                yargs.option("watch", {
+                    describe: "Follow the import until it stops",
+                    type: "boolean",
+                    default: false,
+                }),
+            handle((argv) =>
+                runBetaImportShow({
+                    id: argv.id,
+                    watch: argv.watch,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "confirm <id>",
+            "Confirm a readable slug conflict and continue the import",
+            () => {},
+            handle((argv) =>
+                runBetaImportConfirm({
+                    id: argv.id,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "pause <id>",
+            "Request a pause before a stage that has not started",
+            (yargs) =>
+                yargs.option("at", {
+                    describe: "Stage before which to pause",
+                    type: "string",
+                    choices: IMPORT_STAGES,
+                    demandOption: true,
+                }),
+            handle((argv) =>
+                runBetaImportPause({
+                    id: argv.id,
+                    stage: argv.at,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "resume <id>",
+            "Resume a paused import or cancel a pending pause request",
+            () => {},
+            handle((argv) =>
+                runBetaImportResume({
+                    id: argv.id,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "break <id>",
+            "Stop the running stage at its next checkpoint",
+            () => {},
+            handle((argv) =>
+                runBetaImportBreak({
+                    id: argv.id,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "rerun <id>",
+            "Reset an import from a stage and enqueue it again",
+            (yargs) =>
+                yargs.option("from", {
+                    describe: "Stage to rerun from",
+                    type: "string",
+                    choices: IMPORT_STAGES,
+                }),
+            handle((argv) =>
+                runBetaImportRerun({
+                    id: argv.id,
+                    fromStage: argv.from ?? null,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .demandCommand(1, `Use an import command, or run \`${PROGRAM} beta import --help\`.`);
+
+const betaBookCommands = (yargs) =>
+    yargs
+        .command(
+            "delete <nanoid>",
+            "Delete an imported book, its nodes, chunks and files",
+            () => {},
+            handle((argv) =>
+                runBetaBookDelete({
+                    nanoid: argv.nanoid,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .demandCommand(1, `Use a book command, or run \`${PROGRAM} beta book --help\`.`);
+
+const betaPricingCommands = (yargs) =>
+    yargs
+        .command(
+            "refresh",
+            "Queue the model price refresh job",
+            () => {},
+            handle((argv) => runBetaPricingRefresh({ url: argv.url, token: argv.token })),
+        )
+        .demandCommand(1, `Use a pricing command, or run \`${PROGRAM} beta pricing --help\`.`);
+
+const betaCommands = (yargs) =>
+    yargs
+        .command("import", "Import admin commands", betaImportCommands, () => {})
+        .command("book", "Book admin commands", betaBookCommands, () => {})
+        .command("pricing", "Model price admin commands", betaPricingCommands, () => {})
+        .demandCommand(1, `Use a beta command, or run \`${PROGRAM} beta --help\`.`);
+
 const cli = yargs(hideBin(process.argv))
     .scriptName("")
     .usage(`${PROGRAM} <command> [path] [options]`)
@@ -286,182 +481,7 @@ const cli = yargs(hideBin(process.argv))
             }),
         ),
     )
-    .command(
-        "beta import create <file>",
-        "Upload an EPUB or PDF file and create an import",
-        (yargs) =>
-            yargs
-                .option("toc-review", {
-                    describe: "Review the table of contents with the LLM",
-                    type: "boolean",
-                    default: true,
-                })
-                .option("markdown-clean", {
-                    describe: "Clean the Markdown text with the LLM",
-                    type: "boolean",
-                    default: true,
-                })
-                .option("pause-at", {
-                    describe: "Stop before this stage",
-                    type: "string",
-                    choices: IMPORT_STAGES,
-                })
-                .option("batch", {
-                    describe: "Use the batch API when batch is enabled",
-                    type: "boolean",
-                    default: false,
-                })
-                .option("watch", {
-                    describe: "Follow the import until it stops",
-                    type: "boolean",
-                    default: false,
-                }),
-        handle((argv) =>
-            runBetaImportCreate({
-                filePath: argv.file,
-                tocReview: argv.tocReview,
-                markdownClean: argv.markdownClean,
-                pauseAt: argv.pauseAt ?? null,
-                batch: argv.batch,
-                watch: argv.watch,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta import list",
-        "List recent imports",
-        (yargs) =>
-            yargs
-                .option("limit", {
-                    describe: "Maximum number of imports",
-                    type: "number",
-                    default: 50,
-                })
-                .option("offset", {
-                    describe: "Number of imports to skip",
-                    type: "number",
-                    default: 0,
-                }),
-        handle((argv) =>
-            runBetaImportList({
-                url: argv.url,
-                token: argv.token,
-                pageSize: argv.limit,
-                offset: argv.offset,
-            }),
-        ),
-    )
-    .command(
-        "beta import show <id>",
-        "Show one import and its stages",
-        (yargs) =>
-            yargs.option("watch", {
-                describe: "Follow the import until it stops",
-                type: "boolean",
-                default: false,
-            }),
-        handle((argv) =>
-            runBetaImportShow({
-                id: argv.id,
-                watch: argv.watch,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta import confirm <id>",
-        "Confirm a readable slug conflict and continue the import",
-        () => {},
-        handle((argv) =>
-            runBetaImportConfirm({
-                id: argv.id,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta import pause <id>",
-        "Request a pause before a stage that has not started",
-        (yargs) =>
-            yargs.option("at", {
-                describe: "Stage before which to pause",
-                type: "string",
-                choices: IMPORT_STAGES,
-                demandOption: true,
-            }),
-        handle((argv) =>
-            runBetaImportPause({
-                id: argv.id,
-                stage: argv.at,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta import resume <id>",
-        "Resume a paused import or cancel a pending pause request",
-        () => {},
-        handle((argv) =>
-            runBetaImportResume({
-                id: argv.id,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta import break <id>",
-        "Stop the running stage at its next checkpoint",
-        () => {},
-        handle((argv) =>
-            runBetaImportBreak({
-                id: argv.id,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta import rerun <id>",
-        "Reset an import from a stage and enqueue it again",
-        (yargs) =>
-            yargs.option("from", {
-                describe: "Stage to rerun from",
-                type: "string",
-                choices: IMPORT_STAGES,
-            }),
-        handle((argv) =>
-            runBetaImportRerun({
-                id: argv.id,
-                fromStage: argv.from ?? null,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta book delete <nanoid>",
-        "Delete an imported book, its nodes, chunks and files",
-        () => {},
-        handle((argv) =>
-            runBetaBookDelete({
-                nanoid: argv.nanoid,
-                url: argv.url,
-                token: argv.token,
-            }),
-        ),
-    )
-    .command(
-        "beta pricing refresh",
-        "Queue the model price refresh job",
-        () => {},
-        handle((argv) => runBetaPricingRefresh({ url: argv.url, token: argv.token })),
-    )
+    .command("beta", "Temporary beta admin commands", betaCommands, () => {})
     .command(
         "completion",
         "Generate a shell completion script for bash or zsh",
