@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { sendMail } from "#lib/server/email/mailer.js";
+import { refreshModelPrices } from "#lib/server/model-prices.js";
 import { sql } from "#lib/server/pg.js";
 
 function readEmailMessage(payload) {
@@ -92,9 +93,16 @@ async function statsDaily() {
     return row.doc;
 }
 
+// Refreshes model_prices from models.dev and LiteLLM. The upsert keeps manual
+// rows, so replaying the job cannot change a seeded price.
+async function pricingRefresh(_payload, { signal }) {
+    return await refreshModelPrices({ signal });
+}
+
 export const JOB_HANDLERS = {
     "demo.wait": demoWait,
     "stats.daily": statsDaily,
+    "pricing.refresh": pricingRefresh,
     "email.send": emailSend,
     "email.invitation": emailInvitation,
     "email.inviter_notification": emailInviterNotification,

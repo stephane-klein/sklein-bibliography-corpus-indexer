@@ -130,7 +130,10 @@ lock timeout.
 
 `SCHEDULES` in `src/lib/server/jobs/schedules.js` declares the schedules. It
 defines `stats.daily` at `15 0 * * *` in `Europe/Paris` to record yesterday's
-anonymous activity totals. At worker start, `syncSchedules` calls
+anonymous activity totals. It also defines `pricing.refresh` at `30 3 * * *` in
+`Europe/Paris` to refresh `model_prices` from models.dev and LiteLLM; its upsert
+never overwrites rows with `source = 'manual'`. At worker start, `syncSchedules`
+calls
 `register_scheduled_task` for each entry and `delete_scheduled_tasks_except` for
 the names that disappeared. The SQL function preserves `next_run_at` when the
 cron expression and the timezone did not change.

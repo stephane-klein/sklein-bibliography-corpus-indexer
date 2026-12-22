@@ -13,7 +13,7 @@
     "lint": "eslint .",
     "lint:pkg": "pnpm npmPkgJsonLint .",
     "test": "node --test \"test/**/*.test.js\"",
-    "test:db": "node --test test/invitations/db.js test/consent/db.js test/oauth/db.js test/activity/db.js test/jobs/db.js test/stats/db.js test/documents/db.js",
+    "test:db": "node --test test/invitations/db.js test/consent/db.js test/oauth/db.js test/activity/db.js test/jobs/db.js test/model-prices/db.js test/stats/db.js test/documents/db.js",
     "dev": "pnpm generate:collections-css && bash scripts/export-git-env.sh vite dev",
     "build": "pnpm generate:collections-css && vite build",
     "preview": "bash scripts/export-git-env.sh vite preview",

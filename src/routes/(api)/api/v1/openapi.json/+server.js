@@ -935,6 +935,39 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/model-prices/refresh": {
+                post: {
+                    summary: "Queue a model prices refresh (admin)",
+                    description:
+                        "Enqueues the pricing.refresh job, which updates list and batch prices from models.dev and LiteLLM. Rows with source = manual are never overwritten.",
+                    security: [{ adminBearer: [] }],
+                    responses: {
+                        200: {
+                            description: "Model prices refresh job queued",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    jobId: { type: "string", example: "42" },
+                                                },
+                                                required: ["jobId"],
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                    },
+                },
+            },
             "/api/v1/admin/send-test-mail": {
                 post: {
                     summary: "Send a test email with hardcoded subject and body (admin)",

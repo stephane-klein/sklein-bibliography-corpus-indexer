@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
+import { runBetaPricingRefresh } from "./beta-pricing-refresh.js";
 import { runDeleteCollection } from "./delete-collection.js";
 import { runGenerateEmbeddings } from "./generate-embeddings.js";
 import { runGenerateSidecars } from "./generate-sidecars.js";
@@ -274,6 +275,12 @@ const cli = yargs(hideBin(process.argv))
                 dryRun: argv.dryRun,
             }),
         ),
+    )
+    .command(
+        "beta pricing refresh",
+        "Queue the model price refresh job",
+        () => {},
+        handle((argv) => runBetaPricingRefresh({ url: argv.url, token: argv.token })),
     )
     .command(
         "completion",

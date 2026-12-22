@@ -17,7 +17,8 @@ The commands live in `packages/cli`, published on npm as
 one; see [Import collections](#import-collections) and
 [Delete a collection](#delete-a-collection). `print-collection-skill` prints the collection writing skill, and
 `print-page-skill` prints the page and slideshow writing skill; both need no
-webapp and no path.
+webapp and no path. `beta pricing refresh` is a temporary admin command; see
+[Temporary beta commands](#temporary-beta-commands).
 
 They are no longer scripts under `src/`. The package owns the former
 `src/lib/server/` modules `book-loader.js`, `book-tree.js`,
@@ -147,6 +148,13 @@ cascade with the page.
 The command exits with `1` when no collection matched the nanoid, so a typo does
 not pass for a success. The endpoint is idempotent and reports `deleted: 0` in
 that case.
+
+## Temporary beta commands
+
+`beta pricing refresh` queues the `pricing.refresh` job through
+`POST /api/v1/admin/model-prices/refresh` and prints the job id. It uses the
+usual `--url` and `--token` options, which need the admin token. The `beta`
+namespace is temporary and will be removed with the `import-books` command.
 
 Architecture decision: see
 [`docs/decisions/2026-11_002-cli-package.md`](../decisions/2026-11_002-cli-package.md).

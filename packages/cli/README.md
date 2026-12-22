@@ -32,6 +32,7 @@ index:
 | `import-books`            | Imports books, their hierarchy, source files and chunk embeddings                       | yes              |
 | `import-collections`      | Imports collection pages and their document list                                        | yes              |
 | `delete-collection`       | Deletes one collection page by its nanoid                                               | yes              |
+| `beta pricing refresh`    | Queues the model price refresh job (temporary admin command)                            | yes              |
 | `print-collection-skill`  | Prints the collection writing skill                                                     | no               |
 | `print-page-skill`        | Prints the instance page and slideshow skill                                            | no               |
 
