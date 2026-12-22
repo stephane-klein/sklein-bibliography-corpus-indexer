@@ -62,6 +62,8 @@ export function planCost({
 export async function recordCostEntry(
     {
         userId = null,
+        importId = null,
+        stageId = null,
         origin,
         operation,
         provider,
@@ -104,6 +106,8 @@ export async function recordCostEntry(
     const [row] = await db`
         INSERT INTO cost_entries (
             user_id,
+            import_id,
+            stage_id,
             origin,
             operation,
             provider,
@@ -119,6 +123,8 @@ export async function recordCostEntry(
         )
         VALUES (
             ${userId},
+            ${importId},
+            ${stageId},
             ${origin},
             ${operation},
             ${provider},

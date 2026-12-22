@@ -94,6 +94,8 @@ uploaded there by `src/ensure-bucket.js` on every startup.
 - `chunks` writes one `markdown/<file>.md.yaml` sidecar per included Markdown
   file. Each sidecar follows the CLI schema 2 and one `import_tasks` row tracks
   it.
+- `embeddings` writes one `markdown/<file>.md.embeddings.bin` and the completed
+  sidecar with its embedding fields. One `import_tasks` row tracks each batch.
 - LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
 
@@ -171,6 +173,20 @@ one `.md.yaml` sidecar with manifest schema version 2. The sidecar manifest
 contains the source file, content hash, tokenizer, chunk limit, splitter and
 chunk count. Each included file is one cached, tracked task; a cached sidecar
 is reused without being rewritten.
+
+## Embeddings stage
+
+The `embeddings` stage is handled by `src/lib/server/imports/embeddings-stage.js`.
+It reads the chunk sidecars from the `chunks` cache and groups their embedding
+inputs into batches of at most 128 texts or 200,000 characters, matching the
+CLI. Each batch calls `embedTexts` with the configured provider and document
+model. The batch result is cached under the stage prefix, so a retry, resume
+or break reuses completed batches without a new provider call. A cached batch
+records no new `cost_entries` row; every provider call records one row with
+`origin = import` and the import and stage ids. The stage writes the `.embeddings.bin`
+file in CLI format version 2 and a completed sidecar with the embedding fields.
+One `import_tasks` row tracks each batch. An empty document still gets an empty
+binary file and a completed sidecar.
 
 ## Local checks
 

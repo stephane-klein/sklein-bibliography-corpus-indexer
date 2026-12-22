@@ -9,6 +9,7 @@ const { sql } = hasDatabase ? await import("../../src/lib/server/pg.js") : { sql
 const { findSlugConflictRootNanoid } = hasDatabase
     ? await import("../../src/lib/server/imports/slug-conflict.js")
     : { findSlugConflictRootNanoid: null };
+const { recordCostEntry } = hasDatabase ? await import("../../src/lib/server/costs.js") : { recordCostEntry: null };
 
 class Rollback extends Error {}
 
@@ -420,7 +421,7 @@ test("complete runs all stages to succeeded when every stage is handled", { skip
 test("stage runner exposes the implemented import stages", async () => {
     const { handledImportStages } = await import("../../src/lib/server/imports/stage-runner.js");
 
-    assert.deepEqual(handledImportStages(), ["metadata"]);
+    assert.deepEqual(handledImportStages(), ["metadata", "markdown", "chunks", "embeddings"]);
 });
 
 test("fail_import_stage records the error and a retry starts the stage again", { skip: !hasDatabase }, async () => {
@@ -1191,5 +1192,38 @@ test("import tasks record failures, reset by stage and delete with their stage",
             SELECT count(*)::int AS count FROM import_tasks WHERE stage_id = ${markdownStage}::bigint
         `;
         assert.equal(remainingAfterCascade.count, 0);
+    });
+});
+
+test("embedding costs record the import and stage", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "cost-attribution");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("cost-attribution") });
+        const stage = await stageId(tx, created.id, "embeddings");
+        const entry = await recordCostEntry(
+            {
+                userId: ownerUserId,
+                importId: created.id,
+                stageId: stage,
+                origin: "import",
+                operation: "embedding",
+                provider: "voyage",
+                model: "voyage-4",
+                inputTokens: 1000,
+            },
+            { db: tx },
+        );
+
+        assert.equal(entry.amountUsd, 0.00006);
+
+        const [row] = await tx`
+            SELECT import_id::text AS import_id, stage_id::text AS stage_id, origin
+              FROM cost_entries
+             WHERE id = ${entry.id}::bigint
+        `;
+
+        assert.equal(row.import_id, created.id);
+        assert.equal(row.stage_id, stage);
+        assert.equal(row.origin, "import");
     });
 });

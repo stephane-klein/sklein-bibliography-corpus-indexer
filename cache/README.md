@@ -36,7 +36,9 @@ books/
 - The `markdown` stage writes `toc.yaml`, the Markdown files under `markdown/`,
   and their images under `markdown/images/`.
 - The `chunks` stage writes one `.md.yaml` sidecar next to each included
-  Markdown file. Later stages add the embeddings.
+  Markdown file.
+- The `embeddings` stage writes the `.md.embeddings.bin` files, completed
+  sidecars and one cached JSON result per embedding batch under `batches/`.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and
   request hash.
 - `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage and

@@ -104,6 +104,8 @@ export async function embedTexts(texts, { inputType = "document", timeoutMs = TI
     const tokens = usage?.tokens ?? 0;
     const cost = await recordCostEntry({
         userId: attribution.userId ?? null,
+        importId: attribution.importId ?? null,
+        stageId: attribution.stageId ?? null,
         origin: attribution.origin,
         operation: attribution.operation ?? "embedding",
         provider: PROVIDER,
