@@ -1,6 +1,6 @@
 import { safeParse } from "valibot";
-import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
+import { runPauseImportBeforeStage } from "#lib/server/imports/actions.js";
 import { importPauseSchema } from "#lib/server/api-schemas/import.js";
 import { requireAdminToken } from "../../../_helpers.js";
 import { importActionError } from "../../_helpers.js";
@@ -29,18 +29,12 @@ export async function POST(event) {
         return problem(422, parsed.issues[0].message, event.request.url);
     }
 
-    const [row] = await sql.unsafe(
-        `SELECT pause_import_before_stage(
-            _import_id => $1::bigint,
-            _stage => $2::text
-        ) AS data`,
-        [id, parsed.output.stage],
-    );
-    const errorResponse = importActionError(row.data, event.request.url);
+    const data = await runPauseImportBeforeStage({ importId: id, stage: parsed.output.stage });
+    const errorResponse = importActionError(data, event.request.url);
     if (errorResponse) return errorResponse;
 
     return Response.json({
-        data: row.data,
+        data,
         _links: {
             self: { href: `/api/v1/admin/imports/${id}/pause` },
             import: { href: `/api/v1/admin/imports/${id}` },

@@ -1,13 +1,24 @@
 <script>
+    import { tick } from "svelte";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { m } from "#lib/paraglide/messages.js";
     import { formatFileSize } from "#lib/shared/format-file-size.js";
     import { formatUsd } from "#lib/shared/format-usd.js";
+    import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactUrl } from "#lib/shared/import-artifacts.js";
+    import { confirmImport, deleteBookForm, pauseImport, rerunImport, resumeImport } from "./import.remote.js";
 
     let { document, connected, onreconnect } = $props();
 
     const importRecord = $derived(document.import);
+    const pauseableStages = $derived(document.stages.filter((stage) => stage.state === "pending"));
+    const rerunStages = $derived(
+        document.stages.filter((stage) => !(stage.state === "skipped" && stage.result?.reason === "option_disabled")),
+    );
+    const activeJob = $derived(document.has_active_job || importRecord.state === "running");
+    let confirmingDelete = $state(false);
+    let deleteTriggerButton = $state(null);
+    let deleteConfirmButton = $state(null);
     const locale = $derived(getLocale());
     const dateTimeFormatter = $derived(new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }));
     const integerFormatter = $derived(new Intl.NumberFormat(locale));
@@ -73,6 +84,22 @@
         if (!importRecord) return m.admin_imports_title();
         return importRecord.title ?? importRecord.source_file_name;
     }
+
+    function actionErrorMessage(reason) {
+        return m[importActionErrorKey(reason)]();
+    }
+
+    async function askDeleteConfirm() {
+        confirmingDelete = true;
+        await tick();
+        deleteConfirmButton?.focus();
+    }
+
+    async function cancelDeleteConfirm() {
+        confirmingDelete = false;
+        await tick();
+        deleteTriggerButton?.focus();
+    }
 </script>
 
 {#snippet taskTree(tasks)}
@@ -104,6 +131,26 @@
             </li>
         {/each}
     </ul>
+{/snippet}
+
+{#snippet actionFeedback(result, successText)}
+    {#if result}
+        {#if result.ok}
+            <p
+                class="mt-1 text-xs text-green-700"
+                role="status"
+            >
+                {successText}
+            </p>
+        {:else}
+            <p
+                class="mt-1 text-xs text-red-700"
+                role="alert"
+            >
+                {actionErrorMessage(result.reason)}
+            </p>
+        {/if}
+    {/if}
 {/snippet}
 
 <svelte:head>
@@ -255,6 +302,195 @@
         <pre class="mt-1 whitespace-pre-wrap break-words text-xs text-red-800">{importRecord.last_error}</pre>
     </section>
 {/if}
+
+<section
+    class="mt-4 rounded-sm border border-gray-200 bg-white px-4 py-3"
+    aria-labelledby="import-actions-title"
+>
+    <h2
+        id="import-actions-title"
+        class="text-lg font-bold"
+    >
+        {m.admin_import_actions_title()}
+    </h2>
+
+    {#if activeJob}
+        <p
+            class="mt-1 text-xs text-amber-800"
+            role="status"
+        >
+            {m.admin_import_action_active_job_hint()}
+        </p>
+    {/if}
+
+    <div class="mt-3 flex flex-col gap-4">
+        {#if importRecord.state === "waiting_confirmation"}
+            <div>
+                <form
+                    {...confirmImport}
+                    class="flex flex-wrap items-center gap-2"
+                >
+                    <input {...confirmImport.fields.id.as("hidden", importRecord.id)} />
+                    <button
+                        class="cursor-pointer rounded-sm bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="submit"
+                        disabled={confirmImport.pending > 0}
+                    >
+                        {confirmImport.pending > 0 ? m.admin_import_action_pending() : m.admin_import_action_confirm()}
+                    </button>
+                </form>
+            </div>
+        {/if}
+
+        {#if pauseableStages.length > 0 && importRecord.state !== "succeeded" && importRecord.state !== "failed"}
+            <div>
+                <form
+                    {...pauseImport}
+                    class="flex flex-wrap items-end gap-2"
+                >
+                    <input {...pauseImport.fields.id.as("hidden", importRecord.id)} />
+                    <label class="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+                        <span>{m.admin_import_action_pause_stage_label()}</span>
+                        <select
+                            {...pauseImport.fields.stage.as("select")}
+                            class="rounded-sm border border-gray-300 bg-white px-2 py-1.5 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+                            disabled={pauseImport.pending > 0}
+                        >
+                            {#each pauseableStages as stage (stage.id)}
+                                <option value={stage.stage}>{stageLabel(stage.stage)}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <button
+                        class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="submit"
+                        disabled={pauseImport.pending > 0}
+                    >
+                        {pauseImport.pending > 0 ? m.admin_import_action_pending() : m.admin_import_action_pause()}
+                    </button>
+                </form>
+            </div>
+        {/if}
+
+        {#if importRecord.state === "paused" || importRecord.pause_at_stage || importRecord.break_requested_at}
+            <div>
+                <form
+                    {...resumeImport}
+                    class="flex flex-wrap items-center gap-2"
+                >
+                    <input {...resumeImport.fields.id.as("hidden", importRecord.id)} />
+                    <button
+                        class="cursor-pointer rounded-sm bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="submit"
+                        disabled={resumeImport.pending > 0}
+                    >
+                        {resumeImport.pending > 0 ? m.admin_import_action_pending() : m.admin_import_action_resume()}
+                    </button>
+                </form>
+            </div>
+        {/if}
+
+        {#if rerunStages.length > 0}
+            <div>
+                <form
+                    {...rerunImport}
+                    class="flex flex-wrap items-end gap-2"
+                >
+                    <input {...rerunImport.fields.id.as("hidden", importRecord.id)} />
+                    <label class="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+                        <span>{m.admin_import_action_rerun_stage_label()}</span>
+                        <select
+                            {...rerunImport.fields.from_stage.as("select")}
+                            class="rounded-sm border border-gray-300 bg-white px-2 py-1.5 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+                            disabled={activeJob || rerunImport.pending > 0}
+                        >
+                            {#each rerunStages as stage (stage.id)}
+                                <option value={stage.stage}>{stageLabel(stage.stage)}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <button
+                        class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="submit"
+                        disabled={activeJob || rerunImport.pending > 0}
+                    >
+                        {rerunImport.pending > 0 ? m.admin_import_action_pending() : m.admin_import_action_rerun()}
+                    </button>
+                </form>
+            </div>
+        {/if}
+
+        {#if document.has_book && importRecord.root_nanoid && !importRecord.root_deleted_at}
+            <div class="border-t border-gray-200 pt-3">
+                <h3 class="text-sm font-bold text-red-800">{m.admin_import_action_delete_title()}</h3>
+                <p class="mt-1 text-xs text-gray-600">{m.admin_import_action_delete_hint()}</p>
+
+                {#if !confirmingDelete}
+                    <button
+                        class="mt-2 cursor-pointer rounded-sm border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="button"
+                        bind:this={deleteTriggerButton}
+                        disabled={activeJob || deleteBookForm.pending > 0}
+                        onclick={askDeleteConfirm}
+                    >
+                        {deleteBookForm.pending > 0 ? m.admin_import_action_pending() : m.admin_import_action_delete()}
+                    </button>
+                {:else}
+                    <div
+                        class="mt-2 rounded-sm border border-red-200 bg-red-50 px-3 py-2.5"
+                        role="alertdialog"
+                        aria-labelledby="delete-book-confirm-title"
+                    >
+                        <p
+                            id="delete-book-confirm-title"
+                            class="text-xs font-semibold text-red-900"
+                        >
+                            {m.admin_import_action_delete_confirm()}
+                        </p>
+                        <div class="mt-2 flex flex-wrap items-center gap-2">
+                            <form {...deleteBookForm}>
+                                <input {...deleteBookForm.fields.nanoid.as("hidden", importRecord.root_nanoid)} />
+                                <button
+                                    class="cursor-pointer rounded-sm bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    type="submit"
+                                    bind:this={deleteConfirmButton}
+                                    disabled={activeJob || deleteBookForm.pending > 0}
+                                >
+                                    {deleteBookForm.pending > 0
+                                        ? m.admin_import_action_pending()
+                                        : m.admin_import_action_delete_confirm_button()}
+                                </button>
+                            </form>
+                            <button
+                                class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                type="button"
+                                onclick={cancelDeleteConfirm}
+                            >
+                                {m.admin_import_action_cancel()}
+                            </button>
+                        </div>
+                    </div>
+                {/if}
+            </div>
+        {/if}
+
+        {@render actionFeedback(confirmImport.result, m.admin_import_action_confirm_success())}
+        {@render actionFeedback(
+            pauseImport.result,
+            pauseImport.result?.ok
+                ? m.admin_import_action_pause_success({ stage: stageLabel(pauseImport.result.stage) })
+                : "",
+        )}
+        {@render actionFeedback(resumeImport.result, m.admin_import_action_resume_success())}
+        {@render actionFeedback(
+            rerunImport.result,
+            rerunImport.result?.ok
+                ? m.admin_import_action_rerun_success({ stage: stageLabel(rerunImport.result.from_stage) })
+                : "",
+        )}
+        {@render actionFeedback(deleteBookForm.result, "")}
+    </div>
+</section>
 
 <section
     class="mt-5"

@@ -5,7 +5,7 @@
 
     let { data } = $props();
 
-    const detail = getImport(data.importId);
+    const detail = $derived.by(() => getImport(data.importId));
 </script>
 
 <svelte:head>

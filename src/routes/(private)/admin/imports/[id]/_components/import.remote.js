@@ -1,11 +1,28 @@
 import * as v from "valibot";
-import { getRequestEvent, query } from "$app/server";
+import { redirect } from "@sveltejs/kit";
+import { form, getRequestEvent, query } from "$app/server";
 
 import { sql } from "#lib/server/pg.js";
 import { requireAdminSession } from "#lib/server/imports/remote-session.js";
+import {
+    runConfirmImportSlug,
+    runPauseImportBeforeStage,
+    runRerunImportFromStage,
+    runResumeImportStage,
+} from "#lib/server/imports/actions.js";
+import { deleteImportedBook } from "#lib/server/imports/delete-book.js";
+import { handledImportStages } from "#lib/server/imports/stage-runner.js";
+import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
 
 const POLL_INTERVAL_MS = 1000;
 const importIdSchema = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/, "Import id must be a positive integer"));
+const stageSchema = v.picklist(IMPORT_STAGES);
+const importIdFormSchema = v.object({ id: importIdSchema });
+const pauseFormSchema = v.object({ id: importIdSchema, stage: stageSchema });
+const rerunFormSchema = v.object({ id: importIdSchema, from_stage: v.optional(stageSchema) });
+const deleteFormSchema = v.object({
+    nanoid: v.pipe(v.string(), v.regex(/^[0-9a-z]{10}$/, "Book nanoid must be 10 lowercase base36 characters")),
+});
 
 function sleep(ms, signal) {
     return new Promise((resolve) => {
@@ -37,4 +54,69 @@ export const getImport = query.live(importIdSchema, async function* (importId) {
         yield row.data;
         await sleep(POLL_INTERVAL_MS, request.signal);
     }
+});
+
+function failure(data) {
+    return { ok: false, reason: data?.reason ?? "unknown" };
+}
+
+export const confirmImport = form(importIdFormSchema, async ({ id }) => {
+    requireAdminSession();
+
+    const data = await runConfirmImportSlug({ importId: id, handledStages: handledImportStages() });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "confirm", state: data.state, next_stage: data.next_stage ?? null };
+});
+
+export const pauseImport = form(pauseFormSchema, async ({ id, stage }) => {
+    requireAdminSession();
+
+    const data = await runPauseImportBeforeStage({ importId: id, stage });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "pause", state: data.state, stage: data.pause_at_stage ?? stage };
+});
+
+export const resumeImport = form(importIdFormSchema, async ({ id }) => {
+    requireAdminSession();
+
+    const data = await runResumeImportStage({ importId: id, handledStages: handledImportStages() });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "resume", state: data.state };
+});
+
+export const rerunImport = form(rerunFormSchema, async ({ id, from_stage }) => {
+    requireAdminSession();
+
+    const fromStage = from_stage ?? "metadata";
+    const data = await runRerunImportFromStage({
+        importId: id,
+        fromStage,
+        handledStages: handledImportStages(),
+    });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "rerun", state: data.state, from_stage: fromStage };
+});
+
+export const deleteBookForm = form(deleteFormSchema, async ({ nanoid }) => {
+    requireAdminSession();
+
+    const result = await deleteImportedBook(nanoid);
+
+    if (!result.ok) {
+        return { ok: false, reason: result.reason };
+    }
+
+    redirect(303, "/admin/imports/");
 });

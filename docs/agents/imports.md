@@ -123,11 +123,12 @@ stage prefix forces the stage to run again.
   a paused import; `/break` stops a running stage at its next checkpoint;
   `/rerun` with `{ from_stage }` resets from a stage and enqueues it again.
 - `DELETE /api/v1/admin/imports/books/<nanoid>` deletes one imported book by
-  its root nanoid. It deletes the final folder and source copy from RustFS,
-  then calls `delete_imported_book` to delete the root node, its descendants,
-  their chunks and the `content_node_source_files` rows, and sets
-  `imports.root_deleted_at`. The import, stages, tasks, cache and cost entries
-  stay. An active import job returns `409`.
+  its root nanoid. `src/lib/server/imports/delete-book.js` deletes the final
+  folder and source copy from RustFS, then calls `delete_imported_book` to
+  delete the root node, its descendants, their chunks and the
+  `content_node_source_files` rows, and sets `imports.root_deleted_at`. The
+  import, stages, tasks, cache and cost entries stay. An active import job
+  returns `409`. The admin detail page delete form calls the same module.
 - CLI commands: `beta import create <file>`, `beta import list`,
   `beta import show <id> [--watch]`, `beta import confirm <id>`,
   `beta import pause <id> --at <stage>`, `beta import resume <id>`,
@@ -265,6 +266,13 @@ and also check `locals.user.is_admin === true`.
   or serves a directory as a ZIP archive generated with `fflate` (256 MiB
   limit). For the `index` stage, paths under `books/<root_slug>` resolve to the
   published final book folder. The route requires a signed-in administrator.
+- The detail page exposes remote forms for the admin actions: confirm a slug
+  conflict, pause before a pending stage, resume, rerun from a non-disabled
+  stage, and delete the book after an inline confirmation. Every form checks
+  the admin session, validates its arguments with Valibot and calls the shared
+  server action functions. A successful action reconnects the live detail
+  query. Deleting calls the same `deleteImportedBook` module as the admin API
+  route and redirects to the imports list.
 - The admin nav shows the Imports link only in the admin area; non-admin users
   do not see it and receive `403` from the admin routes and remote functions.
 
