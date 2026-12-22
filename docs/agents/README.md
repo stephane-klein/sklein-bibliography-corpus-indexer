@@ -24,6 +24,7 @@ Files are loaded on demand by the agent toolchain.
 - [`consent.md`](./consent.md) — consent collection: the YAML input, the database configuration, grace, defaults, the banner and the effective contract
 - [`database.md`](./database.md) — local SQL access through mise tasks, dynamic connection URL and schema overview
 - [`i18n.md`](./i18n.md) — Paraglide JS i18n implementation details
+- [`imports.md`](./imports.md) — book import pipeline: upload, seven stages, cache, pause/break/resume and confirmation
 - [`invitations.md`](./invitations.md) — invitation links, quotas and the moderation queue
 - [`jobs.md`](./jobs.md) — asynchronous jobs, claim loop, retries, heartbeat and cron schedules
 - [`mcp.md`](./mcp.md) — MCP read-only server, `vectorize()` rewrite and access log

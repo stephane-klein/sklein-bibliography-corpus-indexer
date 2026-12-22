@@ -1,0 +1,332 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+
+import { generateId } from "../../src/lib/server/auth/index.js";
+
+const hasDatabase = Boolean(process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL);
+const { sql } = hasDatabase ? await import("../../src/lib/server/pg.js") : { sql: null };
+
+class Rollback extends Error {}
+
+async function withRollback(callback) {
+    if (!hasDatabase) return;
+
+    try {
+        await sql.begin(async (tx) => {
+            await callback(tx);
+            throw new Rollback();
+        });
+    } catch (error) {
+        if (!(error instanceof Rollback)) throw error;
+    }
+}
+
+function sourceSha(seed) {
+    return `sha256:${createHash("sha256").update(seed).digest("hex")}`;
+}
+
+async function createUser(tx, label) {
+    const userId = generateId();
+
+    await tx`
+        INSERT INTO users (id, email, display_name)
+        VALUES (${userId}, ${`${userId}-${label}@example.com`}, 'Import Tester')
+    `;
+
+    return userId;
+}
+
+async function createImport(
+    tx,
+    { ownerUserId, sha, pauseAt = null, tocReviewEnabled = true, markdownCleanEnabled = true, llmBatchEnabled = false },
+) {
+    const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
+    const [row] = await tx.unsafe(
+        `SELECT create_import_with_stages(
+            _import_id => $1::bigint,
+            _owner_user_id => $2::text,
+            _source_file_name => $3::text,
+            _source_content_type => $4::text,
+            _source_byte_size => $5::bigint,
+            _source_sha256 => $6::text,
+            _source_object_key => $7::text,
+            _toc_review_enabled => $8::boolean,
+            _markdown_clean_enabled => $9::boolean,
+            _llm_batch_enabled => $10::boolean,
+            _pause_at_stage => $11::text
+        ) AS data`,
+        [
+            sequence.id,
+            ownerUserId,
+            "book.epub",
+            "application/epub+zip",
+            1234,
+            sha,
+            `imports/${sequence.id}/source/book.epub`,
+            tocReviewEnabled,
+            markdownCleanEnabled,
+            llmBatchEnabled,
+            pauseAt,
+        ],
+    );
+
+    return row.data;
+}
+
+async function startStage(tx, importId, stage) {
+    const [row] = await tx.unsafe(
+        `SELECT start_import_stage(
+            _import_id => $1::bigint,
+            _stage => $2::text
+        ) AS data`,
+        [importId, stage],
+    );
+
+    return row.data;
+}
+
+async function completeStage(
+    tx,
+    importId,
+    stage,
+    { handledStages, result = {}, title = null, titleSlug = null, rootSlug = null, conflict = null },
+) {
+    const [row] = await tx.unsafe(
+        `SELECT complete_import_stage_and_enqueue_next(
+            _import_id => $1::bigint,
+            _stage => $2::text,
+            _cache_key => $3::text,
+            _artifact_prefix => $4::text,
+            _result => $5::jsonb,
+            _handled_stages => $6::text[],
+            _title => $7::text,
+            _title_slug => $8::text,
+            _root_slug => $9::text,
+            _slug_conflict_root_nanoid => $10::text
+        ) AS data`,
+        [
+            importId,
+            stage,
+            `sha256:${"c".repeat(64)}`,
+            `cache/${"a".repeat(64)}/${stage}/${"c".repeat(64)}/`,
+            tx.json(result),
+            handledStages,
+            title,
+            titleSlug,
+            rootSlug,
+            conflict,
+        ],
+    );
+
+    return row.data;
+}
+
+async function stageRows(tx, importId) {
+    return await tx`
+        SELECT stage, position, state, result
+          FROM import_stages
+         WHERE import_id = ${importId}::bigint
+         ORDER BY position
+    `;
+}
+
+test.after(async () => {
+    await sql?.end({ timeout: 5 });
+});
+
+test("create_import_with_stages creates seven stages and skips disabled ones", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "create");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("create"),
+            tocReviewEnabled: false,
+        });
+
+        assert.match(created.id, /^\d+$/);
+        assert.equal(created.state, "pending");
+        assert.equal(created.owner_user_id, ownerUserId);
+        assert.match(created.root_nanoid, /^[0-9a-z]{10}$/);
+
+        const stages = await stageRows(tx, created.id);
+        assert.deepEqual(
+            stages.map((stage) => [stage.stage, stage.position, stage.state]),
+            [
+                ["metadata", 1, "pending"],
+                ["toc_review", 2, "skipped"],
+                ["markdown", 3, "pending"],
+                ["markdown_clean", 4, "pending"],
+                ["chunks", 5, "pending"],
+                ["embeddings", 6, "pending"],
+                ["index", 7, "pending"],
+            ],
+        );
+        assert.equal(stages[1].result.reason, "option_disabled");
+
+        const paused = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("paused"),
+            pauseAt: "metadata",
+        });
+
+        assert.equal(paused.state, "paused");
+        assert.equal(paused.pause_at_stage, "metadata");
+    });
+});
+
+test("start and complete metadata schedule the next handled stage", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "complete");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("complete"),
+        });
+
+        const started = await startStage(tx, created.id, "metadata");
+        assert.equal(started.status, "running");
+        assert.equal(started.import.state, "running");
+        assert.equal(started.stage.state, "running");
+
+        const completed = await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata", "markdown"],
+            result: { title: "A Book" },
+            title: "A Book",
+            titleSlug: "a-book",
+            rootSlug: `${created.root_nanoid}-a-book`,
+        });
+
+        assert.equal(completed.ok, true);
+        assert.equal(completed.state, "pending");
+        assert.equal(completed.next_stage, "markdown");
+        assert.match(completed.job_id, /^\d+$/);
+        assert.deepEqual(completed.skipped_stages, ["toc_review"]);
+
+        const stages = await stageRows(tx, created.id);
+        assert.equal(stages[0].state, "succeeded");
+        assert.equal(stages[0].result.title, "A Book");
+        assert.equal(stages[1].state, "skipped");
+        assert.equal(stages[1].result.reason, "handler_not_available");
+        assert.equal(stages[2].state, "pending");
+
+        const [importRow] = await tx`
+            SELECT title, title_slug, root_slug, state
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(importRow.title, "A Book");
+        assert.equal(importRow.title_slug, "a-book");
+        assert.equal(importRow.root_slug, `${created.root_nanoid}-a-book`);
+        assert.equal(importRow.state, "pending");
+
+        const [job] = await tx`
+            SELECT kind, payload, state
+              FROM jobs
+             WHERE id = ${completed.job_id}::bigint
+        `;
+        assert.equal(job.kind, "import.stage");
+        assert.deepEqual(job.payload, { importId: created.id, stage: "markdown" });
+        assert.equal(job.state, "pending");
+
+        const again = await startStage(tx, created.id, "metadata");
+        assert.equal(again.status, "already_completed");
+    });
+});
+
+test("complete leaves remaining stages pending when no later handler exists", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "no-handler");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("no-handler"),
+        });
+
+        await startStage(tx, created.id, "metadata");
+        const completed = await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata"],
+            title: "Waiting Book",
+            titleSlug: "waiting-book",
+            rootSlug: `${created.root_nanoid}-waiting-book`,
+        });
+
+        assert.equal(completed.state, "pending");
+        assert.equal(completed.next_stage, null);
+        assert.equal(completed.waiting_for_handler, true);
+        assert.equal(completed.job_id, null);
+
+        const stages = await stageRows(tx, created.id);
+        assert.equal(stages[0].state, "succeeded");
+        assert.equal(stages[1].state, "pending");
+        assert.equal(stages[2].state, "pending");
+    });
+});
+
+test("complete runs all stages to succeeded when every stage is handled", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "all");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("all"),
+            tocReviewEnabled: false,
+            markdownCleanEnabled: false,
+        });
+        const stages = ["metadata", "toc_review", "markdown", "markdown_clean", "chunks", "embeddings", "index"];
+
+        for (const stage of stages) {
+            const started = await startStage(tx, created.id, stage);
+
+            if (started.status === "already_completed") continue;
+
+            await completeStage(tx, created.id, stage, {
+                handledStages: stages,
+                title: stage === "metadata" ? "All Stages" : null,
+                titleSlug: stage === "metadata" ? "all-stages" : null,
+                rootSlug: stage === "metadata" ? `${created.root_nanoid}-all-stages` : null,
+            });
+        }
+
+        const [row] = await tx`
+            SELECT state, finished_at
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(row.state, "succeeded");
+        assert.notEqual(row.finished_at, null);
+    });
+});
+
+test("fail_import_stage records the error and a retry starts the stage again", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "fail");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("fail"),
+        });
+
+        await startStage(tx, created.id, "metadata");
+        const [failed] = await tx.unsafe(
+            `SELECT fail_import_stage(
+                _import_id => $1::bigint,
+                _stage => $2::text,
+                _error => $3::text
+            ) AS data`,
+            [created.id, "metadata", "boom".repeat(600)],
+        );
+
+        assert.equal(failed.data.state, "failed");
+        assert.equal(failed.data.error.length, 2000);
+
+        const [row] = await tx`
+            SELECT state, last_error
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(row.state, "failed");
+        assert.equal(row.last_error.length, 2000);
+
+        const retry = await startStage(tx, created.id, "metadata");
+        assert.equal(retry.status, "running");
+        assert.equal(retry.import.state, "running");
+        assert.equal(retry.stage.state, "running");
+    });
+});

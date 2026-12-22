@@ -4531,3 +4531,584 @@ $$;
 
 COMMENT ON FUNCTION get_stats_page_data(integer)
     IS 'Returns the anonymous /stats page document for 7, 30 or 90 days: active and new account totals and daily series; manual search counters, daily series and deciles; MCP call counters, daily series, per-tool breakdown and deciles; document access counters by channel, daily series, reading time totals and deciles. Deciles use only the per-user counters allowed by usage_visibility and return aggregated groups, never a user identifier.';
+
+-- Sets import_stages.updated_at on every UPDATE. The trigger is created by
+-- migration 00058; this definition is reloaded on every `pnpm migrate`.
+CREATE OR REPLACE FUNCTION trigger_import_stages_before_update_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION trigger_import_stages_before_update_set_updated_at()
+    IS 'Sets import_stages.updated_at on every UPDATE so the column cannot go stale when a caller forgets it.';
+
+-- Maps a pipeline stage name to its fixed position. Used by the stage
+-- transitions to compare pause requests and pending stages.
+CREATE OR REPLACE FUNCTION import_stage_position(_stage TEXT)
+RETURNS SMALLINT
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+AS $$
+    SELECT CASE _stage
+        WHEN 'metadata' THEN 1::smallint
+        WHEN 'toc_review' THEN 2::smallint
+        WHEN 'markdown' THEN 3::smallint
+        WHEN 'markdown_clean' THEN 4::smallint
+        WHEN 'chunks' THEN 5::smallint
+        WHEN 'embeddings' THEN 6::smallint
+        WHEN 'index' THEN 7::smallint
+    END;
+$$;
+
+COMMENT ON FUNCTION import_stage_position(text)
+    IS 'Returns the fixed order of a pipeline stage, from 1 (metadata) to 7 (index); NULL for an unknown stage.';
+
+-- Creates one import row and its seven stage rows. The caller reserves the
+-- import id from the identity sequence before streaming the object, so the
+-- object key is already known when the row is inserted. Disabled stages are
+-- created as skipped with a result reason. A pause requested before metadata
+-- leaves the import paused without a job.
+CREATE OR REPLACE FUNCTION create_import_with_stages(
+    _import_id BIGINT,
+    _owner_user_id TEXT,
+    _source_file_name TEXT,
+    _source_content_type TEXT,
+    _source_byte_size BIGINT,
+    _source_sha256 TEXT,
+    _source_object_key TEXT,
+    _root_nanoid TEXT DEFAULT NULL,
+    _toc_review_enabled BOOLEAN DEFAULT TRUE,
+    _markdown_clean_enabled BOOLEAN DEFAULT TRUE,
+    _llm_batch_enabled BOOLEAN DEFAULT FALSE,
+    _pause_at_stage TEXT DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE sql
+AS $$
+    WITH inserted_import AS (
+        INSERT INTO imports (
+            id,
+            owner_user_id,
+            source_file_name,
+            source_content_type,
+            source_byte_size,
+            source_sha256,
+            source_object_key,
+            root_nanoid,
+            state,
+            pause_at_stage,
+            toc_review_enabled,
+            markdown_clean_enabled,
+            llm_batch_enabled
+        )
+        OVERRIDING SYSTEM VALUE
+        VALUES (
+            _import_id,
+            _owner_user_id,
+            _source_file_name,
+            _source_content_type,
+            _source_byte_size,
+            _source_sha256,
+            _source_object_key,
+            COALESCE(_root_nanoid, generate_nanoid(10)),
+            CASE WHEN _pause_at_stage = 'metadata' THEN 'paused' ELSE 'pending' END,
+            _pause_at_stage,
+            _toc_review_enabled,
+            _markdown_clean_enabled,
+            _llm_batch_enabled
+        )
+        RETURNING *
+    ),
+    inserted_stages AS (
+        INSERT INTO import_stages (import_id, stage, position, state, result)
+        SELECT
+            i.id,
+            s.stage,
+            s.position,
+            CASE
+                WHEN (s.stage = 'toc_review' AND NOT i.toc_review_enabled)
+                  OR (s.stage = 'markdown_clean' AND NOT i.markdown_clean_enabled)
+                THEN 'skipped'
+                ELSE 'pending'
+            END,
+            CASE
+                WHEN (s.stage = 'toc_review' AND NOT i.toc_review_enabled)
+                  OR (s.stage = 'markdown_clean' AND NOT i.markdown_clean_enabled)
+                THEN jsonb_build_object('reason', 'option_disabled')
+                ELSE '{}'::jsonb
+            END
+        FROM inserted_import i
+        CROSS JOIN (VALUES
+            ('metadata', 1::smallint),
+            ('toc_review', 2::smallint),
+            ('markdown', 3::smallint),
+            ('markdown_clean', 4::smallint),
+            ('chunks', 5::smallint),
+            ('embeddings', 6::smallint),
+            ('index', 7::smallint)
+        ) AS s(stage, position)
+        RETURNING id
+    )
+    SELECT jsonb_build_object(
+        'id', i.id::text,
+        'owner_user_id', i.owner_user_id,
+        'source_file_name', i.source_file_name,
+        'source_content_type', i.source_content_type,
+        'source_byte_size', i.source_byte_size,
+        'source_sha256', i.source_sha256,
+        'source_object_key', i.source_object_key,
+        'root_nanoid', i.root_nanoid,
+        'state', i.state,
+        'pause_at_stage', i.pause_at_stage,
+        'toc_review_enabled', i.toc_review_enabled,
+        'markdown_clean_enabled', i.markdown_clean_enabled,
+        'llm_batch_enabled', i.llm_batch_enabled,
+        'created_at', to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    )
+    FROM inserted_import i
+    WHERE (SELECT count(*) FROM inserted_stages) >= 0;
+$$;
+
+COMMENT ON FUNCTION create_import_with_stages(
+    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT
+)
+    IS 'Inserts one imports row with the supplied reserved id and its seven import_stages rows (position 1..7). toc_review and markdown_clean rows are skipped with reason option_disabled when disabled. A pause_at_stage of metadata starts the import paused; other pause requests are stored. Returns the created import summary as JSONB.';
+
+-- Schedules the next pending stage after _after_position. Pending stages
+-- without a handler before the next handled stage are marked skipped with
+-- reason handler_not_available. When no handled stage remains, the import
+-- stays pending and waits for a later deployment. A pause request at or before
+-- the next handled stage sets the import paused without creating a job. The
+-- caller must hold the import row lock (FOR UPDATE).
+CREATE OR REPLACE FUNCTION schedule_next_import_stage(
+    _import_id BIGINT,
+    _after_position SMALLINT,
+    _handled_stages TEXT[]
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_next import_stages%ROWTYPE;
+    v_pause_position SMALLINT;
+    v_job_id BIGINT;
+    v_skipped JSONB;
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.pause_at_stage IS NOT NULL
+       AND import_stage_position(v_import.pause_at_stage) <= _after_position THEN
+        UPDATE imports
+           SET pause_at_stage = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+          FROM import_stages s
+         WHERE s.import_id = _import_id
+           AND s.position > _after_position
+           AND s.state = 'pending'
+    ) THEN
+        UPDATE imports
+           SET state = 'succeeded',
+               finished_at = now(),
+               last_error = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+
+        RETURN jsonb_build_object(
+            'ok', true,
+            'state', v_import.state,
+            'next_stage', NULL,
+            'job_id', NULL,
+            'skipped_stages', '[]'::jsonb
+        );
+    END IF;
+
+    SELECT s.* INTO v_next
+      FROM import_stages s
+     WHERE s.import_id = _import_id
+       AND s.position > _after_position
+       AND s.state = 'pending'
+       AND (_handled_stages IS NULL OR s.stage = ANY(_handled_stages))
+     ORDER BY s.position
+     LIMIT 1;
+
+    IF NOT FOUND THEN
+        UPDATE imports
+           SET state = CASE WHEN v_import.state = 'paused' THEN 'paused' ELSE 'pending' END,
+               finished_at = NULL,
+               last_error = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+
+        RETURN jsonb_build_object(
+            'ok', true,
+            'state', v_import.state,
+            'next_stage', NULL,
+            'job_id', NULL,
+            'skipped_stages', '[]'::jsonb,
+            'waiting_for_handler', true
+        );
+    END IF;
+
+    IF v_import.pause_at_stage IS NOT NULL THEN
+        v_pause_position := import_stage_position(v_import.pause_at_stage);
+
+        IF v_pause_position > _after_position AND v_pause_position <= v_next.position THEN
+            UPDATE imports
+               SET state = 'paused',
+                   finished_at = NULL,
+                   last_error = NULL
+             WHERE id = _import_id
+             RETURNING * INTO v_import;
+
+            RETURN jsonb_build_object(
+                'ok', true,
+                'state', 'paused',
+                'next_stage', v_next.stage,
+                'job_id', NULL,
+                'skipped_stages', '[]'::jsonb
+            );
+        END IF;
+    END IF;
+
+    WITH skipped AS (
+        UPDATE import_stages
+           SET state = 'skipped',
+               result = CASE
+                   WHEN result = '{}'::jsonb THEN jsonb_build_object('reason', 'handler_not_available')
+                   ELSE result
+               END,
+               updated_at = now()
+         WHERE import_id = _import_id
+           AND position > _after_position
+           AND position < v_next.position
+           AND state = 'pending'
+           AND _handled_stages IS NOT NULL
+           AND NOT (stage = ANY(_handled_stages))
+        RETURNING stage
+    )
+    SELECT COALESCE(jsonb_agg(stage ORDER BY stage), '[]'::jsonb) INTO v_skipped FROM skipped;
+
+    INSERT INTO jobs (kind, payload)
+    VALUES (
+        'import.stage',
+        jsonb_build_object('importId', _import_id::text, 'stage', v_next.stage)
+    )
+    RETURNING id INTO v_job_id;
+
+    UPDATE imports
+       SET state = 'pending',
+           finished_at = NULL,
+           last_error = NULL
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'state', v_import.state,
+        'next_stage', v_next.stage,
+        'job_id', v_job_id::text,
+        'skipped_stages', v_skipped
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION schedule_next_import_stage(BIGINT, SMALLINT, TEXT[])
+    IS 'Selects the next pending handled import stage after a position and inserts its import.stage job in the same transaction. Pending stages without a handler between the current and next handled stage become skipped with reason handler_not_available. Without a later handled stage, remaining stages stay pending and the import stays pending with no job. A pause_at_stage at or before the next handled stage pauses the import. Returns a JSONB summary with ok, state, next_stage, job_id and skipped_stages.';
+
+-- Starts one import stage for the worker. Returns status running with the
+-- import and stage JSONB documents, paused when a pause or break request stops
+-- the job before it starts, waiting_confirmation, or already_completed for a
+-- stage that already finished. A failed stage can be claimed again by a job
+-- retry; errors are cleared.
+CREATE OR REPLACE FUNCTION start_import_stage(
+    _import_id BIGINT,
+    _stage TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_stage import_stages%ROWTYPE;
+    v_status TEXT;
+BEGIN
+    IF import_stage_position(_stage) IS NULL THEN
+        RAISE EXCEPTION 'Unknown import stage: %', _stage;
+    END IF;
+
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Import % not found', _import_id;
+    END IF;
+
+    SELECT * INTO v_stage
+      FROM import_stages
+     WHERE import_id = _import_id
+       AND stage = _stage
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Import stage %/% not found', _import_id, _stage;
+    END IF;
+
+    IF v_stage.state IN ('succeeded', 'skipped') OR v_import.state = 'succeeded' THEN
+        v_status := 'already_completed';
+    ELSIF v_import.state = 'waiting_confirmation' THEN
+        v_status := 'waiting_confirmation';
+    ELSIF v_import.state = 'paused'
+       OR v_import.pause_at_stage = _stage
+       OR v_import.break_requested_at IS NOT NULL THEN
+        IF v_import.state <> 'paused' THEN
+            UPDATE imports
+               SET state = 'paused',
+                   finished_at = NULL,
+                   last_error = NULL
+             WHERE id = _import_id
+             RETURNING * INTO v_import;
+        END IF;
+        v_status := 'paused';
+    ELSE
+        UPDATE import_stages
+           SET state = 'running',
+               error = NULL,
+               started_at = now(),
+               finished_at = NULL,
+               updated_at = now()
+         WHERE id = v_stage.id
+         RETURNING * INTO v_stage;
+
+        UPDATE imports
+           SET state = 'running',
+               started_at = COALESCE(started_at, now()),
+               finished_at = NULL,
+               last_error = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+
+        v_status := 'running';
+    END IF;
+
+    RETURN jsonb_build_object(
+        'status', v_status,
+        'import', jsonb_build_object(
+            'id', v_import.id::text,
+            'owner_user_id', v_import.owner_user_id,
+            'source_file_name', v_import.source_file_name,
+            'source_content_type', v_import.source_content_type,
+            'source_byte_size', v_import.source_byte_size,
+            'source_sha256', v_import.source_sha256,
+            'source_object_key', v_import.source_object_key,
+            'root_nanoid', v_import.root_nanoid,
+            'title', v_import.title,
+            'title_slug', v_import.title_slug,
+            'root_slug', v_import.root_slug,
+            'state', v_import.state,
+            'pause_at_stage', v_import.pause_at_stage,
+            'break_requested_at', CASE
+                WHEN v_import.break_requested_at IS NULL THEN NULL
+                ELSE to_char(v_import.break_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'toc_review_enabled', v_import.toc_review_enabled,
+            'markdown_clean_enabled', v_import.markdown_clean_enabled,
+            'llm_batch_enabled', v_import.llm_batch_enabled,
+            'slug_conflict_root_nanoid', v_import.slug_conflict_root_nanoid,
+            'slug_confirmed_at', CASE
+                WHEN v_import.slug_confirmed_at IS NULL THEN NULL
+                ELSE to_char(v_import.slug_confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'root_deleted_at', CASE
+                WHEN v_import.root_deleted_at IS NULL THEN NULL
+                ELSE to_char(v_import.root_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END
+        ),
+        'stage', jsonb_build_object(
+            'id', v_stage.id::text,
+            'stage', v_stage.stage,
+            'position', v_stage.position,
+            'state', v_stage.state,
+            'cache_key', v_stage.cache_key,
+            'artifact_prefix', v_stage.artifact_prefix,
+            'result', v_stage.result,
+            'error', v_stage.error,
+            'started_at', CASE
+                WHEN v_stage.started_at IS NULL THEN NULL
+                ELSE to_char(v_stage.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'finished_at', CASE
+                WHEN v_stage.finished_at IS NULL THEN NULL
+                ELSE to_char(v_stage.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION start_import_stage(BIGINT, TEXT)
+    IS 'Marks one import stage running and the import running, returning JSONB {status, import, stage}. Returns status already_completed when the stage already succeeded or was skipped, paused when the import is paused or a pause/break stops it before start, and waiting_confirmation for a slug conflict. A failed stage can be retried and clears its error.';
+
+-- Marks one stage succeeded, records its cache artifacts and result, applies
+-- metadata fields when the stage is metadata, stops at a slug conflict, and
+-- schedules the next handled stage in the same transaction.
+CREATE OR REPLACE FUNCTION complete_import_stage_and_enqueue_next(
+    _import_id BIGINT,
+    _stage TEXT,
+    _cache_key TEXT,
+    _artifact_prefix TEXT,
+    _result JSONB DEFAULT '{}'::jsonb,
+    _handled_stages TEXT[] DEFAULT NULL,
+    _title TEXT DEFAULT NULL,
+    _title_slug TEXT DEFAULT NULL,
+    _root_slug TEXT DEFAULT NULL,
+    _slug_conflict_root_nanoid TEXT DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_stage import_stages%ROWTYPE;
+    v_scheduled JSONB;
+    v_now TIMESTAMPTZ := now();
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    SELECT * INTO v_stage
+      FROM import_stages
+     WHERE import_id = _import_id
+       AND stage = _stage
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'stage_not_found');
+    END IF;
+
+    IF v_stage.state = 'succeeded' THEN
+        RETURN jsonb_build_object(
+            'ok', true,
+            'already_completed', true,
+            'state', v_import.state,
+            'stage', _stage
+        );
+    END IF;
+
+    IF v_stage.state <> 'running' THEN
+        RAISE EXCEPTION 'Import stage %/% is not running (state: %)', _import_id, _stage, v_stage.state;
+    END IF;
+
+    UPDATE import_stages
+       SET state = 'succeeded',
+           cache_key = COALESCE(_cache_key, cache_key),
+           artifact_prefix = COALESCE(_artifact_prefix, artifact_prefix),
+           result = COALESCE(_result, '{}'::jsonb),
+           error = NULL,
+           started_at = COALESCE(started_at, v_now),
+           finished_at = v_now,
+           updated_at = v_now
+     WHERE id = v_stage.id;
+
+    IF _stage = 'metadata' THEN
+        UPDATE imports
+           SET title = COALESCE(_title, title),
+               title_slug = COALESCE(_title_slug, title_slug),
+               root_slug = COALESCE(_root_slug, root_slug),
+               slug_conflict_root_nanoid = _slug_conflict_root_nanoid,
+               slug_confirmed_at = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+
+        IF v_import.slug_conflict_root_nanoid IS NOT NULL THEN
+            UPDATE imports
+               SET state = 'waiting_confirmation',
+                   finished_at = NULL,
+                   last_error = NULL
+             WHERE id = _import_id
+             RETURNING * INTO v_import;
+
+            RETURN jsonb_build_object(
+                'ok', true,
+                'state', 'waiting_confirmation',
+                'stage', _stage,
+                'next_stage', NULL,
+                'job_id', NULL,
+                'skipped_stages', '[]'::jsonb,
+                'slug_conflict_root_nanoid', v_import.slug_conflict_root_nanoid
+            );
+        END IF;
+    END IF;
+
+    v_scheduled := schedule_next_import_stage(_import_id, v_stage.position, _handled_stages);
+
+    RETURN v_scheduled || jsonb_build_object('stage', _stage);
+END;
+$$;
+
+COMMENT ON FUNCTION complete_import_stage_and_enqueue_next(
+    BIGINT, TEXT, TEXT, TEXT, JSONB, TEXT[], TEXT, TEXT, TEXT, TEXT
+)
+    IS 'Marks a running import stage succeeded with its cache key, artifact prefix and result JSONB. For the metadata stage it stores title, title_slug, root_slug and slug_conflict_root_nanoid, clears slug_confirmed_at, and sets the import waiting_confirmation when a conflict exists. Otherwise it calls schedule_next_import_stage in the same transaction. Returns the scheduling JSONB summary with ok and stage.';
+
+-- Marks one stage failed and records the failure on the import. The job queue
+-- retries the job according to its attempts and backoff; start_import_stage
+-- allows a retry to clear the error and run the stage again.
+CREATE OR REPLACE FUNCTION fail_import_stage(
+    _import_id BIGINT,
+    _stage TEXT,
+    _error TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_error TEXT := left(COALESCE(_error, ''), 2000);
+    v_now TIMESTAMPTZ := now();
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    UPDATE import_stages
+       SET state = 'failed',
+           error = v_error,
+           started_at = COALESCE(started_at, v_now),
+           finished_at = v_now,
+           updated_at = v_now
+     WHERE import_id = _import_id
+       AND stage = _stage
+       AND state <> 'succeeded';
+
+    UPDATE imports
+       SET state = 'failed',
+           last_error = v_error,
+           finished_at = v_now
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'state', v_import.state,
+        'stage', _stage,
+        'error', v_error
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION fail_import_stage(BIGINT, TEXT, TEXT)
+    IS 'Marks the given import stage failed and stores the truncated error on the stage and on the import. Sets imports.state = failed and finished_at. Returns JSONB {ok, state, stage, error}. The worker job remains responsible for retry attempts.';
+

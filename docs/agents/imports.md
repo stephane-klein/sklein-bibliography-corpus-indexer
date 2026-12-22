@@ -1,0 +1,79 @@
+# Book Imports
+
+## Purpose
+
+The import pipeline accepts an uploaded EPUB or PDF file and turns it into a
+book in the corpus. The admin CLI and the private admin API drive it. This page
+describes the data, the stages, the cache and the state transitions.
+
+The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
+
+## Tables
+
+- `imports`: one uploaded source file. It stores the source metadata and object
+  key, `root_nanoid`, readable and final slugs, state, stage options, pause and
+  break requests, slug conflict confirmation and dates.
+- `import_stages`: seven rows per import created with it, in fixed order:
+  `metadata` (1), `toc_review` (2), `markdown` (3), `markdown_clean` (4),
+  `chunks` (5), `embeddings` (6), `index` (7). A disabled stage is `skipped`
+  with `result.reason = option_disabled`.
+- `cost_entries.import_id` and `cost_entries.stage_id`: link a paid call to its
+  import and stage when it belongs to one.
+
+The DDL and `COMMENT ON` text live in
+[`sqls/migrations/00058_imports.sql`](../../sqls/migrations/00058_imports.sql)
+and [`sqls/schema.sql`](../../sqls/schema.sql).
+
+## Stored functions
+
+All functions live in [`sqls/functions.sql`](../../sqls/functions.sql), are
+reloaded on every `pnpm migrate` and use named arguments at call sites.
+
+- `create_import_with_stages(...)`: inserts the import with a reserved id and
+  its seven stages; skips disabled stages; starts paused when `pause_at_stage`
+  is `metadata`.
+- `start_import_stage(_import_id, _stage)`: claims a stage for the worker and
+  returns `running`, `paused`, `waiting_confirmation` or `already_completed`.
+- `complete_import_stage_and_enqueue_next(...)`: marks the stage succeeded,
+  stores metadata fields on `imports`, stops in `waiting_confirmation` on a
+  slug conflict, or schedules the next handled pending stage in the same
+  transaction.
+- `schedule_next_import_stage(_import_id, _after_position, _handled_stages)`:
+  pending stages without a handler before the next handled stage become
+  `skipped` with `reason = handler_not_available`; no later handled stage leaves
+  the chain stopped; a pause_at_stage request stops before the target. It
+  inserts the `import.stage` job and sets the import `pending`.
+- `fail_import_stage(_import_id, _stage, _error)`: marks the stage and import
+  `failed` with the truncated error. The job queue handles retries and calls
+  `start_import_stage` again on the same attempt.
+- `import_stage_position(_stage)`: returns the fixed stage order.
+
+Stage transitions ack the job `import.stage` with payload
+`{ "importId": "<id>", "stage": "<stage>" }`. The worker touches one job at a
+time.
+
+## Cache layout
+
+The imports bucket is `sklein-bibliography-corpus-imports` by default
+(`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_IMPORTS_BUCKET`). `cache/README.md` is
+uploaded there by `src/ensure-bucket.js` on every startup.
+
+- Source object: `imports/<import-id>/source/<file-name>`.
+- Stage artifacts: `cache/<source-sha256-hex>/<stage>/<cache-hash>/`.
+  - The cache hash is `sha256` of the canonical JSON of source hash, stage,
+    stage options and the pipeline code version.
+  - `metadata` writes `config.yaml` and `toc.raw.yaml`.
+- LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
+- Final book: `books/<root-nanoid>-<title-slug>/`.
+
+Completed cache entries are reused by retries, reruns and resumes. Deleting a
+stage prefix forces the stage to run again.
+
+## Local checks
+
+- `pnpm migrate` twice applies migration 58 and reloads the functions without
+  notices.
+- `test/imports/db.js` (in `pnpm test:db`) tests creation, stage transitions,
+  idempotence and failures in rolled-back transactions.
+- `mise run ensure-bucket` creates the imports bucket and syncs
+  `cache/README.md`.

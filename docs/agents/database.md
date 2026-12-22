@@ -81,9 +81,10 @@ logged: `users`, `api_tokens`, `sessions`, `mcp_access_log`, `login_attempts`,
 `consent_config_versions`, `consent_answers`, `user_activity`,
 `consent_activity`, `activity_visits`, `activity_presence`, `activity_days`,
 `activity_admin_views`, `jobs`, `scheduled_tasks`, `model_prices`,
-`cost_entries`, `site_daily_stats`, `documents_search_events`,
-`document_access_daily_stats`, `document_reading_daily_stats`,
-`user_document_access_daily_stats` and `user_document_reading_daily_stats`.
+`cost_entries`, `imports`, `import_stages`, `site_daily_stats`,
+`documents_search_events`, `document_access_daily_stats`,
+`document_reading_daily_stats`, `user_document_access_daily_stats` and
+`user_document_reading_daily_stats`.
 
 `content_node_source_files` stays logged too, as an exception (ADR 006). It
 links a book to its EPUB/PDF objects in RustFS. A permanent table cannot
@@ -228,8 +229,14 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
 - `model_prices` — current price per provider, model and billing basis, with
   source `models.dev`, `litellm` or `manual`. The daily `pricing.refresh` job
   updates source rows and never overwrites `manual` rows.
+- `imports` — one uploaded EPUB or PDF book source and its pipeline state:
+  owner, source metadata and object key, root nanoid and slug, stage options,
+  pause, break and confirmation fields.
+- `import_stages` — seven rows per import (positions 1 to 7): state, cache key,
+  artifact prefix, result JSONB and dates. Disabled stages are `skipped`.
 - `cost_entries` — append-only ledger of paid provider calls, with frozen
-  prices, token counts and `amount_usd`. `user_id` is the attributed account.
+  prices, token counts and `amount_usd`. `user_id` is the attributed account;
+  `import_id` and `stage_id` link an import call when present.
 - `sqls/schema.sql` is the consolidated schema; `sqls/migrations/` is the
   versioned history.
 
