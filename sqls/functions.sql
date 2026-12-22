@@ -4547,6 +4547,21 @@ $$;
 COMMENT ON FUNCTION trigger_import_stages_before_update_set_updated_at()
     IS 'Sets import_stages.updated_at on every UPDATE so the column cannot go stale when a caller forgets it.';
 
+-- Sets import_tasks.updated_at on every UPDATE. The trigger is created by
+-- migration 00059; this definition is reloaded on every `pnpm migrate`.
+CREATE OR REPLACE FUNCTION trigger_import_tasks_before_update_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION trigger_import_tasks_before_update_set_updated_at()
+    IS 'Sets import_tasks.updated_at on every UPDATE so the column cannot go stale when a caller forgets it.';
+
 -- Maps a pipeline stage name to its fixed position. Used by the stage
 -- transitions to compare pause requests and pending stages.
 CREATE OR REPLACE FUNCTION import_stage_position(_stage TEXT)
@@ -5540,6 +5555,12 @@ BEGIN
        AND position >= v_target.position
        AND NOT (state = 'skipped' AND result->>'reason' = 'option_disabled');
 
+    DELETE FROM import_tasks AS task
+     USING import_stages AS stage
+     WHERE task.stage_id = stage.id
+       AND stage.import_id = _import_id
+       AND stage.position >= v_target.position;
+
     IF v_target.position <= 1 THEN
         UPDATE imports
            SET state = 'pending',
@@ -5582,8 +5603,178 @@ END;
 $$;
 
 COMMENT ON FUNCTION rerun_import_from_stage(BIGINT, TEXT, TEXT[])
-    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, and enqueues the next handled stage from position 0. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with an active import.stage job, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
+    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, deletes import_tasks of the reset stages, and enqueues the next handled stage from position 0. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with an active import.stage job, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
 
+
+
+-- Starts or restarts one import subtask. The stage and zero-based position
+-- identify the task across retries, so a rerun of the same unit updates the
+-- existing row instead of creating a duplicate.
+CREATE OR REPLACE FUNCTION begin_import_task(
+    _stage_id BIGINT,
+    _position INTEGER,
+    _title TEXT,
+    _cache_key TEXT DEFAULT NULL,
+    _parent_task_id BIGINT DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_task import_tasks%ROWTYPE;
+BEGIN
+    IF _position IS NULL OR _position < 0 THEN
+        RAISE EXCEPTION 'Import task position must be >= 0';
+    END IF;
+
+    IF _title IS NULL OR btrim(_title) = '' THEN
+        RAISE EXCEPTION 'Import task title must not be empty';
+    END IF;
+
+    INSERT INTO import_tasks (
+        stage_id,
+        parent_task_id,
+        position,
+        title,
+        state,
+        cache_key,
+        started_at
+    )
+    VALUES (
+        _stage_id,
+        _parent_task_id,
+        _position,
+        btrim(_title),
+        'running',
+        _cache_key,
+        now()
+    )
+    ON CONFLICT (stage_id, position) DO UPDATE
+       SET parent_task_id = COALESCE(EXCLUDED.parent_task_id, import_tasks.parent_task_id),
+           title = EXCLUDED.title,
+           state = 'running',
+           cache_key = COALESCE(EXCLUDED.cache_key, import_tasks.cache_key),
+           error = NULL,
+           started_at = now(),
+           finished_at = NULL,
+           updated_at = now()
+    RETURNING * INTO v_task;
+
+    RETURN jsonb_build_object(
+        'id', v_task.id::text,
+        'stage_id', v_task.stage_id::text,
+        'parent_task_id', v_task.parent_task_id::text,
+        'position', v_task.position,
+        'title', v_task.title,
+        'state', v_task.state,
+        'cache_key', v_task.cache_key,
+        'result', v_task.result,
+        'error', v_task.error,
+        'started_at', to_char(v_task.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'finished_at', NULL
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION begin_import_task(BIGINT, INTEGER, TEXT, TEXT, BIGINT)
+    IS 'Creates or restarts the import_tasks row for one stage position, sets it running and clears its previous error and finish time. Returns the task as JSONB with integer ids as text.';
+
+-- Marks one import subtask succeeded, failed or skipped. A cache hit may call
+-- this directly without begin_import_task.
+CREATE OR REPLACE FUNCTION finish_import_task(
+    _stage_id BIGINT,
+    _position INTEGER,
+    _title TEXT,
+    _cache_key TEXT DEFAULT NULL,
+    _state TEXT DEFAULT 'succeeded',
+    _result JSONB DEFAULT '{}'::jsonb,
+    _error TEXT DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_task import_tasks%ROWTYPE;
+    v_now TIMESTAMPTZ := now();
+BEGIN
+    IF _position IS NULL OR _position < 0 THEN
+        RAISE EXCEPTION 'Import task position must be >= 0';
+    END IF;
+
+    IF _title IS NULL OR btrim(_title) = '' THEN
+        RAISE EXCEPTION 'Import task title must not be empty';
+    END IF;
+
+    IF _state NOT IN ('succeeded', 'failed', 'skipped') THEN
+        RAISE EXCEPTION 'Import task final state must be succeeded, failed or skipped, got: %', _state;
+    END IF;
+
+    INSERT INTO import_tasks (
+        stage_id,
+        position,
+        title,
+        state,
+        cache_key,
+        result,
+        error,
+        started_at,
+        finished_at
+    )
+    VALUES (
+        _stage_id,
+        _position,
+        btrim(_title),
+        _state,
+        _cache_key,
+        COALESCE(_result, '{}'::jsonb),
+        CASE WHEN _state = 'failed' THEN left(COALESCE(_error, ''), 2000) ELSE NULL END,
+        v_now,
+        v_now
+    )
+    ON CONFLICT (stage_id, position) DO UPDATE
+       SET title = EXCLUDED.title,
+           state = EXCLUDED.state,
+           cache_key = COALESCE(EXCLUDED.cache_key, import_tasks.cache_key),
+           result = EXCLUDED.result,
+           error = EXCLUDED.error,
+           started_at = COALESCE(import_tasks.started_at, v_now),
+           finished_at = v_now,
+           updated_at = v_now
+    RETURNING * INTO v_task;
+
+    RETURN jsonb_build_object(
+        'id', v_task.id::text,
+        'stage_id', v_task.stage_id::text,
+        'parent_task_id', v_task.parent_task_id::text,
+        'position', v_task.position,
+        'title', v_task.title,
+        'state', v_task.state,
+        'cache_key', v_task.cache_key,
+        'result', v_task.result,
+        'error', v_task.error,
+        'started_at', to_char(v_task.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'finished_at', to_char(v_task.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION finish_import_task(BIGINT, INTEGER, TEXT, TEXT, TEXT, JSONB, TEXT)
+    IS 'Creates or finishes the import_tasks row for one stage position with state succeeded, failed or skipped. A failed task keeps the error truncated to 2000 characters. Returns the task as JSONB with ISO 8601 UTC dates.';
+
+-- Deletes the subtasks of one stage. Used when a stage is reset for a rerun
+-- or when a cache hit replaces a previous partial run.
+CREATE OR REPLACE FUNCTION reset_import_stage_tasks(_stage_id BIGINT)
+RETURNS INTEGER
+LANGUAGE sql
+AS $$
+    WITH removed AS (
+        DELETE FROM import_tasks
+        WHERE stage_id = _stage_id
+        RETURNING 1
+    )
+    SELECT count(*)::int FROM removed;
+$$;
+
+COMMENT ON FUNCTION reset_import_stage_tasks(BIGINT)
+    IS 'Deletes every import_tasks row of one import stage and returns the deleted count. Stage cache artifacts and cost entries stay untouched.';
 
 -- Returns one page of imports as a JSONB document with total and imports.
 CREATE OR REPLACE FUNCTION get_imports_page_data(

@@ -17,6 +17,10 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
   `metadata` (1), `toc_review` (2), `markdown` (3), `markdown_clean` (4),
   `chunks` (5), `embeddings` (6), `index` (7). A disabled stage is `skipped`
   with `result.reason = option_disabled`.
+- `import_tasks`: child tasks created by a stage for its units of work. Each
+  row belongs to one `import_stages` row and carries a stable zero-based
+  position, title, state, cache key, result and dates. A rerun deletes the
+  tasks of the reset stages; deleting a stage cascades to its tasks.
 - `cost_entries.import_id` and `cost_entries.stage_id`: link a paid call to its
   import and stage when it belongs to one.
 

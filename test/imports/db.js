@@ -194,6 +194,65 @@ async function stageRows(tx, importId) {
     `;
 }
 
+async function stageId(tx, importId, stage) {
+    const [row] = await tx`
+        SELECT id::text AS id
+          FROM import_stages
+         WHERE import_id = ${importId}::bigint
+           AND stage = ${stage}
+    `;
+
+    return row.id;
+}
+
+async function beginTask(tx, stage, position, title, cacheKey = null) {
+    const [row] = await tx.unsafe(
+        `SELECT begin_import_task(
+            _stage_id => $1::bigint,
+            _position => $2::int,
+            _title => $3::text,
+            _cache_key => $4::text
+        ) AS data`,
+        [stage, position, title, cacheKey],
+    );
+
+    return row.data;
+}
+
+async function finishTask(
+    tx,
+    stage,
+    position,
+    title,
+    { cacheKey = null, state = "succeeded", result = {}, error = null } = {},
+) {
+    const [row] = await tx.unsafe(
+        `SELECT finish_import_task(
+            _stage_id => $1::bigint,
+            _position => $2::int,
+            _title => $3::text,
+            _cache_key => $4::text,
+            _state => $5::text,
+            _result => $6::jsonb,
+            _error => $7::text
+        ) AS data`,
+        [stage, position, title, cacheKey, state, tx.json(result), error],
+    );
+
+    return row.data;
+}
+
+async function resetTaskStage(tx, stage) {
+    const [row] = await tx.unsafe(
+        `SELECT reset_import_stage_tasks(
+            _stage_id => $1::bigint
+        ) AS count`,
+        [stage],
+    );
+
+    return row.count;
+}
+
 test.after(async () => {
     await sql?.end({ timeout: 5 });
 });
@@ -1022,5 +1081,115 @@ test("read functions return the imports list, detail, stages and costs", { skip:
             [999999999],
         );
         assert.equal(missing.data, null);
+    });
+});
+
+test("import tasks track one unit across begin, finish and retry", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "tasks");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("tasks") });
+        const markdownStage = await stageId(tx, created.id, "markdown");
+
+        const started = await beginTask(tx, markdownStage, 0, "markdown/01-intro.md", "sha256:task-a");
+
+        assert.equal(started.state, "running");
+        assert.equal(started.position, 0);
+        assert.equal(started.title, "markdown/01-intro.md");
+        assert.equal(started.cache_key, "sha256:task-a");
+        assert.match(started.started_at, /^\d{4}-\d{2}-\d{2}T/);
+        assert.equal(started.finished_at, null);
+
+        const finished = await finishTask(tx, markdownStage, 0, "markdown/01-intro.md", {
+            cacheKey: "sha256:task-a",
+            result: { bytes: 120, cache_hit: false },
+        });
+
+        assert.equal(finished.id, started.id);
+        assert.equal(finished.state, "succeeded");
+        assert.equal(finished.result.bytes, 120);
+        assert.equal(finished.error, null);
+        assert.match(finished.finished_at, /^\d{4}-\d{2}-\d{2}T/);
+
+        const restarted = await beginTask(tx, markdownStage, 0, "markdown/01-intro.md");
+        assert.equal(restarted.id, started.id);
+        assert.equal(restarted.state, "running");
+        assert.equal(restarted.cache_key, "sha256:task-a");
+        assert.equal(restarted.finished_at, null);
+
+        const cacheHit = await finishTask(tx, markdownStage, 1, "markdown/02-next.md", {
+            cacheKey: "sha256:task-b",
+            result: { cache_hit: true },
+        });
+        assert.equal(cacheHit.state, "succeeded");
+        assert.equal(cacheHit.result.cache_hit, true);
+
+        const rows = (
+            await tx`
+            SELECT position, state, title
+              FROM import_tasks
+             WHERE stage_id = ${markdownStage}::bigint
+             ORDER BY position
+        `
+        ).map((row) => ({ position: row.position, state: row.state, title: row.title }));
+        assert.deepEqual(rows, [
+            { position: 0, state: "running", title: "markdown/01-intro.md" },
+            { position: 1, state: "succeeded", title: "markdown/02-next.md" },
+        ]);
+    });
+});
+
+test("import tasks record failures, reset by stage and delete with their stage", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "task-failure");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("task-failure") });
+        const metadataStage = await stageId(tx, created.id, "metadata");
+        const markdownStage = await stageId(tx, created.id, "markdown");
+        const indexStage = await stageId(tx, created.id, "index");
+
+        const metadataTask = await finishTask(tx, metadataStage, 0, "metadata", {
+            result: { cache_hit: false },
+        });
+        await beginTask(tx, markdownStage, 0, "markdown/01.md");
+        const failed = await finishTask(tx, markdownStage, 0, "markdown/01.md", {
+            state: "failed",
+            error: "line failed ".repeat(400),
+        });
+
+        assert.equal(failed.state, "failed");
+        assert.equal(failed.error.length, 2000);
+
+        await finishTask(tx, indexStage, 0, "index");
+
+        const [rerun] = await tx.unsafe(
+            `SELECT rerun_import_from_stage(
+                _import_id => $1::bigint,
+                _from_stage => $2::text,
+                _handled_stages => $3::text[]
+            ) AS data`,
+            [created.id, "markdown", ["metadata", "markdown"]],
+        );
+        assert.equal(rerun.data.ok, true);
+
+        const remaining = (
+            await tx`
+            SELECT t.position, t.title
+              FROM import_tasks t
+             WHERE t.stage_id IN (${metadataStage}::bigint, ${markdownStage}::bigint, ${indexStage}::bigint)
+             ORDER BY t.position
+        `
+        ).map((row) => ({ position: row.position, title: row.title }));
+        assert.deepEqual(remaining, [{ position: 0, title: "metadata" }]);
+        assert.ok(metadataTask.id);
+
+        await finishTask(tx, markdownStage, 0, "markdown/01.md");
+        assert.equal(await resetTaskStage(tx, markdownStage), 1);
+        assert.equal(await resetTaskStage(tx, markdownStage), 0);
+
+        await finishTask(tx, markdownStage, 0, "markdown/01.md");
+        await tx`DELETE FROM import_stages WHERE id = ${markdownStage}::bigint`;
+        const [remainingAfterCascade] = await tx`
+            SELECT count(*)::int AS count FROM import_tasks WHERE stage_id = ${markdownStage}::bigint
+        `;
+        assert.equal(remainingAfterCascade.count, 0);
     });
 });
