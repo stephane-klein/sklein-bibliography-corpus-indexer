@@ -54,7 +54,7 @@ ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT1/readyz", timeout = "30s" 
 auto = ["stop"]
 
 [daemons.worker]
-run = "pnpm worker"
+run = "fnox exec -- pnpm worker"
 stop_signal = { signal = "SIGTERM", timeout = "30s" }
 depends = ["migrate"]
 auto = ["stop"]
