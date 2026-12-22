@@ -26,8 +26,11 @@ books/
     ├── config.yaml
     ├── toc.raw.yaml
     ├── toc.yaml
-    ├── markdown/
-    └── images/
+    └── markdown/
+        ├── ...
+        ├── <file>.md.yaml
+        ├── <file>.md.embeddings.bin
+        └── images/
 ```
 
 - `imports/<import-id>/source/<file>` is the uploaded EPUB or PDF source file.

@@ -113,6 +113,12 @@ The instance content also has a media route. `GET /media/<lang>/<slug>/<file>`
 serves an image from the pages bucket after the same access check as the page
 or slideshow that references it. See [Instance content](pages.md#images).
 
+Imported book images live in the imports bucket under
+`books/<root_slug>/markdown/images/`. The authenticated route
+`GET /documents/<nanoid>/images/<path>` streams one image after checking the
+signed-in user and the running node's root book. Document Markdown rendering
+rewrites local `images/...` links to this route.
+
 ## Helm
 
 The chart adds:

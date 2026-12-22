@@ -6,6 +6,7 @@ import { sql } from "#lib/server/pg.js";
 import { loadOutline } from "#lib/server/book-outline.js";
 import { loadBookNavigation } from "#lib/server/book-navigation.js";
 import { getEmbeddingModel } from "#lib/server/embedding.js";
+import { resolveDocumentImageSource } from "#lib/server/book-images.js";
 
 export async function load({ params, locals }) {
     const [contentNode] = await sql`
@@ -109,6 +110,7 @@ export async function load({ params, locals }) {
             : renderMarkdown(body, {
                   chunks,
                   videoUrl: node.source_url,
+                  resolveImage: (source) => resolveDocumentImageSource(node.nanoid, source),
                   labels: {
                       paragraph: m.documents_anchor_copy_paragraph(),
                       heading: m.documents_anchor_copy_heading(),

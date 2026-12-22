@@ -209,6 +209,15 @@ admin reindex route and uses a fixed 60 second retry delay. A failed reindex
 does not fail the import; the job keeps its error and retries until its
 attempts are exhausted.
 
+## Book images
+
+Book images live under `books/<root_slug>/markdown/images/` in the imports
+bucket. The authenticated route
+`GET /documents/<nanoid>/images/<path>` resolves the root book of the document
+nanoid, checks the path against the allowed raster extensions and streams the
+object from RustFS. Document Markdown rendering rewrites local `images/...`
+references to that route; external URLs and data URLs stay unchanged.
+
 ## Local checks
 
 - `pnpm migrate` twice applies migration 58 and reloads the functions without
