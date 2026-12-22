@@ -51,9 +51,11 @@ books/
 ## Cache keys and invalidation
 
 A stage cache key hashes the source file SHA-256, the stage name, the options
-that affect the stage and the pipeline code version. An LLM cache key also
-includes the provider, model and prompt version. Changing any component creates
-a new key, so the old artifacts stay untouched and the stage runs again.
+that affect the stage and the pipeline code version. The metadata stage
+includes the import `root_nanoid` in its options; later stages include the
+cache keys of their upstream stages. An LLM cache key also includes the
+provider, model and prompt version. Changing any component creates a new key,
+so the old artifacts stay untouched and the stage runs again.
 
 A cache hit skips the stage work and reuses the existing artifacts. Rerunning
 an import from a stage reuses every cached stage whose key did not change. To

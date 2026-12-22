@@ -22,7 +22,7 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "metadata",
-        options: {},
+        options: { root_nanoid: importRecord.root_nanoid },
     });
     const configKey = `${cache.artifactPrefix}${CONFIG_NAME}`;
     const tocKey = `${cache.artifactPrefix}${TOC_RAW_NAME}`;

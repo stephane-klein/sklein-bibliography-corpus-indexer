@@ -1,4 +1,4 @@
-import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 
 import {
@@ -83,4 +83,22 @@ export async function copyImportSourceToSources({ importRecord, rootSlug }) {
         fileSize: Number(importRecord.source_byte_size),
         copied: true,
     };
+}
+
+// Deletes one source copy from the sources bucket. The call is idempotent:
+// deleting an absent object is treated as done.
+export async function deleteSourceObject(objectKey) {
+    if (!isStorageConfigured()) {
+        throw new Error("Object storage is not configured for source file delete");
+    }
+
+    const bucket = getStorageConfig().bucket;
+
+    try {
+        await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }));
+    } catch (error) {
+        if (!isNotFound(error)) throw error;
+    }
+
+    return true;
 }

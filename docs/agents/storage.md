@@ -213,5 +213,8 @@ UNIQUE (node_slug, file_name)
 row keeps pointing at the right book. The table accepts several files per book.
 The `index` import stage copies the uploaded source from the imports bucket to
 `books/<root_slug>/<file-name>` and upserts the row in the same transaction as
-the content nodes and chunks. A slug rename leaves an orphan row; the object is
-archival, so it is not deleted automatically.
+the content nodes and chunks. Deleting an imported book removes the `books/<root_slug>/`
+folder from the imports bucket and the source copies from the sources bucket,
+then deletes the source rows in PostgreSQL. The original uploaded object stays
+in the imports bucket as part of the import history. A slug rename leaves an
+orphan row; the object is archival, so it is not deleted automatically.

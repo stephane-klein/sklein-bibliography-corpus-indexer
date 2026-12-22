@@ -5797,6 +5797,113 @@ $$;
 COMMENT ON FUNCTION reset_import_stage_tasks(BIGINT)
     IS 'Deletes every import_tasks row of one import stage and returns the deleted count. Stage cache artifacts and cost entries stay untouched.';
 
+-- Deletes one imported book tree and its source file rows while keeping the
+-- import, its stages, its cache and the cost history. Refuses while an import
+-- stage job is active. Returns JSONB {ok:true, ...} or {ok:false, reason}.
+CREATE OR REPLACE FUNCTION delete_imported_book(_nanoid TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_node hierarchical_content_nodes%ROWTYPE;
+    v_import imports%ROWTYPE;
+    v_node_ids INTEGER[];
+    v_deleted_nodes INTEGER := 0;
+    v_deleted_chunks INTEGER := 0;
+    v_deleted_source_files INTEGER := 0;
+    v_now TIMESTAMPTZ := now();
+BEGIN
+    IF _nanoid IS NULL OR _nanoid !~ '^[0-9a-z]{10}$' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'invalid_nanoid');
+    END IF;
+
+    SELECT * INTO v_node
+      FROM hierarchical_content_nodes
+     WHERE nanoid = _nanoid
+       AND parent_id IS NULL
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'book_not_found');
+    END IF;
+
+    SELECT * INTO v_import
+      FROM imports
+     WHERE root_nanoid = _nanoid
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.root_deleted_at IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'book_already_deleted');
+    END IF;
+
+    IF v_import.state = 'running'
+       OR EXISTS (
+           SELECT 1
+             FROM jobs j
+            WHERE j.kind = 'import.stage'
+              AND j.state IN ('pending', 'running')
+              AND j.payload->>'importId' = v_import.id::text
+       )
+       OR EXISTS (
+           SELECT 1
+             FROM import_stages s
+            WHERE s.import_id = v_import.id
+              AND s.state = 'running'
+       ) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_has_active_job');
+    END IF;
+
+    WITH RECURSIVE subtree AS (
+        SELECT id
+          FROM hierarchical_content_nodes
+         WHERE id = v_node.id
+        UNION ALL
+        SELECT child.id
+          FROM hierarchical_content_nodes child
+          JOIN subtree parent ON child.parent_id = parent.id
+    )
+    SELECT COALESCE(array_agg(id), ARRAY[]::int[])
+      INTO v_node_ids
+      FROM subtree;
+
+    v_deleted_nodes := array_length(v_node_ids, 1);
+
+    SELECT count(*)::int
+      INTO v_deleted_chunks
+      FROM content_chunks
+     WHERE content_node_id = ANY(v_node_ids);
+
+    DELETE FROM content_node_source_files
+     WHERE node_slug = v_node.slug;
+    GET DIAGNOSTICS v_deleted_source_files = ROW_COUNT;
+
+    DELETE FROM hierarchical_content_nodes
+     WHERE id = ANY(v_node_ids);
+
+    UPDATE imports
+       SET root_deleted_at = v_now
+     WHERE id = v_import.id;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'nanoid', v_node.nanoid,
+        'root_slug', v_node.slug,
+        'import_id', v_import.id::text,
+        'deleted_nodes', COALESCE(v_deleted_nodes, 0),
+        'deleted_chunks', v_deleted_chunks,
+        'deleted_source_files', v_deleted_source_files,
+        'deleted_at', to_char(v_now AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION delete_imported_book(TEXT)
+    IS 'Deletes the root content node named by _nanoid and its descendants (chunks and source links via cascade), deletes content_node_source_files rows of the root slug and marks imports.root_deleted_at. Keeps the import, import_stages, import_tasks, cache artifacts and cost entries. Refuses while an import.stage job is active, a stage is running or the import is running. Returns JSONB {ok:true, nanoid, root_slug, import_id, deleted_nodes, deleted_chunks, deleted_source_files, deleted_at} or {ok:false, reason}.';
+
 -- Returns one page of imports as a JSONB document with total and imports.
 CREATE OR REPLACE FUNCTION get_imports_page_data(
     _limit INT DEFAULT 50,

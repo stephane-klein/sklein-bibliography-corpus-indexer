@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
+import { runBetaBookDelete } from "./beta-book-delete.js";
 import { runBetaImportBreak } from "./beta-import-break.js";
 import { runBetaImportConfirm } from "./beta-import-confirm.js";
 import { runBetaImportCreate } from "./beta-import-create.js";
@@ -438,6 +439,18 @@ const cli = yargs(hideBin(process.argv))
             runBetaImportRerun({
                 id: argv.id,
                 fromStage: argv.from ?? null,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta book delete <nanoid>",
+        "Delete an imported book, its nodes, chunks and files",
+        () => {},
+        handle((argv) =>
+            runBetaBookDelete({
+                nanoid: argv.nanoid,
                 url: argv.url,
                 token: argv.token,
             }),

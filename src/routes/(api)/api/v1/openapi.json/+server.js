@@ -1263,6 +1263,50 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/books/{nanoid}": {
+                delete: {
+                    summary: "Delete an imported book (admin)",
+                    description:
+                        "Deletes the root content node and its descendants, their chunks, the content_node_source_files rows, the final book folder and the source copy in RustFS. The import, stages, tasks, cache and cost history are kept; imports.root_deleted_at marks the deletion. Refused with 409 while an import.stage job is active or a stage is running.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "nanoid", in: "path", required: true, schema: { type: "string" } }],
+                    responses: {
+                        200: {
+                            description: "Imported book deleted",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    nanoid: { type: "string" },
+                                                    root_slug: { type: "string" },
+                                                    import_id: { type: "string" },
+                                                    deleted_nodes: { type: "integer" },
+                                                    deleted_chunks: { type: "integer" },
+                                                    deleted_source_files: { type: "integer" },
+                                                    deleted_final_objects: { type: "integer" },
+                                                    deleted_source_objects: { type: "integer" },
+                                                    deleted_at: { type: "string", format: "date-time" },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        503: { $ref: "#/components/responses/ServiceUnavailable" },
+                    },
+                },
+            },
             "/api/v1/admin/model-prices/refresh": {
                 post: {
                     summary: "Queue a model prices refresh (admin)",

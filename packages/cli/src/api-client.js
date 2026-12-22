@@ -102,6 +102,9 @@ export function createApiClient({ url, token }) {
         put(path, body, options) {
             return dataOf(request("PUT", path, { body, ...options }));
         },
+        delete(path, options) {
+            return dataOf(request("DELETE", path, options));
+        },
         putFile(path, options) {
             return uploadFile("PUT", path, options);
         },

@@ -90,7 +90,9 @@ uploaded there by `src/ensure-bucket.js` on every startup.
 - Source object: `imports/<import-id>/source/<file-name>`.
 - Stage artifacts: `cache/<source-sha256-hex>/<stage>/<cache-hash>/`.
   - The cache hash is `sha256` of the canonical JSON of source hash, stage,
-    stage options and the pipeline code version.
+    stage options and the pipeline code version. The metadata stage includes
+    `root_nanoid` in its options, so a deleted source imported again gets its
+    own config and root slug.
   - `metadata` writes `config.yaml` and `toc.raw.yaml`.
 - `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
   under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
@@ -120,10 +122,17 @@ stage prefix forces the stage to run again.
   before a stage that has not started; `/resume` clears the request or resumes
   a paused import; `/break` stops a running stage at its next checkpoint;
   `/rerun` with `{ from_stage }` resets from a stage and enqueues it again.
+- `DELETE /api/v1/admin/imports/books/<nanoid>` deletes one imported book by
+  its root nanoid. It deletes the final folder and source copy from RustFS,
+  then calls `delete_imported_book` to delete the root node, its descendants,
+  their chunks and the `content_node_source_files` rows, and sets
+  `imports.root_deleted_at`. The import, stages, tasks, cache and cost entries
+  stay. An active import job returns `409`.
 - CLI commands: `beta import create <file>`, `beta import list`,
   `beta import show <id> [--watch]`, `beta import confirm <id>`,
   `beta import pause <id> --at <stage>`, `beta import resume <id>`,
-  `beta import break <id>`, `beta import rerun <id> [--from <stage>]`.
+  `beta import break <id>`, `beta import rerun <id> [--from <stage>]`,
+  `beta book delete <nanoid>`.
 
 ## Slug conflict
 
@@ -217,6 +226,19 @@ bucket. The authenticated route
 nanoid, checks the path against the allowed raster extensions and streams the
 object from RustFS. Document Markdown rendering rewrites local `images/...`
 references to that route; external URLs and data URLs stay unchanged.
+
+## Deleting an imported book
+
+`beta book delete <nanoid>` calls `DELETE /api/v1/admin/imports/books/<nanoid>`.
+The route requires the admin token and configured imports and sources buckets.
+After checking that no import job or stage is active, it removes every object
+under `books/<root_slug>/` from the imports bucket and the rows' source copies
+from the sources bucket. It then calls the stored function
+`delete_imported_book(_nanoid)`. The function locks the root node and import
+row, walks the rooted subtree, deletes the subtree nodes (cascading chunks and
+source links), deletes the `content_node_source_files` rows and stores
+`imports.root_deleted_at`. Import history, stages, tasks, cost entries and cache
+prefixes remain, and the same source SHA-256 can be imported again.
 
 ## Local checks
 

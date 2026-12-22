@@ -11,15 +11,19 @@ export async function reindexBm25() {
     await sql.unsafe(`REINDEX INDEX CONCURRENTLY ${BM25_INDEX_NAME}`);
 
     const [info] = await sql`
-        SELECT mutable,
-               num_docs
-          FROM paradedb.index_info(${BM25_INDEX_NAME}::regclass)
+        SELECT index_info.mutable,
+               index_info.num_docs
+          FROM (SELECT 1) AS seed
+          LEFT JOIN LATERAL (
+              SELECT mutable, num_docs
+                FROM paradedb.index_info(${BM25_INDEX_NAME}::regclass)
+          ) AS index_info ON true
     `;
 
     const result = {
         index: BM25_INDEX_NAME,
-        mutable: info.mutable,
-        num_docs: Number(info.num_docs),
+        mutable: info?.mutable ?? false,
+        num_docs: Number(info?.num_docs ?? 0),
         duration_ms: Math.round(performance.now() - startedAt),
     };
 

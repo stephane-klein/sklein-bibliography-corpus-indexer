@@ -1273,3 +1273,94 @@ test("completing the index stage enqueues one BM25 reindex job", { skip: !hasDat
         assert.equal(stage.result.reindex_job_id, job.id);
     });
 });
+
+test("delete_imported_book removes the subtree and source rows and keeps history", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "delete-book");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("delete-book") });
+        const rootSlug = `${created.root_nanoid}-delete-book`;
+        const [root] = await tx`
+            INSERT INTO hierarchical_content_nodes (
+                nanoid,
+                slug,
+                depth,
+                position,
+                title,
+                markdown_source_file_estimate_token_count,
+                owner_user_id
+            )
+            VALUES (
+                ${created.root_nanoid},
+                ${rootSlug},
+                0,
+                0,
+                'Delete Book',
+                0,
+                ${ownerUserId}
+            )
+            RETURNING id
+        `;
+        await tx`
+            INSERT INTO hierarchical_content_nodes (slug, parent_id, depth, position, title, content, markdown_source_file, markdown_source_file_hash, markdown_source_file_estimate_token_count, owner_user_id)
+            VALUES (
+                ${`${rootSlug}/chapter`},
+                ${root.id},
+                1,
+                0,
+                'Chapter',
+                'Chapter body',
+                ${`books/${rootSlug}/markdown/chapter.md`},
+                ${sourceSha("chapter")},
+                10,
+                ${ownerUserId}
+            )
+        `;
+        await tx`
+            INSERT INTO content_node_source_files (node_slug, object_key, file_name, content_type, byte_size, sha256)
+            VALUES (${rootSlug}, ${`books/${rootSlug}/book.epub`}, 'book.epub', 'application/epub+zip', 1234, ${sourceSha("delete-book")})
+        `;
+        const [job] = await tx`
+            INSERT INTO jobs (kind, payload)
+            VALUES ('import.stage', ${tx.json({ importId: created.id, stage: "metadata" })}::jsonb)
+            RETURNING id
+        `;
+
+        const [refused] = await tx.unsafe(`SELECT delete_imported_book(_nanoid => $1::text) AS data`, [
+            created.root_nanoid,
+        ]);
+        assert.equal(refused.data.ok, false);
+        assert.equal(refused.data.reason, "import_has_active_job");
+
+        await tx`UPDATE jobs SET state = 'failed', finished_at = now() WHERE id = ${job.id}`;
+
+        const [deleted] = await tx.unsafe(`SELECT delete_imported_book(_nanoid => $1::text) AS data`, [
+            created.root_nanoid,
+        ]);
+        assert.equal(deleted.data.ok, true);
+        assert.equal(deleted.data.deleted_nodes, 2);
+        assert.equal(deleted.data.deleted_source_files, 1);
+
+        const [remainingNodes] = await tx`
+            SELECT count(*)::int AS count
+              FROM hierarchical_content_nodes
+             WHERE slug = ${rootSlug} OR starts_with(slug, ${`${rootSlug}/`})
+        `;
+        const [remainingSources] = await tx`
+            SELECT count(*)::int AS count
+              FROM content_node_source_files
+             WHERE node_slug = ${rootSlug}
+        `;
+        const [importRow] = await tx`
+            SELECT root_deleted_at, state
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        const stages = await stageRows(tx, created.id);
+
+        assert.equal(remainingNodes.count, 0);
+        assert.equal(remainingSources.count, 0);
+        assert.notEqual(importRow.root_deleted_at, null);
+        assert.equal(importRow.state, "pending");
+        assert.equal(stages.length, 7);
+    });
+});

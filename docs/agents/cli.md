@@ -167,7 +167,9 @@ import. `beta import break <id>` requests an immediate stop of a running stage
 at its next checkpoint; `resume` restarts the interrupted stage with the cache.
 `beta import rerun <id> [--from <stage>]` resets the chosen stage (default
 `metadata`) and later stages to pending and enqueues the next handled stage;
-past costs and cache artifacts stay.
+past costs and cache artifacts stay. `beta book delete <nanoid>` deletes an
+imported book, its nodes, chunks, final folder and source copy; the import
+history and cache stay.
 
 They use the usual `--url` and `--token` options, which need the admin token.
 The `beta` namespace is temporary and will be removed with the
