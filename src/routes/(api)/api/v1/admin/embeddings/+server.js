@@ -3,7 +3,7 @@ import { embedTexts, getEmbeddingInfo } from "#lib/server/embedding.js";
 import { logger } from "#lib/server/logger.js";
 import { problem } from "#lib/server/problem.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
-import { requireAdminToken } from "../_helpers.js";
+import { requireAdminActor, requireAdminToken } from "../_helpers.js";
 
 export async function GET(event) {
     const authError = requireAdminToken(event);
@@ -22,8 +22,8 @@ export async function GET(event) {
 }
 
 export async function POST(event) {
-    const authError = requireAdminToken(event);
-    if (authError) return authError;
+    const actor = await requireAdminActor(event);
+    if (actor.error) return actor.error;
 
     let body;
 
@@ -53,7 +53,10 @@ export async function POST(event) {
     const startedAt = performance.now();
 
     try {
-        const result = await embedTexts(parsed.output.texts, { inputType });
+        const result = await embedTexts(parsed.output.texts, {
+            inputType,
+            attribution: { userId: actor.user.id, origin: "admin_embeddings" },
+        });
         const durationMs = Math.round(performance.now() - startedAt);
 
         logger.info(

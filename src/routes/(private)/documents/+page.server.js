@@ -94,6 +94,10 @@ export async function load(event) {
             verification,
             requestedPage,
             pageSize,
+            attribution: {
+                userId: event.locals.user?.id ?? null,
+                origin: "web_search",
+            },
         }),
         listDocumentAuthors(),
     ]);

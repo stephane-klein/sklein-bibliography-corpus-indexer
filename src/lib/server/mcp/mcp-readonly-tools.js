@@ -564,7 +564,9 @@ export async function createMcpReadonlyServer({ context }) {
             let sql = originalQuery;
 
             if (uniqueTexts.length > 0) {
-                const embeddings = await getQueryEmbeddings(uniqueTexts);
+                const embeddings = await getQueryEmbeddings(uniqueTexts, {
+                    attribution: { userId: context.userId, origin: "mcp" },
+                });
                 embedding = {
                     ms: embeddings.ms,
                     model: embeddings.model,
@@ -807,6 +809,7 @@ async function handleSemanticSearch(args, context, server, clientSessionId) {
             requestedPage: page,
             pageSize: limit,
             nodeIds: collectionNodeIds,
+            attribution: { userId: context.userId, origin: "mcp" },
         });
 
         if (result.semanticMeta) {

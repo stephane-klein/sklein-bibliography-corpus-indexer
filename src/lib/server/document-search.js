@@ -30,6 +30,7 @@ export async function searchDocuments({
     verification = "all",
     nodeIds = [],
     pageSize = PAGE_SIZE,
+    attribution,
 }) {
     const effectivePageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : PAGE_SIZE;
     const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
@@ -148,6 +149,7 @@ export async function searchDocuments({
                 corpusTotal,
                 selectionTotal,
                 filtered,
+                attribution,
             });
 
             if (result.hybrid) {
@@ -228,7 +230,7 @@ export async function searchDocuments({
     };
 }
 
-export async function getQueryEmbedding(query) {
+export async function getQueryEmbedding(query, attribution) {
     const info = getEmbeddingInfo();
     const key = buildQueryEmbeddingKey(query, info);
     const cached = await readQueryEmbedding(key);
@@ -240,6 +242,7 @@ export async function getQueryEmbedding(query) {
     const { embeddings, usage } = await embedTexts([query], {
         inputType: "query",
         timeoutMs: QUERY_TIMEOUT_MS,
+        attribution,
     });
     await writeQueryEmbedding(key, embeddings[0]);
 
@@ -263,10 +266,19 @@ export async function listDocumentAuthors() {
     return rows.map((row) => row.name);
 }
 
-async function hybridSearch({ q, filterConditions, requestedPage, pageSize, corpusTotal, selectionTotal, filtered }) {
+async function hybridSearch({
+    q,
+    filterConditions,
+    requestedPage,
+    pageSize,
+    corpusTotal,
+    selectionTotal,
+    filtered,
+    attribution,
+}) {
     const info = getEmbeddingInfo();
     const embeddingStartedAt = performance.now();
-    const { embedding, source, usage } = await getQueryEmbedding(q);
+    const { embedding, source, usage } = await getQueryEmbedding(q, attribution);
     const vector = JSON.stringify(embedding);
     const semanticMeta = {
         source,

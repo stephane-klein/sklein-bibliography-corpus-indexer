@@ -20,7 +20,7 @@ export class EmbeddingError extends Error {
 // Resolves every text through the query embedding cache, embeds the misses in
 // one provider call, then writes the new vectors back to the cache. Identical
 // texts share one provider call and one vector.
-export async function getQueryEmbeddings(texts, { timeoutMs = 10_000 } = {}) {
+export async function getQueryEmbeddings(texts, { timeoutMs = 10_000, attribution } = {}) {
     const uniqueTexts = [...new Set(texts)];
 
     if (uniqueTexts.length === 0) {
@@ -71,7 +71,7 @@ export async function getQueryEmbeddings(texts, { timeoutMs = 10_000 } = {}) {
         let usage;
 
         try {
-            ({ embeddings, usage } = await embedTexts(misses, { inputType: "query", timeoutMs }));
+            ({ embeddings, usage } = await embedTexts(misses, { inputType: "query", timeoutMs, attribution }));
         } catch (err) {
             throw new EmbeddingError(`Query embedding failed: ${err.message}`, { cause: err });
         }

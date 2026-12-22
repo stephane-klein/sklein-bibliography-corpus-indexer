@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { embedMany } from "ai";
 import { createVoyage } from "voyage-ai-provider";
+import { recordCostEntry } from "#lib/server/costs.js";
 import { logger } from "#lib/server/logger.js";
 
 const PROVIDER = process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_PROVIDER || "voyage";
@@ -16,9 +17,6 @@ const TIMEOUT_MS = 60_000;
 const MAX_RETRIES = 3;
 const MAX_PARALLEL_CALLS = 1;
 const COST_BASIS = "list_price";
-const VOYAGE_4_PRICE_PER_MILLION_TOKENS_USD = 0.06;
-const VOYAGE_4_LITE_PRICE_PER_MILLION_TOKENS_USD = 0.02;
-const warnedUnpricedModels = new Set();
 
 // The document model is a configuration value on its own. Reading it must not
 // fail when the API key is missing: the documents list compares stored vectors
@@ -43,13 +41,17 @@ export function getEmbeddingInfo() {
     return { provider: PROVIDER, model: MODEL, query_model: QUERY_MODEL, dimension: DIMENSION };
 }
 
-export async function embedTexts(texts, { inputType = "document", timeoutMs = TIMEOUT_MS } = {}) {
+export async function embedTexts(texts, { inputType = "document", timeoutMs = TIMEOUT_MS, attribution } = {}) {
     if (!Array.isArray(texts) || texts.length === 0) {
         throw new Error("texts must be a non-empty array");
     }
 
     if (inputType !== "document" && inputType !== "query") {
         throw new Error("inputType must be document or query");
+    }
+
+    if (typeof attribution?.origin !== "string" || attribution.origin.trim() === "") {
+        throw new Error("embedTexts requires an attribution with an origin");
     }
 
     const info = getEmbeddingInfo();
@@ -100,12 +102,17 @@ export async function embedTexts(texts, { inputType = "document", timeoutMs = TI
     }
 
     const tokens = usage?.tokens ?? 0;
-    const pricePerMillionTokensUsd = pricePerMillionTokensUsdFor(PROVIDER, modelId);
-
-    if (pricePerMillionTokensUsd === null && !warnedUnpricedModels.has(`${PROVIDER}/${modelId}`)) {
-        warnedUnpricedModels.add(`${PROVIDER}/${modelId}`);
-        logger.warn({ provider: PROVIDER, model: modelId }, "No embedding price is configured; the cost is unknown");
-    }
+    const cost = await recordCostEntry({
+        userId: attribution.userId ?? null,
+        origin: attribution.origin,
+        operation: attribution.operation ?? "embedding",
+        provider: PROVIDER,
+        model: modelId,
+        inputTokens: tokens,
+        outputTokens: 0,
+        cachedInputTokens: 0,
+        billingBasis: COST_BASIS,
+    });
 
     return {
         ...info,
@@ -114,28 +121,11 @@ export async function embedTexts(texts, { inputType = "document", timeoutMs = TI
         usage: {
             ...usage,
             tokens,
-            cost_usd:
-                pricePerMillionTokensUsd === null ? null : roundUsd((tokens * pricePerMillionTokensUsd) / 1_000_000),
-            cost_basis: COST_BASIS,
-            price_per_million_tokens_usd: pricePerMillionTokensUsd,
+            cost_usd: cost.amountUsd,
+            cost_basis: cost.billingBasis,
+            price_per_million_tokens_usd: cost.pricePerMillionInputUsd,
         },
     };
-}
-
-function pricePerMillionTokensUsdFor(provider, model) {
-    if (provider === "voyage" && model === "voyage-4") {
-        return VOYAGE_4_PRICE_PER_MILLION_TOKENS_USD;
-    }
-
-    if (provider === "voyage" && model === "voyage-4-lite") {
-        return VOYAGE_4_LITE_PRICE_PER_MILLION_TOKENS_USD;
-    }
-
-    return null;
-}
-
-function roundUsd(value) {
-    return Math.round(value * 1e9) / 1e9;
 }
 
 function createModel(modelId) {
