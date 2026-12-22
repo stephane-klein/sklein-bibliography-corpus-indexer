@@ -240,6 +240,25 @@ source links), deletes the `content_node_source_files` rows and stores
 `imports.root_deleted_at`. Import history, stages, tasks, cost entries and cache
 prefixes remain, and the same source SHA-256 can be imported again.
 
+## Admin web interface
+
+The private admin pages live under `/admin/imports/` and inherit the admin
+layout guard. Remote functions live in each page's `_components/*.remote.js`
+and also check `locals.user.is_admin === true`.
+
+- `/admin/imports/` uses `getImports` with `query.live` (two-second poll) over
+  `get_imports_page_data`. It lists the latest 50 imports with state, stage
+  progress and creation date.
+- The upload form sends the raw EPUB or PDF with `XMLHttpRequest` to
+  `POST /admin/imports/upload`, so the browser reports upload progress. The
+  route requires a signed-in administrator session and calls the same streaming
+  upload helper as the admin API. The server computes the SHA-256 while writing
+  the object. Duplicate SHA-256 content returns a structured `409` and the
+  temporary object is deleted. The signed-in administrator becomes the import
+  owner.
+- The admin nav shows the Imports link only in the admin area; non-admin users
+  do not see it and receive `403` on the upload route and remote query.
+
 ## Local checks
 
 - `pnpm migrate` twice applies migration 58 and reloads the functions without

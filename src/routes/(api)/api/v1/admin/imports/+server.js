@@ -1,18 +1,9 @@
-import { createHash } from "node:crypto";
-import { Readable, Transform } from "node:stream";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
-import { Upload } from "@aws-sdk/lib-storage";
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
-import {
-    MAX_SOURCE_FILE_BYTES,
-    ensureBucket,
-    getS3Client,
-    getStorageConfig,
-    importSourceKey,
-    isImportsStorageConfigured,
-} from "#lib/server/storage.js";
+import { MAX_SOURCE_FILE_BYTES, isImportsStorageConfigured } from "#lib/server/storage.js";
+import { uploadImportSource } from "#lib/server/imports/stream-upload.js";
+import { createImportFromUploadedSource } from "#lib/server/imports/create-import.js";
 import {
     duplicateShaDetail,
     findExistingImportBySha,
@@ -100,113 +91,57 @@ export async function POST(event) {
         return problem(400, "A request body is required", event.request.url);
     }
 
-    const importsBucket = getStorageConfig().importsBucket;
     const importId = await reserveImportId();
-    const objectKey = importSourceKey(importId, fileName);
-    const hash = createHash("sha256");
-    let byteSize = 0;
-    const body = new Transform({
-        transform(chunk, _encoding, callback) {
-            hash.update(chunk);
-            byteSize += chunk.length;
-            callback(null, chunk);
-        },
+    const uploaded = await uploadImportSource({
+        request: event.request,
+        importId,
+        fileName,
+        contentType,
+        expectedSha256,
     });
 
-    Readable.fromWeb(event.request.body).pipe(body);
-
-    try {
-        await ensureBucket({ bucket: importsBucket });
-        await new Upload({
-            client: getS3Client(),
-            params: {
-                Bucket: importsBucket,
-                Key: objectKey,
-                Body: body,
-                ContentType: contentType,
-                ContentLength: contentLength,
-                CacheControl: "private, no-store",
-                Metadata: { sha256: expectedSha256 },
-            },
-        }).done();
-    } catch (error) {
-        body.destroy(error);
-        logger.error({ err: error, bucket: importsBucket, objectKey }, "Import source upload failed");
-        return problem(503, "Object storage is unavailable", event.request.url);
+    if (!uploaded.ok) {
+        return problem(uploaded.status, uploaded.detail, event.request.url);
     }
 
-    const actualSha256 = `sha256:${hash.digest("hex")}`;
+    const created = await createImportFromUploadedSource({
+        importId,
+        ownerUserId: actor.user.id,
+        fileName,
+        contentType,
+        byteSize: uploaded.byteSize,
+        sourceSha256: uploaded.actualSha256,
+        objectKey: uploaded.objectKey,
+        tocReviewEnabled,
+        markdownCleanEnabled,
+        llmBatchEnabled,
+        pauseAtStage,
+    });
 
-    if (actualSha256 !== expectedSha256 || byteSize !== contentLength) {
-        await deleteImportObject(importsBucket, objectKey);
-        logger.warn(
-            { objectKey, expectedSha256, actualSha256, contentLength, byteSize },
-            "Import source checksum mismatch",
-        );
-        return problem(422, "Uploaded content does not match X-Content-SHA256 and Content-Length", event.request.url);
-    }
-
-    try {
-        const [row] = await sql.unsafe(
-            `SELECT create_import_with_stages_and_first_job(
-                _import_id => $1::bigint,
-                _owner_user_id => $2::text,
-                _source_file_name => $3::text,
-                _source_content_type => $4::text,
-                _source_byte_size => $5::bigint,
-                _source_sha256 => $6::text,
-                _source_object_key => $7::text,
-                _root_nanoid => $8::text,
-                _toc_review_enabled => $9::boolean,
-                _markdown_clean_enabled => $10::boolean,
-                _llm_batch_enabled => $11::boolean,
-                _pause_at_stage => $12::text
-            ) AS data`,
-            [
-                importId,
-                actor.user.id,
-                fileName,
-                contentType,
-                contentLength,
-                actualSha256,
-                objectKey,
-                null,
-                tocReviewEnabled,
-                markdownCleanEnabled,
-                llmBatchEnabled,
-                pauseAtStage,
-            ],
-        );
-
-        logger.info({ importId: row.data.id, fileName, byteSize, objectKey }, "Import created");
-
-        return Response.json(
-            {
-                data: row.data,
-                _links: {
-                    self: { href: `/api/v1/admin/imports/${importId}` },
-                    imports: { href: "/api/v1/admin/imports" },
-                },
-            },
-            { status: 201 },
-        );
-    } catch (error) {
-        await deleteImportObject(importsBucket, objectKey);
-
-        if (error?.code === "23505" && error?.constraint === "idx_imports_active_source_sha256") {
-            const duplicate = await findExistingImportBySha(actualSha256);
-            return problem(409, duplicateShaDetail({ existingImport: duplicate }), event.request.url);
+    if (!created.ok) {
+        if (created.reason === "server_error") {
+            logger.error(
+                { err: created.error, importId, objectKey: uploaded.objectKey },
+                "Failed to create import after upload",
+            );
         }
 
-        logger.error({ err: error, importId, objectKey }, "Failed to create import after upload");
-        return problem(500, `Failed to create import: ${error.message}`, event.request.url);
+        return problem(created.status, created.detail, event.request.url);
     }
-}
 
-async function deleteImportObject(bucket, key) {
-    try {
-        await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    } catch (error) {
-        logger.warn({ err: error, bucket, key }, "Could not delete import object after failure");
-    }
+    logger.info(
+        { importId: created.data.id, fileName, byteSize: uploaded.byteSize, objectKey: uploaded.objectKey },
+        "Import created",
+    );
+
+    return Response.json(
+        {
+            data: created.data,
+            _links: {
+                self: { href: `/api/v1/admin/imports/${importId}` },
+                imports: { href: "/api/v1/admin/imports" },
+            },
+        },
+        { status: 201 },
+    );
 }

@@ -12,6 +12,7 @@
                 pendingModerationCount > 0 ? `${m.nav_moderation()} (${pendingModerationCount})` : m.nav_moderation(),
         },
         { href: "/admin/activity", label: m.nav_activity() },
+        { href: "/admin/imports", label: m.nav_imports() },
     ]);
 </script>
 
