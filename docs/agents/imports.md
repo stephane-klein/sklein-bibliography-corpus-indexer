@@ -196,10 +196,12 @@ binary file and a completed sidecar.
 The `index` stage is handled by `src/lib/server/imports/index-stage.js`. It
 reads the metadata, markdown, chunks and embeddings caches, builds the root and
 child nodes with the shared book tree rules, and validates every chunk sync
-request before changing the application data. It replaces the final folder
-`books/<root_slug>/` in the imports bucket from the stage caches, then syncs
-nodes and chunks in one PostgreSQL transaction through the shared modules used
-by the admin sync routes. All nodes, chunks and vectors are written together;
+request before changing the application data. It streams the uploaded source
+file into the sources bucket under `books/<root_slug>/<file>` (skipping the copy
+when the target already has the same checksum and size), replaces the final
+folder `books/<root_slug>/` in the imports bucket from the stage caches, then
+syncs nodes, chunks and the `content_node_source_files` row in one PostgreSQL
+transaction through the shared modules used by the admin sync routes. All nodes, chunks and vectors are written together;
 the stage only succeeds after that commit. The SQL completion transition then
 marks the import succeeded and enqueues one `bm25.reindex` job for this import.
 The job handler calls the same `reindexBm25()` function as the synchronous

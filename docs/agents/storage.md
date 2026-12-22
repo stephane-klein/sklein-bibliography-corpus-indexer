@@ -205,5 +205,7 @@ UNIQUE (node_slug, file_name)
 
 `node_slug` is the root book slug. A re-import recreates the same slug, so the
 row keeps pointing at the right book. The table accepts several files per book.
-A slug rename leaves an orphan row; the object is archival, so it is not deleted
-automatically.
+The `index` import stage copies the uploaded source from the imports bucket to
+`books/<root_slug>/<file-name>` and upserts the row in the same transaction as
+the content nodes and chunks. A slug rename leaves an orphan row; the object is
+archival, so it is not deleted automatically.

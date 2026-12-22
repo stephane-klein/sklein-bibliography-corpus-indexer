@@ -17,6 +17,7 @@ import { decodeEmbeddingsFile } from "./embeddings-file.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown-files.js";
 import { parseYaml } from "./metadata.js";
 import { SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
+import { copyImportSourceToSources } from "./source-copy.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { sql } from "#lib/server/pg.js";
 
@@ -280,6 +281,13 @@ export async function runIndexStage({ importRecord, checkpoint }) {
 
     await checkpoint();
 
+    const copiedSource = await copyImportSourceToSources({
+        importRecord,
+        rootSlug: config.slug,
+    });
+
+    await checkpoint();
+
     const published = await publishBook({
         metadataStage,
         markdownStage,
@@ -300,7 +308,33 @@ export async function runIndexStage({ importRecord, checkpoint }) {
             chunkResults.push(await syncContentChunks(tx, { request: record.request }));
         }
 
-        return { nodes, chunkResults };
+        const [sourceFile] = await tx`
+            INSERT INTO content_node_source_files (
+                node_slug,
+                object_key,
+                file_name,
+                content_type,
+                byte_size,
+                sha256
+            )
+            VALUES (
+                ${config.slug},
+                ${copiedSource.objectKey},
+                ${importRecord.source_file_name},
+                ${importRecord.source_content_type},
+                ${copiedSource.fileSize},
+                ${importRecord.source_sha256}
+            )
+            ON CONFLICT (node_slug, file_name) DO UPDATE
+               SET object_key = EXCLUDED.object_key,
+                   content_type = EXCLUDED.content_type,
+                   byte_size = EXCLUDED.byte_size,
+                   sha256 = EXCLUDED.sha256,
+                   updated_at = NOW()
+            RETURNING id::text AS id, object_key, file_name, content_type, byte_size, sha256
+        `;
+
+        return { nodes, chunkResults, sourceFile };
     });
 
     await checkpoint();
@@ -323,6 +357,11 @@ export async function runIndexStage({ importRecord, checkpoint }) {
             total: synced.chunkResults.reduce((total, entry) => total + entry.chunks, 0),
         },
         published,
+        source_file: {
+            ...synced.sourceFile,
+            byte_size: Number(synced.sourceFile.byte_size),
+            copied: copiedSource.copied,
+        },
         artifacts: [`books/${config.slug}/`],
         cache_hit: false,
     };
