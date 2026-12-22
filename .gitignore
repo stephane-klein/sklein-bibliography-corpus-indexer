@@ -5,6 +5,8 @@ build/
 tmp/
 dumps/
 mise.local.toml
+config/stu/download/
+config/stu/*.log
 .pitchfork-webapp-port
 .secret
 NEXT_STEPS.md

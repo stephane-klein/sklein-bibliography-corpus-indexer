@@ -50,6 +50,7 @@ pitchfork = "2.39.0"
 mailpit = "1.35.1"
 lnav = "0.14.1"
 rclone = "1.76.1"
+"github:lusingander/stu" = "0.8.0"
 # Shelfline is a terminal OPDS client used to test the KOReader feed.
 # It runs with a private Python 3.12, because the system Python is 3.14 and
 # Shelfline only declares support for 3.11 and 3.12.
@@ -151,6 +152,10 @@ run = "scripts/upload-dev-pages.sh"
 [tasks.rustfs-console-url]
 description = "Print the RustFS console URL and development credentials, preferring the Pitchfork proxy"
 run = "scripts/rustfs-console-url.sh"
+
+[tasks.s3-tui-rustfs]
+description = "Browse the local RustFS buckets with STU"
+run = "scripts/stu-rustfs.sh"
 
 [tasks.test-rustfs]
 description = "Put, get and delete a small object in the local RustFS bucket"

@@ -1,0 +1,30 @@
+# Arrow-key navigation for the local STU task.
+
+[bucket_list]
+down = ["down"]
+up = ["up"]
+select = ["enter", "right"]
+
+[object_list]
+down = ["down"]
+up = ["up"]
+select = ["enter", "right"]
+back = ["left"]
+
+[object_detail]
+down = ["down"]
+up = ["up"]
+right = ["right"]
+left = ["left"]
+
+[object_preview]
+down = ["down"]
+up = ["up"]
+right = ["right"]
+left = ["left"]
+
+[select_dialog]
+down = ["down"]
+up = ["up"]
+right = ["right"]
+left = ["left"]

@@ -67,6 +67,9 @@ $ pitchfork start
 # Print the console URL and credentials (proxy URL when available, else loopback).
 $ mise run rustfs-console-url
 
+# Browse the local RustFS buckets with STU (arrow-key navigation).
+$ mise run s3-tui-rustfs
+
 # List the stable Pitchfork hostnames and their state.
 $ pitchfork proxy status
 
