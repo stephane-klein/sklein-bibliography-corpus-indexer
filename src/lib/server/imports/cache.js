@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+    CopyObjectCommand,
     DeleteObjectCommand,
+    DeleteObjectsCommand,
     GetObjectCommand,
     HeadObjectCommand,
     ListObjectsV2Command,
@@ -136,4 +138,45 @@ export async function deleteImportObject(key) {
 
 function isNotFound(error) {
     return error?.name === "NotFound" || error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404;
+}
+
+function encodeCopySource(bucket, key) {
+    return `${bucket}/${key
+        .split("/")
+        .map((segment) => encodeURIComponent(segment))
+        .join("/")}`;
+}
+
+export async function copyImportObject(fromKey, toKey) {
+    const bucket = importsBucket();
+
+    await ensureBucket({ bucket });
+    await getS3Client().send(
+        new CopyObjectCommand({
+            Bucket: bucket,
+            Key: toKey,
+            CopySource: encodeCopySource(bucket, fromKey),
+        }),
+    );
+}
+
+export async function deleteImportObjects({ prefix }) {
+    const bucket = importsBucket();
+    const keys = await listImportObjectKeys({ prefix });
+
+    for (let offset = 0; offset < keys.length; offset += 1000) {
+        const batch = keys.slice(offset, offset + 1000);
+
+        await getS3Client().send(
+            new DeleteObjectsCommand({
+                Bucket: bucket,
+                Delete: {
+                    Objects: batch.map((key) => ({ Key: key })),
+                    Quiet: true,
+                },
+            }),
+        );
+    }
+
+    return keys.length;
 }

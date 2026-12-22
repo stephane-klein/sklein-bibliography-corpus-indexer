@@ -21,6 +21,9 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
   row belongs to one `import_stages` row and carries a stable zero-based
   position, title, state, cache key, result and dates. A rerun deletes the
   tasks of the reset stages; deleting a stage cascades to its tasks.
+- A successful `index` stage inserts a `bm25.reindex` job in the same
+  transaction that marks the import `succeeded`. Each import has its own job;
+  the job retries after 60 seconds when `REINDEX CONCURRENTLY` fails.
 - `cost_entries.import_id` and `cost_entries.stage_id`: link a paid call to its
   import and stage when it belongs to one.
 
@@ -187,6 +190,22 @@ records no new `cost_entries` row; every provider call records one row with
 file in CLI format version 2 and a completed sidecar with the embedding fields.
 One `import_tasks` row tracks each batch. An empty document still gets an empty
 binary file and a completed sidecar.
+
+## Index stage
+
+The `index` stage is handled by `src/lib/server/imports/index-stage.js`. It
+reads the metadata, markdown, chunks and embeddings caches, builds the root and
+child nodes with the shared book tree rules, and validates every chunk sync
+request before changing the application data. It replaces the final folder
+`books/<root_slug>/` in the imports bucket from the stage caches, then syncs
+nodes and chunks in one PostgreSQL transaction through the shared modules used
+by the admin sync routes. All nodes, chunks and vectors are written together;
+the stage only succeeds after that commit. The SQL completion transition then
+marks the import succeeded and enqueues one `bm25.reindex` job for this import.
+The job handler calls the same `reindexBm25()` function as the synchronous
+admin reindex route and uses a fixed 60 second retry delay. A failed reindex
+does not fail the import; the job keeps its error and retries until its
+attempts are exhausted.
 
 ## Local checks
 

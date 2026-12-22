@@ -43,3 +43,10 @@ test("nextRetryAt backs off exponentially and caps at one hour", () => {
     assert.equal(nextRetryAt(2, now).toISOString(), "2026-11-27T10:01:00.000Z");
     assert.equal(nextRetryAt(10, now).toISOString(), "2026-11-27T11:00:00.000Z");
 });
+
+test("nextRetryAt applies a per-job fixed retry policy", () => {
+    const now = new Date("2026-11-27T10:00:00Z");
+
+    assert.equal(nextRetryAt(1, now, { baseSeconds: 60, maxSeconds: 60 }).toISOString(), "2026-11-27T10:01:00.000Z");
+    assert.equal(nextRetryAt(3, now, { baseSeconds: 60, maxSeconds: 60 }).toISOString(), "2026-11-27T10:01:00.000Z");
+});

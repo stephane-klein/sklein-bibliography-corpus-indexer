@@ -19,9 +19,13 @@ export function nextScheduledRun(cronExpression, previousRunAt, now = new Date()
     return afterPrevious > now ? afterPrevious : cron.nextRun(now);
 }
 
-export function nextRetryAt(attempts, now = new Date()) {
+export function nextRetryAt(
+    attempts,
+    now = new Date(),
+    { baseSeconds = RETRY_BASE_SECONDS, maxSeconds = RETRY_MAX_SECONDS } = {},
+) {
     const exponent = Math.max(0, attempts - 1);
-    const delaySeconds = Math.min(RETRY_BASE_SECONDS * 2 ** exponent, RETRY_MAX_SECONDS);
+    const delaySeconds = Math.min(baseSeconds * 2 ** exponent, maxSeconds);
 
     return new Date(now.getTime() + delaySeconds * 1000);
 }

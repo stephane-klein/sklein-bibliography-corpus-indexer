@@ -187,6 +187,13 @@ An `import.stage` job runs one stage of an import. Its payload is
 `src/lib/server/imports/`. Stage transitions are stored functions in
 `sqls/functions.sql`; see [`imports.md`](imports.md) for the pipeline.
 
+When the final `index` stage succeeds, its SQL completion transition inserts
+one `bm25.reindex` job with payload `{}` in the same transaction. The handler
+calls `reindexBm25()` from `src/lib/server/bm25-reindex.js`. A failed job uses
+a fixed 60 second retry delay, configured in `JOB_RETRY_POLICIES`; other job
+kinds keep the exponential delay. Retries stop at `max_attempts` and the job
+enters `failed` with its last error.
+
 ## Adding a job kind
 
 1. Add a handler to `JOB_HANDLERS` in `src/lib/server/jobs/handlers.js`. The

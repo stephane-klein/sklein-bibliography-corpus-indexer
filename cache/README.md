@@ -41,8 +41,9 @@ books/
   sidecars and one cached JSON result per embedding batch under `batches/`.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and
   request hash.
-- `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage and
-  published once the import succeeds.
+- `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage from
+  the metadata, markdown and embeddings caches and published before the nodes
+  and chunks are committed. The old folder is replaced on each index run.
 
 ## Cache keys and invalidation
 

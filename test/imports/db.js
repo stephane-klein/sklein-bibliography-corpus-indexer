@@ -421,7 +421,7 @@ test("complete runs all stages to succeeded when every stage is handled", { skip
 test("stage runner exposes the implemented import stages", async () => {
     const { handledImportStages } = await import("../../src/lib/server/imports/stage-runner.js");
 
-    assert.deepEqual(handledImportStages(), ["metadata", "markdown", "chunks", "embeddings"]);
+    assert.deepEqual(handledImportStages(), ["metadata", "markdown", "chunks", "embeddings", "index"]);
 });
 
 test("fail_import_stage records the error and a retry starts the stage again", { skip: !hasDatabase }, async () => {
@@ -1225,5 +1225,51 @@ test("embedding costs record the import and stage", { skip: !hasDatabase }, asyn
         assert.equal(row.import_id, created.id);
         assert.equal(row.stage_id, stage);
         assert.equal(row.origin, "import");
+    });
+});
+
+test("completing the index stage enqueues one BM25 reindex job", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "reindex-job");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("reindex-job"),
+            tocReviewEnabled: false,
+            markdownCleanEnabled: false,
+        });
+        const stages = ["metadata", "toc_review", "markdown", "markdown_clean", "chunks", "embeddings", "index"];
+
+        for (const stage of stages) {
+            const started = await startStage(tx, created.id, stage);
+
+            if (started.status === "already_completed") continue;
+
+            await completeStage(tx, created.id, stage, {
+                handledStages: stages,
+                title: stage === "metadata" ? "Reindex Book" : null,
+                titleSlug: stage === "metadata" ? "reindex-book" : null,
+                rootSlug: stage === "metadata" ? `${created.root_nanoid}-reindex-book` : null,
+            });
+        }
+
+        const [job] = await tx`
+            SELECT id::text AS id, kind, state, payload
+              FROM jobs
+             WHERE kind = 'bm25.reindex'
+             ORDER BY id DESC
+             LIMIT 1
+        `;
+        const [stage] = await tx`
+            SELECT result
+              FROM import_stages
+             WHERE import_id = ${created.id}::bigint
+               AND stage = 'index'
+        `;
+
+        assert.equal(job.kind, "bm25.reindex");
+        assert.equal(job.state, "pending");
+        assert.deepEqual(job.payload, {});
+        assert.equal(stage.result.reindex, "queued");
+        assert.equal(stage.result.reindex_job_id, job.id);
     });
 });

@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 
 import { logger } from "#lib/server/logger.js";
 import { onShutdown } from "#lib/server/lifecycle.js";
-import { JOB_HANDLERS } from "./handlers.js";
+import { JOB_HANDLERS, JOB_RETRY_POLICIES } from "./handlers.js";
 import { SCHEDULES } from "./schedules.js";
 import { nextRetryAt, nextScheduledRun } from "./time.js";
 import { sql } from "#lib/server/pg.js";
@@ -287,7 +287,7 @@ async function runJob(job, { workerId, heartbeatMs }) {
             logger.warn({ jobId: job.id }, "Job completion rejected; the claim was lost");
         }
     } catch (error) {
-        const retryAt = nextRetryAt(job.attempts);
+        const retryAt = nextRetryAt(job.attempts, new Date(), JOB_RETRY_POLICIES[job.kind]);
         const failedState = await failJob(job.id, workerId, job.attempts, formatError(error), retryAt);
 
         logger.warn({ error, failedState, jobId: job.id }, "Job failed");

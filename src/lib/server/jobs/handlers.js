@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { reindexBm25 } from "#lib/server/bm25-reindex.js";
 import { sendMail } from "#lib/server/email/mailer.js";
 import { runImportStage } from "#lib/server/imports/stage-runner.js";
 import { refreshModelPrices } from "#lib/server/model-prices.js";
@@ -100,10 +101,19 @@ async function pricingRefresh(_payload, { signal }) {
     return await refreshModelPrices({ signal });
 }
 
+async function bm25Reindex() {
+    return await reindexBm25();
+}
+
+export const JOB_RETRY_POLICIES = {
+    "bm25.reindex": { baseSeconds: 60, maxSeconds: 60 },
+};
+
 export const JOB_HANDLERS = {
     "demo.wait": demoWait,
     "stats.daily": statsDaily,
     "pricing.refresh": pricingRefresh,
+    "bm25.reindex": bm25Reindex,
     "import.stage": runImportStage,
     "email.send": emailSend,
     "email.invitation": emailInvitation,

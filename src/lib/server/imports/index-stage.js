@@ -1,0 +1,339 @@
+import { createHash } from "node:crypto";
+
+import {
+    buildImportStageCache,
+    copyImportObject,
+    deleteImportObjects,
+    listImportObjectKeys,
+    readImportObjectBytes,
+    readImportObjectText,
+    writeImportObjectText,
+} from "./cache.js";
+import { buildBookDocuments, loadMarkdownFiles } from "./book-files.js";
+import { validateContentChunkSyncRequest, syncContentChunks } from "#lib/server/content-chunk-sync-request.js";
+import { syncContentNodes, validateContentNodeSyncRequest } from "#lib/server/content-node-sync-request.js";
+import { hashEmbeddingInputs } from "./embedding-inputs.js";
+import { decodeEmbeddingsFile } from "./embeddings-file.js";
+import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown-files.js";
+import { parseYaml } from "./metadata.js";
+import { SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
+import { loadSucceededImportStage } from "./stage-inputs.js";
+import { sql } from "#lib/server/pg.js";
+
+const INDEX_CODE_VERSION = "1";
+const EXPECTED_DIMENSION = 1024;
+
+function toApiDocument({ node, config, bookDirName }) {
+    const bibliography = config.bibliography ?? {};
+    const file = node.file;
+
+    return {
+        slug: node.slug,
+        nanoid: node.nanoid,
+        parent_slug: node.parent_slug,
+        depth: node.depth,
+        position: node.position,
+        title: node.title,
+        content: node.content,
+        source_url: null,
+        source_kind: bibliography.source_kind ?? null,
+        language: bibliography.language ?? "en",
+        authors: normalizeAuthors(bibliography.authors),
+        original_published_date: normalizeOriginalPublishedDate(bibliography.original_published_date),
+        markdown_source_file: file ? `books/${bookDirName}/markdown/${file.relativePath}` : null,
+        markdown_source_file_hash: file ? `sha256:${createHash("sha256").update(file.raw).digest("hex")}` : null,
+        markdown_source_file_estimate_token_count: file ? Math.ceil(file.body.length / 4) : 0,
+        metadata: node.metadata,
+    };
+}
+
+function buildNodeSyncBody({ config, files }) {
+    const rootSlug = config.slug;
+    const nodes = buildBookDocuments({ config, files }).map((document) => document.node);
+    const rootNodes = [
+        {
+            slug: rootSlug,
+            nanoid: config.nanoid,
+            parent_slug: null,
+            depth: 0,
+            position: 0,
+            title: config.title,
+            content: "",
+            source_url: null,
+            source_kind: config.bibliography?.source_kind ?? null,
+            language: config.bibliography?.language ?? "en",
+            authors: normalizeAuthors(config.bibliography?.authors),
+            original_published_date: normalizeOriginalPublishedDate(config.bibliography?.original_published_date),
+            markdown_source_file: null,
+            markdown_source_file_hash: null,
+            markdown_source_file_estimate_token_count: 0,
+            metadata: {
+                bibliography: config.bibliography ?? {},
+                breadcrumb: [config.title],
+            },
+        },
+        ...nodes.map((node) => toApiDocument({ node, config, bookDirName: rootSlug })),
+    ];
+
+    return {
+        upsert: rootNodes,
+        prune: {
+            scope_slug: rootSlug,
+            keep_slugs: rootNodes.map((node) => node.slug),
+        },
+        dry_run: false,
+    };
+}
+
+function validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, rootSlug }) {
+    if (!document || typeof document !== "object" || Array.isArray(document)) {
+        throw new Error(`Embeddings sidecar must be a YAML object: ${relativePath}`);
+    }
+
+    const { manifest, chunks } = document;
+
+    if (
+        !manifest ||
+        manifest.type !== "manifest" ||
+        manifest.schema_version !== SIDECAR_SCHEMA_VERSION ||
+        !Array.isArray(chunks) ||
+        manifest.chunk_count !== chunks.length
+    ) {
+        throw new Error(`Invalid embeddings sidecar for ${relativePath}`);
+    }
+
+    const expectedSource = `books/${rootSlug}/markdown/${relativePath}`;
+    if (manifest.source_file !== expectedSource) {
+        throw new Error(`Embeddings sidecar source_file does not match ${relativePath}`);
+    }
+
+    if (manifest.dimension !== EXPECTED_DIMENSION) {
+        throw new Error(`Embeddings sidecar dimension must be ${EXPECTED_DIMENSION}: ${relativePath}`);
+    }
+
+    for (const field of [
+        "embedding_provider",
+        "embedding_model",
+        "embedding_format",
+        "embedding_input_format",
+        "embedding_input_type",
+        "embedding_strategy",
+    ]) {
+        if (typeof manifest[field] !== "string" || !manifest[field].trim()) {
+            throw new Error(`Embeddings sidecar has no ${field}: ${relativePath}`);
+        }
+    }
+
+    for (const [index, chunk] of chunks.entries()) {
+        if (
+            !chunk ||
+            chunk.chunk_index !== index ||
+            typeof chunk.heading_path !== "string" ||
+            !chunk.heading_path.trim() ||
+            typeof chunk.text !== "string" ||
+            !chunk.text.trim() ||
+            !Number.isInteger(chunk.content_token_count) ||
+            chunk.content_token_count < 0
+        ) {
+            throw new Error(`Invalid chunk ${index} in embeddings sidecar ${relativePath}`);
+        }
+
+        if (chunk.start_seconds !== undefined && (!Number.isInteger(chunk.start_seconds) || chunk.start_seconds < 0)) {
+            throw new Error(`Invalid start_seconds in embeddings sidecar ${relativePath}`);
+        }
+    }
+
+    const { header, embeddings } = decodeEmbeddingsFile(binaryBuffer);
+
+    if (
+        header.format !== "float32le" ||
+        header.format_version !== 2 ||
+        header.provider !== manifest.embedding_provider ||
+        header.model !== manifest.embedding_model ||
+        header.dimension !== manifest.dimension ||
+        header.chunk_count !== chunks.length ||
+        header.source_content_chunks_hash !== hashEmbeddingInputs(chunks) ||
+        header.input_format !== manifest.embedding_input_format ||
+        header.input_type !== manifest.embedding_input_type ||
+        header.strategy !== manifest.embedding_strategy ||
+        embeddings.length !== chunks.length
+    ) {
+        throw new Error(`Embeddings binary does not match sidecar ${relativePath}`);
+    }
+
+    return { manifest, chunks, embeddings };
+}
+
+function buildChunkSyncRequest({ document, manifest, chunks, embeddings }) {
+    const sourceFileHash = `sha256:${createHash("sha256").update(document.node.file.raw).digest("hex")}`;
+
+    return {
+        source_file: manifest.source_file,
+        source_file_hash: sourceFileHash,
+        embedding_provider: manifest.embedding_provider,
+        embedding_model: manifest.embedding_model,
+        embedding_dimension: manifest.dimension,
+        embedding_strategy: manifest.embedding_strategy,
+        embedding_input_format: manifest.embedding_input_format,
+        embedding_input_type: manifest.embedding_input_type,
+        embedding_file: manifest.embedding_file,
+        embedding_format: manifest.embedding_format,
+        chunk_count: chunks.length,
+        chunks: chunks.map((chunk, index) => ({
+            chunk_index: chunk.chunk_index,
+            heading_path: chunk.heading_path,
+            start_seconds: chunk.start_seconds ?? null,
+            content: chunk.text,
+            content_token_count: chunk.content_token_count,
+            embedding: Array.from(embeddings[index]),
+        })),
+        dry_run: false,
+    };
+}
+
+async function loadEmbeddingRecords({ embeddingsStage, documents, rootSlug }) {
+    const prefix = `${embeddingsStage.artifact_prefix}markdown/`;
+    const keys = await listImportObjectKeys({ prefix });
+    const sidecarKeys = keys.filter((key) => key.endsWith(".md.yaml"));
+    const byPath = new Map();
+
+    for (const key of sidecarKeys) {
+        const relativePath = key.slice(prefix.length, -".yaml".length);
+        const document = parseYaml(await readImportObjectText(key));
+        const binaryKey = `${prefix}${relativePath}.embeddings.bin`;
+        const binaryBuffer = await readImportObjectBytes(binaryKey);
+        byPath.set(relativePath, validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, rootSlug }));
+    }
+
+    return documents.map((document) => {
+        const record = byPath.get(document.relativePath);
+
+        if (!record) {
+            throw new Error(`Missing embeddings for ${document.relativePath}`);
+        }
+
+        return {
+            document,
+            ...record,
+            request: validateContentChunkSyncRequest(buildChunkSyncRequest({ document, ...record })).request,
+        };
+    });
+}
+
+async function copyPrefix({ fromPrefix, toPrefix }) {
+    const keys = await listImportObjectKeys({ prefix: fromPrefix });
+
+    for (const fromKey of keys) {
+        const relative = fromKey.slice(fromPrefix.length);
+
+        if (!relative) continue;
+
+        await copyImportObject(fromKey, `${toPrefix}${relative}`);
+    }
+
+    return keys.length;
+}
+
+async function publishBook({ metadataStage, markdownStage, embeddingsStage, rootSlug }) {
+    const targetPrefix = `books/${rootSlug}/`;
+
+    await deleteImportObjects({ prefix: targetPrefix });
+    const metadataCount = await copyPrefix({ fromPrefix: metadataStage.artifact_prefix, toPrefix: targetPrefix });
+    const markdownCount = await copyPrefix({ fromPrefix: markdownStage.artifact_prefix, toPrefix: targetPrefix });
+    const embeddingsCount = await copyPrefix({
+        fromPrefix: `${embeddingsStage.artifact_prefix}markdown/`,
+        toPrefix: `${targetPrefix}markdown/`,
+    });
+
+    return {
+        prefix: targetPrefix,
+        objects: metadataCount + markdownCount + embeddingsCount,
+    };
+}
+
+export async function runIndexStage({ importRecord, checkpoint }) {
+    const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
+    const markdownStage = await loadSucceededImportStage(importRecord.id, "markdown");
+    const chunksStage = await loadSucceededImportStage(importRecord.id, "chunks");
+    const embeddingsStage = await loadSucceededImportStage(importRecord.id, "embeddings");
+    const config = parseYaml(await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`));
+    const files = await loadMarkdownFiles(markdownStage.artifact_prefix);
+    const documents = buildBookDocuments({ config, files });
+    const embeddingRecords = await loadEmbeddingRecords({
+        embeddingsStage,
+        documents,
+        rootSlug: config.slug,
+    });
+    const nodeBody = buildNodeSyncBody({ config, files });
+    const nodeRequest = validateContentNodeSyncRequest(nodeBody);
+    const cache = buildImportStageCache({
+        sourceSha256: importRecord.source_sha256,
+        stage: "index",
+        options: {
+            metadata_cache_key: metadataStage.cache_key,
+            markdown_cache_key: markdownStage.cache_key,
+            chunks_cache_key: chunksStage.cache_key,
+            embeddings_cache_key: embeddingsStage.cache_key,
+        },
+        codeVersion: INDEX_CODE_VERSION,
+    });
+
+    await checkpoint();
+
+    const published = await publishBook({
+        metadataStage,
+        markdownStage,
+        embeddingsStage,
+        rootSlug: config.slug,
+    });
+
+    await checkpoint();
+
+    const synced = await sql.begin(async (tx) => {
+        const nodes = await syncContentNodes(tx, {
+            ...nodeRequest,
+            ownerUserId: importRecord.owner_user_id ?? null,
+        });
+        const chunkResults = [];
+
+        for (const record of embeddingRecords) {
+            chunkResults.push(await syncContentChunks(tx, { request: record.request }));
+        }
+
+        return { nodes, chunkResults };
+    });
+
+    await checkpoint();
+
+    const chunkInserted = synced.chunkResults.reduce((total, result) => total + result.inserted, 0);
+    const chunkUnchanged = synced.chunkResults.filter((result) => result.unchanged).length;
+    const result = {
+        root_slug: config.slug,
+        root_nanoid: config.nanoid,
+        nodes: {
+            inserted: synced.nodes.inserted,
+            updated: synced.nodes.updated,
+            unchanged: synced.nodes.unchanged,
+            deleted: synced.nodes.deleted,
+        },
+        chunks: {
+            files: synced.chunkResults.length,
+            inserted: chunkInserted,
+            unchanged: chunkUnchanged,
+            total: synced.chunkResults.reduce((total, entry) => total + entry.chunks, 0),
+        },
+        published,
+        artifacts: [`books/${config.slug}/`],
+        cache_hit: false,
+    };
+
+    await writeImportObjectText(`${cache.artifactPrefix}summary.json`, JSON.stringify(result, null, 2), {
+        contentType: "application/json; charset=utf-8",
+    });
+
+    return {
+        cacheKey: cache.cacheKey,
+        artifactPrefix: cache.artifactPrefix,
+        result,
+    };
+}

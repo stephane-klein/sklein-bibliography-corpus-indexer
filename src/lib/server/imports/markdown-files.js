@@ -22,3 +22,27 @@ export function markdownTitleOf(frontmatter, body, fallback) {
 
     return heading ? heading[1].trim() : fallback;
 }
+
+export function normalizeAuthors(value) {
+    if (Array.isArray(value)) {
+        return value.filter((author) => typeof author === "string" && author.trim()).map((author) => author.trim());
+    }
+
+    return typeof value === "string" && value.trim() ? [value.trim()] : [];
+}
+
+export function normalizeOriginalPublishedDate(value) {
+    if (value instanceof Date) {
+        return value.toISOString().slice(0, 10);
+    }
+
+    if (typeof value === "string" && value.trim()) {
+        return value.trim();
+    }
+
+    if (Number.isInteger(value)) {
+        return String(value);
+    }
+
+    return null;
+}
