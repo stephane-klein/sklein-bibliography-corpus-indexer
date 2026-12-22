@@ -12,6 +12,8 @@ const ACTION_ERRORS = {
     stage_already_started: { status: 409, detail: "Pause is only allowed before a stage that has not started" },
     import_not_paused: { status: 409, detail: "Import is not paused" },
     unknown_stage: { status: 422, detail: "Unknown import stage" },
+    stage_disabled: { status: 409, detail: "Cannot rerun from a disabled stage" },
+    import_has_active_job: { status: 409, detail: "Import has an active job; wait or pause it before rerunning" },
 };
 
 export function importActionError(result, url) {

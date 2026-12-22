@@ -9,6 +9,7 @@ import { runBetaImportCreate } from "./beta-import-create.js";
 import { runBetaImportList } from "./beta-import-list.js";
 import { runBetaImportPause } from "./beta-import-pause.js";
 import { runBetaImportResume } from "./beta-import-resume.js";
+import { runBetaImportRerun } from "./beta-import-rerun.js";
 import { runBetaImportShow } from "./beta-import-show.js";
 import { runBetaPricingRefresh } from "./beta-pricing-refresh.js";
 import { runDeleteCollection } from "./delete-collection.js";
@@ -419,6 +420,24 @@ const cli = yargs(hideBin(process.argv))
         handle((argv) =>
             runBetaImportBreak({
                 id: argv.id,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta import rerun <id>",
+        "Reset an import from a stage and enqueue it again",
+        (yargs) =>
+            yargs.option("from", {
+                describe: "Stage to rerun from",
+                type: "string",
+                choices: IMPORT_STAGES,
+            }),
+        handle((argv) =>
+            runBetaImportRerun({
+                id: argv.id,
+                fromStage: argv.from ?? null,
                 url: argv.url,
                 token: argv.token,
             }),

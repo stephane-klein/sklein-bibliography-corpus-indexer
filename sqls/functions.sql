@@ -5477,6 +5477,114 @@ $$;
 COMMENT ON FUNCTION interrupt_import_stage(BIGINT, TEXT)
     IS 'Marks a running (or already paused) import stage paused without marking it failed, and sets the import paused. Keeps artifacts and cache for resume. Returns JSONB {ok, state, stage, stage_state} or {ok:false, reason} for unknown, finished or non-running stages.';
 
+-- Resets one stage and all later enabled stages to pending for a rerun and
+-- enqueues the next handled stage. Past cost_entries rows and cache artifacts
+-- are kept. Disabled skipped stages stay skipped and cannot be chosen as the
+-- rerun start; an active import.stage job refuses the rerun.
+CREATE OR REPLACE FUNCTION rerun_import_from_stage(
+    _import_id BIGINT,
+    _from_stage TEXT DEFAULT 'metadata',
+    _handled_stages TEXT[] DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_target import_stages%ROWTYPE;
+    v_scheduled JSONB;
+BEGIN
+    IF import_stage_position(_from_stage) IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'unknown_stage');
+    END IF;
+
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM jobs j
+         WHERE j.kind = 'import.stage'
+           AND j.state IN ('pending', 'running')
+           AND j.payload->>'importId' = _import_id::text
+    ) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_has_active_job');
+    END IF;
+
+    SELECT * INTO v_target
+      FROM import_stages
+     WHERE import_id = _import_id
+       AND stage = _from_stage
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'unknown_stage');
+    END IF;
+
+    IF v_target.state = 'skipped' AND v_target.result->>'reason' = 'option_disabled' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'stage_disabled');
+    END IF;
+
+    UPDATE import_stages
+       SET state = 'pending',
+           cache_key = NULL,
+           artifact_prefix = NULL,
+           result = '{}'::jsonb,
+           error = NULL,
+           started_at = NULL,
+           finished_at = NULL,
+           updated_at = now()
+     WHERE import_id = _import_id
+       AND position >= v_target.position
+       AND NOT (state = 'skipped' AND result->>'reason' = 'option_disabled');
+
+    IF v_target.position <= 1 THEN
+        UPDATE imports
+           SET state = 'pending',
+               title = NULL,
+               title_slug = NULL,
+               root_slug = NULL,
+               slug_conflict_root_nanoid = NULL,
+               slug_confirmed_at = NULL,
+               pause_at_stage = CASE
+                   WHEN pause_at_stage IS NOT NULL
+                    AND import_stage_position(pause_at_stage) >= v_target.position
+                   THEN pause_at_stage
+                   ELSE NULL
+               END,
+               break_requested_at = NULL,
+               last_error = NULL,
+               finished_at = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+    ELSE
+        UPDATE imports
+           SET state = 'pending',
+               pause_at_stage = CASE
+                   WHEN pause_at_stage IS NOT NULL
+                    AND import_stage_position(pause_at_stage) >= v_target.position
+                   THEN pause_at_stage
+                   ELSE NULL
+               END,
+               break_requested_at = NULL,
+               last_error = NULL,
+               finished_at = NULL
+         WHERE id = _import_id
+         RETURNING * INTO v_import;
+    END IF;
+
+    v_scheduled := schedule_next_import_stage(_import_id, 0::smallint, _handled_stages);
+
+    RETURN v_scheduled || jsonb_build_object('from_stage', _from_stage);
+END;
+$$;
+
+COMMENT ON FUNCTION rerun_import_from_stage(BIGINT, TEXT, TEXT[])
+    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, and enqueues the next handled stage from position 0. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with an active import.stage job, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
+
+
 -- Returns one page of imports as a JSONB document with total and imports.
 CREATE OR REPLACE FUNCTION get_imports_page_data(
     _limit INT DEFAULT 50,

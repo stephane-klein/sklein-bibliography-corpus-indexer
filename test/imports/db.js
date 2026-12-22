@@ -172,9 +172,22 @@ async function interruptStage(tx, importId, stage) {
     return row.data;
 }
 
+async function rerunImport(tx, importId, fromStage, handledStages) {
+    const [row] = await tx.unsafe(
+        `SELECT rerun_import_from_stage(
+            _import_id => $1::bigint,
+            _from_stage => $2::text,
+            _handled_stages => $3::text[]
+        ) AS data`,
+        [importId, fromStage, handledStages],
+    );
+
+    return row.data;
+}
+
 async function stageRows(tx, importId) {
     return await tx`
-        SELECT stage, position, state, result
+        SELECT stage, position, state, result, cache_key
           FROM import_stages
          WHERE import_id = ${importId}::bigint
          ORDER BY position
@@ -781,6 +794,158 @@ test("break is refused while waiting for slug confirmation", { skip: !hasDatabas
         const requested = await requestBreak(tx, created.id);
         assert.equal(requested.ok, false);
         assert.equal(requested.reason, "import_waiting_confirmation");
+    });
+});
+
+test("rerun resets stages from metadata, clears metadata fields and keeps costs", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "rerun");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("rerun"),
+        });
+
+        await startStage(tx, created.id, "metadata");
+        await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata"],
+            title: "Old Title",
+            titleSlug: "old-title",
+            rootSlug: `${created.root_nanoid}-old-title`,
+        });
+        await startStage(tx, created.id, "markdown");
+        await completeStage(tx, created.id, "markdown", {
+            handledStages: ["metadata", "markdown"],
+        });
+        await tx`
+            INSERT INTO cost_entries (
+                user_id,
+                import_id,
+                origin,
+                operation,
+                provider,
+                model,
+                input_tokens,
+                amount_usd
+            )
+            VALUES (
+                ${ownerUserId},
+                ${created.id}::bigint,
+                'import',
+                'embedding',
+                'voyage',
+                'voyage-4',
+                1000,
+                0.00006
+            )
+        `;
+
+        const rerun = await rerunImport(tx, created.id, "metadata", ["metadata"]);
+
+        assert.equal(rerun.ok, true);
+        assert.equal(rerun.state, "pending");
+        assert.equal(rerun.from_stage, "metadata");
+        assert.equal(rerun.next_stage, "metadata");
+        assert.match(rerun.job_id, /^\d+$/);
+
+        const [importRow] = await tx`
+            SELECT title, title_slug, root_slug, slug_conflict_root_nanoid, slug_confirmed_at, state, finished_at
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(importRow.title, null);
+        assert.equal(importRow.title_slug, null);
+        assert.equal(importRow.root_slug, null);
+        assert.equal(importRow.slug_conflict_root_nanoid, null);
+        assert.equal(importRow.slug_confirmed_at, null);
+        assert.equal(importRow.state, "pending");
+        assert.equal(importRow.finished_at, null);
+
+        const stages = await stageRows(tx, created.id);
+        assert.equal(stages[0].state, "pending");
+        assert.equal(stages[0].cache_key, null);
+        assert.deepEqual(stages[0].result, {});
+        assert.equal(stages[2].state, "pending");
+
+        const [costRow] = await tx`
+            SELECT count(*)::int AS count, sum(amount_usd)::float8 AS total
+              FROM cost_entries
+             WHERE import_id = ${created.id}::bigint
+        `;
+        assert.equal(costRow.count, 1);
+        assert.equal(costRow.total, 0.00006);
+    });
+});
+
+test("rerun from markdown keeps metadata fields and schedules markdown", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "rerun-markdown");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("rerun-markdown"),
+        });
+
+        await startStage(tx, created.id, "metadata");
+        await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata"],
+            title: "Keep Title",
+            titleSlug: "keep-title",
+            rootSlug: `${created.root_nanoid}-keep-title`,
+        });
+
+        const rerun = await rerunImport(tx, created.id, "markdown", ["metadata", "markdown"]);
+
+        assert.equal(rerun.ok, true);
+        assert.equal(rerun.state, "pending");
+        assert.equal(rerun.from_stage, "markdown");
+        assert.equal(rerun.next_stage, "markdown");
+        assert.match(rerun.job_id, /^\d+$/);
+
+        const [importRow] = await tx`
+            SELECT title, title_slug, root_slug
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(importRow.title, "Keep Title");
+        assert.equal(importRow.title_slug, "keep-title");
+        assert.equal(importRow.root_slug, `${created.root_nanoid}-keep-title`);
+
+        const stages = await stageRows(tx, created.id);
+        assert.equal(stages[0].state, "succeeded");
+        assert.equal(stages[2].state, "pending");
+    });
+});
+
+test("rerun refuses a disabled stage and an import with an active job", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "rerun-refused");
+        const disabled = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("rerun-disabled"),
+            tocReviewEnabled: false,
+        });
+
+        const disabledResult = await rerunImport(tx, disabled.id, "toc_review", ["metadata"]);
+        assert.equal(disabledResult.ok, false);
+        assert.equal(disabledResult.reason, "stage_disabled");
+
+        const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
+        const [created] = await tx.unsafe(
+            `SELECT create_import_with_stages_and_first_job(
+                _import_id => $1::bigint,
+                _owner_user_id => $2::text,
+                _source_file_name => 'active.epub',
+                _source_content_type => 'application/epub+zip',
+                _source_byte_size => 1234,
+                _source_sha256 => $3::text,
+                _source_object_key => $4::text
+            ) AS data`,
+            [sequence.id, ownerUserId, sourceSha("rerun-active"), `imports/${sequence.id}/source/active.epub`],
+        );
+
+        const activeResult = await rerunImport(tx, sequence.id, "metadata", ["metadata"]);
+        assert.equal(activeResult.ok, false);
+        assert.equal(activeResult.reason, "import_has_active_job");
+        assert.equal(created.data.next_stage, "metadata");
     });
 });
 

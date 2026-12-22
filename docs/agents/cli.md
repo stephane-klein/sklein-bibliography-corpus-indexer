@@ -165,6 +165,9 @@ confirms a readable slug conflict and continues the import.
 not started; `beta import resume <id>` cancels the request or resumes a paused
 import. `beta import break <id>` requests an immediate stop of a running stage
 at its next checkpoint; `resume` restarts the interrupted stage with the cache.
+`beta import rerun <id> [--from <stage>]` resets the chosen stage (default
+`metadata`) and later stages to pending and enqueues the next handled stage;
+past costs and cache artifacts stay.
 
 They use the usual `--url` and `--token` options, which need the admin token.
 The `beta` namespace is temporary and will be removed with the

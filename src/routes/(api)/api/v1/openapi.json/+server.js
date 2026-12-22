@@ -4,7 +4,7 @@ import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
 import { contentChunkStartSecondsSchema, contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
-import { importPauseSchema } from "#lib/server/api-schemas/import.js";
+import { importPauseSchema, importRerunSchema } from "#lib/server/api-schemas/import.js";
 import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
 
 // Request-body schemas are derived from the valibot schemas that actually
@@ -154,6 +154,9 @@ const embeddingRequestJson = stripSchemaMeta(
 );
 const importPauseJson = stripSchemaMeta(
     toJsonSchema(importPauseSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+const importRerunJson = stripSchemaMeta(
+    toJsonSchema(importRerunSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
 
 export function GET() {
@@ -1221,6 +1224,45 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/{id}/rerun": {
+                post: {
+                    summary: "Reset an import from a stage and enqueue it again (admin)",
+                    description:
+                        "Resets the chosen stage and later non-disabled stages to pending, clears results and errors, keeps cost_entries and cache artifacts, and schedules the next handled stage. Refused when an import.stage job is active or the chosen stage is disabled.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/ImportRerunRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Import rerun requested",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { type: "object" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                    },
+                },
+            },
             "/api/v1/admin/model-prices/refresh": {
                 post: {
                     summary: "Queue a model prices refresh (admin)",
@@ -1711,6 +1753,9 @@ export function GET() {
                 },
                 ImportPauseRequest: {
                     ...importPauseJson,
+                },
+                ImportRerunRequest: {
+                    ...importRerunJson,
                 },
                 ImportDetail: {
                     type: "object",

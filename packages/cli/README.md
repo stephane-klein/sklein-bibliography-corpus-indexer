@@ -40,6 +40,7 @@ index:
 | `beta import pause`       | Requests a pause before a pending stage (temporary admin command)                       | yes              |
 | `beta import resume`      | Resumes a paused import or cancels a pause request (temporary admin command)            | yes              |
 | `beta import break`       | Stops a running stage at its next checkpoint (temporary admin command)                  | yes              |
+| `beta import rerun`       | Resets an import from a stage and enqueues it again (temporary admin command)           | yes              |
 | `print-collection-skill`  | Prints the collection writing skill                                                     | no               |
 | `print-page-skill`        | Prints the instance page and slideshow skill                                            | no               |
 
