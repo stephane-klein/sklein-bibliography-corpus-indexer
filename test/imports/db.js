@@ -1364,3 +1364,63 @@ test("delete_imported_book removes the subtree and source rows and keeps history
         assert.equal(stages.length, 7);
     });
 });
+
+test("import page data includes nested tasks, cost lines and book existence", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "import-detail");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("import-detail") });
+        const rootSlug = `${created.root_nanoid}-detail-book`;
+        const markdownStage = await stageId(tx, created.id, "markdown");
+        const embeddingsStage = await stageId(tx, created.id, "embeddings");
+
+        await tx`
+            INSERT INTO hierarchical_content_nodes (nanoid, slug, depth, position, title, markdown_source_file_estimate_token_count, owner_user_id)
+            VALUES (${created.root_nanoid}, ${rootSlug}, 0, 0, 'Detail Book', 0, ${ownerUserId})
+        `;
+
+        await beginTask(tx, markdownStage, 0, "PDF batch");
+        await beginTask(tx, markdownStage, 1, "PDF batch · file 1");
+        await tx`
+            UPDATE import_tasks
+               SET parent_task_id = (
+                   SELECT id FROM import_tasks WHERE stage_id = ${markdownStage}::bigint AND position = 0
+               )
+             WHERE stage_id = ${markdownStage}::bigint
+               AND position = 1
+        `;
+        await finishTask(tx, markdownStage, 1, "PDF batch · file 1", { result: { chunks: 2 } });
+        await finishTask(tx, markdownStage, 0, "PDF batch", { result: { files: 1 } });
+
+        await recordCostEntry(
+            {
+                userId: ownerUserId,
+                importId: created.id,
+                stageId: embeddingsStage,
+                origin: "import",
+                operation: "embedding",
+                provider: "voyage",
+                model: "voyage-4",
+                inputTokens: 1000,
+            },
+            { db: tx },
+        );
+
+        const [row] = await tx.unsafe(`SELECT get_import_page_data(_import_id => $1::bigint) AS data`, [created.id]);
+        const detail = row.data;
+        const markdown = detail.stages.find((stage) => stage.stage === "markdown");
+
+        assert.equal(detail.has_book, true);
+        assert.equal(markdown.tasks.length, 1);
+        assert.equal(markdown.tasks[0].title, "PDF batch");
+        assert.equal(markdown.tasks[0].state, "succeeded");
+        assert.equal(markdown.tasks[0].children.length, 1);
+        assert.equal(markdown.tasks[0].children[0].title, "PDF batch · file 1");
+        assert.equal(markdown.tasks[0].children[0].result.chunks, 2);
+        assert.equal(detail.cost.entries, 1);
+        assert.equal(detail.cost.lines.length, 1);
+        assert.equal(detail.cost.lines[0].stage, "embeddings");
+        assert.equal(detail.cost.lines[0].provider, "voyage");
+        assert.equal(Number(detail.cost.lines[0].amount_usd), 0.00006);
+        assert.equal(detail.has_active_job, false);
+    });
+});

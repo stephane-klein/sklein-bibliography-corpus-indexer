@@ -256,8 +256,17 @@ and also check `locals.user.is_admin === true`.
   the object. Duplicate SHA-256 content returns a structured `409` and the
   temporary object is deleted. The signed-in administrator becomes the import
   owner.
+- `/admin/imports/<id>/` uses `getImport` with `query.live` (one-second poll)
+  over `get_import_page_data`. The page shows the import identity, global error,
+  the seven stages with nested task trees, cost totals and cost lines, and
+  artifact download links. `get_import_page_data` returns `tasks` per stage,
+  `cost.lines`, `has_book` and the existing fields in one JSONB document.
+- `GET /admin/imports/<id>/artifacts/<stage>/<path>` streams a stage cache file
+  or serves a directory as a ZIP archive generated with `fflate` (256 MiB
+  limit). For the `index` stage, paths under `books/<root_slug>` resolve to the
+  published final book folder. The route requires a signed-in administrator.
 - The admin nav shows the Imports link only in the admin area; non-admin users
-  do not see it and receive `403` on the upload route and remote query.
+  do not see it and receive `403` from the admin routes and remote functions.
 
 ## Local checks
 
