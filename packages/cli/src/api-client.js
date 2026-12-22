@@ -53,13 +53,13 @@ export function createApiClient({ url, token }) {
 
     // Streams a file to an admin endpoint. The body is not loaded into memory,
     // so the CLI can upload a large PDF without growing its heap.
-    async function putFile(path, { filePath, contentType, sha256, size, timeoutMs = 600_000 } = {}) {
+    async function uploadFile(method, path, { filePath, contentType, sha256, size, timeoutMs = 600_000 } = {}) {
         const endpoint = `${url}${path}`;
         let response;
 
         try {
             response = await fetch(endpoint, {
-                method: "PUT",
+                method,
                 headers: {
                     Authorization: `Bearer ${token}`,
                     Accept: "application/json",
@@ -102,7 +102,12 @@ export function createApiClient({ url, token }) {
         put(path, body, options) {
             return dataOf(request("PUT", path, { body, ...options }));
         },
-        putFile,
+        putFile(path, options) {
+            return uploadFile("PUT", path, options);
+        },
+        postFile(path, options) {
+            return uploadFile("POST", path, options);
+        },
     };
 }
 

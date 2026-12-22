@@ -3,8 +3,12 @@ import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
+import { runBetaImportCreate } from "./beta-import-create.js";
+import { runBetaImportList } from "./beta-import-list.js";
+import { runBetaImportShow } from "./beta-import-show.js";
 import { runBetaPricingRefresh } from "./beta-pricing-refresh.js";
 import { runDeleteCollection } from "./delete-collection.js";
+import { IMPORT_STAGES } from "./import-stages.js";
 import { runGenerateEmbeddings } from "./generate-embeddings.js";
 import { runGenerateSidecars } from "./generate-sidecars.js";
 import { runImportBooks } from "./import-books.js";
@@ -273,6 +277,91 @@ const cli = yargs(hideBin(process.argv))
                 url: argv.url,
                 token: argv.token,
                 dryRun: argv.dryRun,
+            }),
+        ),
+    )
+    .command(
+        "beta import create <file>",
+        "Upload an EPUB or PDF file and create an import",
+        (yargs) =>
+            yargs
+                .option("toc-review", {
+                    describe: "Review the table of contents with the LLM",
+                    type: "boolean",
+                    default: true,
+                })
+                .option("markdown-clean", {
+                    describe: "Clean the Markdown text with the LLM",
+                    type: "boolean",
+                    default: true,
+                })
+                .option("pause-at", {
+                    describe: "Stop before this stage",
+                    type: "string",
+                    choices: IMPORT_STAGES,
+                })
+                .option("batch", {
+                    describe: "Use the batch API when batch is enabled",
+                    type: "boolean",
+                    default: false,
+                })
+                .option("watch", {
+                    describe: "Follow the import until it stops",
+                    type: "boolean",
+                    default: false,
+                }),
+        handle((argv) =>
+            runBetaImportCreate({
+                filePath: argv.file,
+                tocReview: argv.tocReview,
+                markdownClean: argv.markdownClean,
+                pauseAt: argv.pauseAt ?? null,
+                batch: argv.batch,
+                watch: argv.watch,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta import list",
+        "List recent imports",
+        (yargs) =>
+            yargs
+                .option("limit", {
+                    describe: "Maximum number of imports",
+                    type: "number",
+                    default: 50,
+                })
+                .option("offset", {
+                    describe: "Number of imports to skip",
+                    type: "number",
+                    default: 0,
+                }),
+        handle((argv) =>
+            runBetaImportList({
+                url: argv.url,
+                token: argv.token,
+                pageSize: argv.limit,
+                offset: argv.offset,
+            }),
+        ),
+    )
+    .command(
+        "beta import show <id>",
+        "Show one import and its stages",
+        (yargs) =>
+            yargs.option("watch", {
+                describe: "Follow the import until it stops",
+                type: "boolean",
+                default: false,
+            }),
+        handle((argv) =>
+            runBetaImportShow({
+                id: argv.id,
+                watch: argv.watch,
+                url: argv.url,
+                token: argv.token,
             }),
         ),
     )

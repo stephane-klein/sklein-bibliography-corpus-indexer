@@ -170,6 +170,20 @@ export function bookSourceKey(bookSlug, fileName) {
     return `${SOURCE_KEY_PREFIX}${bookSlug}/${fileName}`;
 }
 
+export function importSourceKey(importId, fileName) {
+    const id = String(importId ?? "");
+
+    if (!/^[1-9][0-9]*$/.test(id)) {
+        throw new Error(`Invalid import id: ${importId}`);
+    }
+
+    if (!validateSourceFileName(fileName)) {
+        throw new Error(`Invalid source file name: ${fileName}`);
+    }
+
+    return `imports/${id}/source/${fileName}`;
+}
+
 function isNotFound(error) {
     return error?.name === "NotFound" || error?.name === "NoSuchBucket" || error?.$metadata?.httpStatusCode === 404;
 }

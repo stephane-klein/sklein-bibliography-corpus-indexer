@@ -5112,3 +5112,211 @@ $$;
 COMMENT ON FUNCTION fail_import_stage(BIGINT, TEXT, TEXT)
     IS 'Marks the given import stage failed and stores the truncated error on the stage and on the import. Sets imports.state = failed and finished_at. Returns JSONB {ok, state, stage, error}. The worker job remains responsible for retry attempts.';
 
+-- Returns one page of imports as a JSONB document with total and imports.
+CREATE OR REPLACE FUNCTION get_imports_page_data(
+    _limit INT DEFAULT 50,
+    _offset INT DEFAULT 0
+) RETURNS JSONB
+LANGUAGE sql STABLE
+AS $$
+    WITH page AS (
+        SELECT
+            i.id,
+            i.owner_user_id,
+            i.source_file_name,
+            i.source_content_type,
+            i.source_byte_size,
+            i.source_sha256,
+            i.root_nanoid,
+            i.title,
+            i.title_slug,
+            i.root_slug,
+            i.state,
+            i.pause_at_stage,
+            i.toc_review_enabled,
+            i.markdown_clean_enabled,
+            i.llm_batch_enabled,
+            i.slug_conflict_root_nanoid,
+            i.slug_confirmed_at,
+            i.root_deleted_at,
+            i.last_error,
+            i.created_at,
+            i.started_at,
+            i.finished_at,
+            stats.stages_done,
+            stats.stages_total
+        FROM imports i
+        LEFT JOIN LATERAL (
+            SELECT
+                count(*) FILTER (WHERE s.state IN ('succeeded', 'skipped'))::int AS stages_done,
+                count(*)::int AS stages_total
+            FROM import_stages s
+            WHERE s.import_id = i.id
+        ) stats ON true
+        ORDER BY i.created_at DESC, i.id DESC
+        LIMIT GREATEST(1, LEAST(COALESCE(_limit, 50), 100))
+        OFFSET GREATEST(COALESCE(_offset, 0), 0)
+    ),
+    total AS (
+        SELECT count(*)::int AS count FROM imports
+    )
+    SELECT jsonb_build_object(
+        'total', (SELECT count FROM total),
+        'imports', COALESCE((
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', p.id::text,
+                    'owner_user_id', p.owner_user_id,
+                    'source_file_name', p.source_file_name,
+                    'source_content_type', p.source_content_type,
+                    'source_byte_size', p.source_byte_size,
+                    'source_sha256', p.source_sha256,
+                    'root_nanoid', p.root_nanoid,
+                    'title', p.title,
+                    'title_slug', p.title_slug,
+                    'root_slug', p.root_slug,
+                    'state', p.state,
+                    'pause_at_stage', p.pause_at_stage,
+                    'toc_review_enabled', p.toc_review_enabled,
+                    'markdown_clean_enabled', p.markdown_clean_enabled,
+                    'llm_batch_enabled', p.llm_batch_enabled,
+                    'slug_conflict_root_nanoid', p.slug_conflict_root_nanoid,
+                    'slug_confirmed_at', CASE
+                        WHEN p.slug_confirmed_at IS NULL THEN NULL
+                        ELSE to_char(p.slug_confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'root_deleted_at', CASE
+                        WHEN p.root_deleted_at IS NULL THEN NULL
+                        ELSE to_char(p.root_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'last_error', p.last_error,
+                    'created_at', to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'started_at', CASE
+                        WHEN p.started_at IS NULL THEN NULL
+                        ELSE to_char(p.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'finished_at', CASE
+                        WHEN p.finished_at IS NULL THEN NULL
+                        ELSE to_char(p.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'stages_done', p.stages_done,
+                    'stages_total', p.stages_total
+                )
+                ORDER BY p.created_at DESC, p.id DESC
+            )
+            FROM page p
+        ), '[]'::jsonb)
+    );
+$$;
+
+COMMENT ON FUNCTION get_imports_page_data(INT, INT)
+    IS 'Returns one page of imports as a JSONB document: total and imports ordered newest first. Each import summary contains integer ids as text, ISO 8601 UTC dates, source metadata, root identity, state, options, pause/conflict fields, last_error and stage progress counts. Limit is clamped to 1..100 and offset to >= 0.';
+
+-- Returns one import with its stages, cost total and active job flag.
+CREATE OR REPLACE FUNCTION get_import_page_data(_import_id BIGINT)
+RETURNS JSONB
+LANGUAGE sql STABLE
+AS $$
+    SELECT jsonb_build_object(
+        'import', jsonb_build_object(
+            'id', i.id::text,
+            'owner_user_id', i.owner_user_id,
+            'source_file_name', i.source_file_name,
+            'source_content_type', i.source_content_type,
+            'source_byte_size', i.source_byte_size,
+            'source_sha256', i.source_sha256,
+            'source_object_key', i.source_object_key,
+            'root_nanoid', i.root_nanoid,
+            'title', i.title,
+            'title_slug', i.title_slug,
+            'root_slug', i.root_slug,
+            'state', i.state,
+            'pause_at_stage', i.pause_at_stage,
+            'break_requested_at', CASE
+                WHEN i.break_requested_at IS NULL THEN NULL
+                ELSE to_char(i.break_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'toc_review_enabled', i.toc_review_enabled,
+            'markdown_clean_enabled', i.markdown_clean_enabled,
+            'llm_batch_enabled', i.llm_batch_enabled,
+            'slug_conflict_root_nanoid', i.slug_conflict_root_nanoid,
+            'slug_confirmed_at', CASE
+                WHEN i.slug_confirmed_at IS NULL THEN NULL
+                ELSE to_char(i.slug_confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'root_deleted_at', CASE
+                WHEN i.root_deleted_at IS NULL THEN NULL
+                ELSE to_char(i.root_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'last_error', i.last_error,
+            'created_at', to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'started_at', CASE
+                WHEN i.started_at IS NULL THEN NULL
+                ELSE to_char(i.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END,
+            'finished_at', CASE
+                WHEN i.finished_at IS NULL THEN NULL
+                ELSE to_char(i.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            END
+        ),
+        'stages', COALESCE((
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', s.id::text,
+                    'stage', s.stage,
+                    'position', s.position,
+                    'state', s.state,
+                    'cache_key', s.cache_key,
+                    'artifact_prefix', s.artifact_prefix,
+                    'result', s.result,
+                    'error', s.error,
+                    'started_at', CASE
+                        WHEN s.started_at IS NULL THEN NULL
+                        ELSE to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'finished_at', CASE
+                        WHEN s.finished_at IS NULL THEN NULL
+                        ELSE to_char(s.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'created_at', to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'updated_at', to_char(s.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                )
+                ORDER BY s.position
+            )
+            FROM import_stages s
+            WHERE s.import_id = i.id
+        ), '[]'::jsonb),
+        'cost', jsonb_build_object(
+            'total_usd', COALESCE((
+                SELECT sum(c.amount_usd)
+                FROM cost_entries c
+                WHERE c.import_id = i.id
+            ), 0)::float8,
+            'entries', (
+                SELECT count(*)::int
+                FROM cost_entries c
+                WHERE c.import_id = i.id
+            ),
+            'has_unknown_amount', EXISTS (
+                SELECT 1
+                FROM cost_entries c
+                WHERE c.import_id = i.id
+                  AND c.amount_usd IS NULL
+            )
+        ),
+        'has_active_job', EXISTS (
+            SELECT 1
+            FROM jobs j
+            WHERE j.kind = 'import.stage'
+              AND j.state IN ('pending', 'running')
+              AND j.payload->>'importId' = i.id::text
+        )
+    )
+    FROM imports i
+    WHERE i.id = _import_id;
+$$;
+
+COMMENT ON FUNCTION get_import_page_data(BIGINT)
+    IS 'Returns one import as a JSONB document with import fields, stages ordered by position, cost totals from cost_entries, and has_active_job. Bigint ids are text and dates are ISO 8601 UTC. Returns NULL when the import does not exist.';
+
+

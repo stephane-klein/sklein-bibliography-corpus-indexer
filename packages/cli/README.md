@@ -33,6 +33,9 @@ index:
 | `import-collections`      | Imports collection pages and their document list                                        | yes              |
 | `delete-collection`       | Deletes one collection page by its nanoid                                               | yes              |
 | `beta pricing refresh`    | Queues the model price refresh job (temporary admin command)                            | yes              |
+| `beta import create`      | Uploads an EPUB or PDF file and creates an import (temporary admin command)             | yes              |
+| `beta import list`        | Lists recent imports (temporary admin command)                                          | yes              |
+| `beta import show`        | Shows one import, its stages, artifacts and cost (temporary admin command)              | yes              |
 | `print-collection-skill`  | Prints the collection writing skill                                                     | no               |
 | `print-page-skill`        | Prints the instance page and slideshow skill                                            | no               |
 

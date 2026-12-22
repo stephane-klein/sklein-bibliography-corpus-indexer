@@ -69,6 +69,18 @@ uploaded there by `src/ensure-bucket.js` on every startup.
 Completed cache entries are reused by retries, reruns and resumes. Deleting a
 stage prefix forces the stage to run again.
 
+## Admin API and CLI
+
+- `POST /api/v1/admin/imports?file_name=<name>` streams the raw EPUB or PDF
+  body into `imports/<id>/source/<file-name>` with `Content-Length` and
+  `X-Content-SHA256`. Options: `toc_review=0|1`, `markdown_clean=0|1`,
+  `batch=0|1`, `pause_at=<stage>`. A duplicate active SHA-256 returns `409`.
+- `GET /api/v1/admin/imports` lists imports (`page_size`, `offset`).
+- `GET /api/v1/admin/imports/<id>` returns the import, stages, cost totals and
+  `has_active_job`.
+- CLI commands: `beta import create <file>`, `beta import list`,
+  `beta import show <id> [--watch]`.
+
 ## Local checks
 
 - `pnpm migrate` twice applies migration 58 and reloads the functions without

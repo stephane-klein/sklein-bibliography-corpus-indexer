@@ -935,6 +935,137 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports": {
+                get: {
+                    summary: "List imports (admin)",
+                    description: "Returns one page of imports ordered newest first, with their stage progress.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [
+                        {
+                            name: "page_size",
+                            in: "query",
+                            schema: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+                        },
+                        {
+                            name: "offset",
+                            in: "query",
+                            schema: { type: "integer", minimum: 0, default: 0 },
+                        },
+                    ],
+                    responses: {
+                        200: {
+                            description: "Imports page",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "array",
+                                                items: { $ref: "#/components/schemas/ImportSummary" },
+                                            },
+                                            total: { type: "integer", example: 1 },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data", "total"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                    },
+                },
+                post: {
+                    summary: "Create an import from a streamed EPUB or PDF (admin)",
+                    description:
+                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [
+                        { name: "file_name", in: "query", required: true, schema: { type: "string" } },
+                        { name: "toc_review", in: "query", schema: { type: "string", enum: ["0", "1"] } },
+                        { name: "markdown_clean", in: "query", schema: { type: "string", enum: ["0", "1"] } },
+                        { name: "batch", in: "query", schema: { type: "string", enum: ["0", "1"] } },
+                        {
+                            name: "pause_at",
+                            in: "query",
+                            schema: {
+                                type: "string",
+                                enum: [
+                                    "metadata",
+                                    "toc_review",
+                                    "markdown",
+                                    "markdown_clean",
+                                    "chunks",
+                                    "embeddings",
+                                    "index",
+                                ],
+                            },
+                        },
+                        { name: "Content-Length", in: "header", required: true, schema: { type: "integer" } },
+                        { name: "X-Content-SHA256", in: "header", required: true, schema: { type: "string" } },
+                    ],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/epub+zip": { schema: { type: "string", format: "binary" } },
+                            "application/pdf": { schema: { type: "string", format: "binary" } },
+                        },
+                    },
+                    responses: {
+                        201: {
+                            description: "Import created",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { $ref: "#/components/schemas/ImportSummary" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        411: { $ref: "#/components/responses/BadRequest" },
+                        413: { $ref: "#/components/responses/PayloadTooLarge" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                        503: { $ref: "#/components/responses/ServiceUnavailable" },
+                    },
+                },
+            },
+            "/api/v1/admin/imports/{id}": {
+                get: {
+                    summary: "Get one import with its stages and costs (admin)",
+                    description:
+                        "Returns the import record, its seven stages ordered by position, cost totals and whether an active import.stage job exists.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    responses: {
+                        200: {
+                            description: "Import detail",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { $ref: "#/components/schemas/ImportDetail" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                    },
+                },
+            },
             "/api/v1/admin/model-prices/refresh": {
                 post: {
                     summary: "Queue a model prices refresh (admin)",
@@ -1370,6 +1501,102 @@ export function GET() {
                         },
                     },
                     required: ["provider", "model", "query_model", "dimension", "embeddings", "usage"],
+                },
+                ImportSummary: {
+                    type: "object",
+                    properties: {
+                        id: { type: "string", example: "1" },
+                        owner_user_id: { type: "string", nullable: true },
+                        source_file_name: { type: "string", example: "book.epub" },
+                        source_content_type: { type: "string", example: "application/epub+zip" },
+                        source_byte_size: { type: "integer", example: 972105 },
+                        source_sha256: { type: "string" },
+                        root_nanoid: { type: "string", example: "8sdwd15phu" },
+                        title: { type: "string", nullable: true },
+                        title_slug: { type: "string", nullable: true },
+                        root_slug: { type: "string", nullable: true },
+                        state: {
+                            type: "string",
+                            enum: ["pending", "running", "waiting_confirmation", "paused", "succeeded", "failed"],
+                        },
+                        pause_at_stage: { type: "string", nullable: true },
+                        toc_review_enabled: { type: "boolean" },
+                        markdown_clean_enabled: { type: "boolean" },
+                        llm_batch_enabled: { type: "boolean" },
+                        slug_conflict_root_nanoid: { type: "string", nullable: true },
+                        slug_confirmed_at: { type: "string", format: "date-time", nullable: true },
+                        root_deleted_at: { type: "string", format: "date-time", nullable: true },
+                        last_error: { type: "string", nullable: true },
+                        created_at: { type: "string", format: "date-time" },
+                        started_at: { type: "string", format: "date-time", nullable: true },
+                        finished_at: { type: "string", format: "date-time", nullable: true },
+                        stages_done: { type: "integer", example: 1 },
+                        stages_total: { type: "integer", example: 7 },
+                    },
+                },
+                ImportStage: {
+                    type: "object",
+                    properties: {
+                        id: { type: "string", example: "1" },
+                        stage: { type: "string" },
+                        position: { type: "integer" },
+                        state: {
+                            type: "string",
+                            enum: ["pending", "running", "paused", "succeeded", "failed", "skipped"],
+                        },
+                        cache_key: { type: "string", nullable: true },
+                        artifact_prefix: { type: "string", nullable: true },
+                        result: { type: "object" },
+                        error: { type: "string", nullable: true },
+                        started_at: { type: "string", format: "date-time", nullable: true },
+                        finished_at: { type: "string", format: "date-time", nullable: true },
+                        created_at: { type: "string", format: "date-time" },
+                        updated_at: { type: "string", format: "date-time" },
+                    },
+                },
+                ImportDetail: {
+                    type: "object",
+                    properties: {
+                        import: {
+                            type: "object",
+                            properties: {
+                                id: { type: "string" },
+                                owner_user_id: { type: "string", nullable: true },
+                                source_file_name: { type: "string" },
+                                source_content_type: { type: "string" },
+                                source_byte_size: { type: "integer" },
+                                source_sha256: { type: "string" },
+                                source_object_key: { type: "string" },
+                                root_nanoid: { type: "string" },
+                                title: { type: "string", nullable: true },
+                                title_slug: { type: "string", nullable: true },
+                                root_slug: { type: "string", nullable: true },
+                                state: { type: "string" },
+                                pause_at_stage: { type: "string", nullable: true },
+                                break_requested_at: { type: "string", format: "date-time", nullable: true },
+                                toc_review_enabled: { type: "boolean" },
+                                markdown_clean_enabled: { type: "boolean" },
+                                llm_batch_enabled: { type: "boolean" },
+                                slug_conflict_root_nanoid: { type: "string", nullable: true },
+                                slug_confirmed_at: { type: "string", format: "date-time", nullable: true },
+                                root_deleted_at: { type: "string", format: "date-time", nullable: true },
+                                last_error: { type: "string", nullable: true },
+                                created_at: { type: "string", format: "date-time" },
+                                started_at: { type: "string", format: "date-time", nullable: true },
+                                finished_at: { type: "string", format: "date-time", nullable: true },
+                            },
+                        },
+                        stages: { type: "array", items: { $ref: "#/components/schemas/ImportStage" } },
+                        cost: {
+                            type: "object",
+                            properties: {
+                                total_usd: { type: "number" },
+                                entries: { type: "integer" },
+                                has_unknown_amount: { type: "boolean" },
+                            },
+                        },
+                        has_active_job: { type: "boolean" },
+                    },
                 },
                 ProblemDetail: {
                     type: "object",

@@ -4,6 +4,7 @@ import {
     MAX_SOURCE_FILE_BYTES,
     bookSourceKey,
     getStorageConfig,
+    importSourceKey,
     isImportsStorageConfigured,
     isStorageConfigured,
     sourceContentType,
@@ -41,6 +42,13 @@ test("bookSourceKey builds one key per book and file", () => {
     );
     assert.throws(() => bookSourceKey("a/b", "mill.epub"));
     assert.throws(() => bookSourceKey("book", "../mill.epub"));
+});
+
+test("importSourceKey builds one key per import and file", () => {
+    assert.equal(importSourceKey("42", "book.pdf"), "imports/42/source/book.pdf");
+    assert.throws(() => importSourceKey("0", "book.epub"));
+    assert.throws(() => importSourceKey("a/b", "book.epub"));
+    assert.throws(() => importSourceKey("42", "note.txt"));
 });
 
 test("isStorageConfigured needs the endpoint, bucket and credentials", (t) => {

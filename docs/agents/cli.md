@@ -152,9 +152,18 @@ that case.
 ## Temporary beta commands
 
 `beta pricing refresh` queues the `pricing.refresh` job through
-`POST /api/v1/admin/model-prices/refresh` and prints the job id. It uses the
-usual `--url` and `--token` options, which need the admin token. The `beta`
-namespace is temporary and will be removed with the `import-books` command.
+`POST /api/v1/admin/model-prices/refresh` and prints the job id.
+
+`beta import create <file>` streams an EPUB or PDF file to
+`POST /api/v1/admin/imports`. The options `--no-toc-review`,
+`--no-markdown-clean`, `--pause-at <stage>` and `--batch` / `--no-batch` set the
+per-import options; `--watch` follows the import until it stops.
+`beta import list` prints the imports page. `beta import show <id> [--watch]`
+prints the import, its stages, artifacts and cost.
+
+They use the usual `--url` and `--token` options, which need the admin token.
+The `beta` namespace is temporary and will be removed with the
+`import-books` command.
 
 Architecture decision: see
 [`docs/decisions/2026-11_002-cli-package.md`](../decisions/2026-11_002-cli-package.md).

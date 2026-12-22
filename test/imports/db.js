@@ -330,3 +330,79 @@ test("fail_import_stage records the error and a retry starts the stage again", {
         assert.equal(retry.stage.state, "running");
     });
 });
+
+test("read functions return the imports list, detail, stages and costs", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "read");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("read"),
+            tocReviewEnabled: false,
+        });
+
+        await tx`
+            INSERT INTO cost_entries (
+                user_id,
+                import_id,
+                origin,
+                operation,
+                provider,
+                model,
+                input_tokens,
+                amount_usd
+            )
+            VALUES (
+                ${ownerUserId},
+                ${created.id}::bigint,
+                'import',
+                'embedding',
+                'voyage',
+                'voyage-4',
+                1000,
+                0.00006
+            )
+        `;
+
+        const [listRow] = await tx.unsafe(
+            `SELECT get_imports_page_data(
+                _limit => $1::int,
+                _offset => $2::int
+            ) AS data`,
+            [10, 0],
+        );
+        const found = listRow.data.imports.find((entry) => entry.id === created.id);
+
+        assert.ok(found);
+        assert.equal(found.state, "pending");
+        assert.equal(found.root_nanoid, created.root_nanoid);
+        assert.equal(found.stages_done, 1);
+        assert.equal(found.stages_total, 7);
+        assert.match(found.created_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+
+        const [detailRow] = await tx.unsafe(
+            `SELECT get_import_page_data(
+                _import_id => $1::bigint
+            ) AS data`,
+            [created.id],
+        );
+        const detail = detailRow.data;
+
+        assert.equal(detail.import.id, created.id);
+        assert.equal(detail.stages.length, 7);
+        assert.equal(detail.stages[0].stage, "metadata");
+        assert.equal(detail.stages[1].state, "skipped");
+        assert.equal(detail.stages[1].result.reason, "option_disabled");
+        assert.equal(detail.cost.entries, 1);
+        assert.equal(detail.cost.total_usd, 0.00006);
+        assert.equal(detail.cost.has_unknown_amount, false);
+        assert.equal(detail.has_active_job, false);
+
+        const [missing] = await tx.unsafe(
+            `SELECT get_import_page_data(
+                _import_id => $1::bigint
+            ) AS data`,
+            [999999999],
+        );
+        assert.equal(missing.data, null);
+    });
+});
