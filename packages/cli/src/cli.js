@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
+import { runBetaImportBreak } from "./beta-import-break.js";
 import { runBetaImportConfirm } from "./beta-import-confirm.js";
 import { runBetaImportCreate } from "./beta-import-create.js";
 import { runBetaImportList } from "./beta-import-list.js";
@@ -405,6 +406,18 @@ const cli = yargs(hideBin(process.argv))
         () => {},
         handle((argv) =>
             runBetaImportResume({
+                id: argv.id,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta import break <id>",
+        "Stop the running stage at its next checkpoint",
+        () => {},
+        handle((argv) =>
+            runBetaImportBreak({
                 id: argv.id,
                 url: argv.url,
                 token: argv.token,

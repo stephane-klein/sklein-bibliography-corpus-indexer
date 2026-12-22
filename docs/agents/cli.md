@@ -163,7 +163,8 @@ prints the import, its stages, artifacts and cost. `beta import confirm <id>`
 confirms a readable slug conflict and continues the import.
 `beta import pause <id> --at <stage>` requests a pause before a stage that has
 not started; `beta import resume <id>` cancels the request or resumes a paused
-import.
+import. `beta import break <id>` requests an immediate stop of a running stage
+at its next checkpoint; `resume` restarts the interrupted stage with the cache.
 
 They use the usual `--url` and `--token` options, which need the admin token.
 The `beta` namespace is temporary and will be removed with the

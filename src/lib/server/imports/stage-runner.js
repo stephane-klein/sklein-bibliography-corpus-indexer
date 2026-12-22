@@ -81,7 +81,14 @@ async function failStage(importId, stage, error) {
     );
 }
 
-function createStageContext({ importRecord, stageRecord, signal }) {
+class ImportBreakError extends Error {
+    constructor(importId, stage) {
+        super(`Break requested for import ${importId} stage ${stage}`);
+        this.name = "ImportBreakError";
+    }
+}
+
+function createStageContext({ importId, importRecord, stageRecord, signal }) {
     return {
         importRecord,
         stageRecord,
@@ -89,8 +96,30 @@ function createStageContext({ importRecord, stageRecord, signal }) {
             if (signal?.aborted) {
                 throw new Error("Job aborted during worker shutdown");
             }
+
+            const [row] = await sql`
+                SELECT break_requested_at IS NOT NULL AS requested
+                  FROM imports
+                 WHERE id = ${importId}::bigint
+            `;
+
+            if (row?.requested) {
+                throw new ImportBreakError(importId, stageRecord.stage);
+            }
         },
     };
+}
+
+async function interruptStage(importId, stage) {
+    const [row] = await sql.unsafe(
+        `SELECT interrupt_import_stage(
+            _import_id => $1::bigint,
+            _stage => $2::text
+        ) AS data`,
+        [importId, stage],
+    );
+
+    return row.data;
 }
 
 export async function runImportStage(payload, { signal } = {}) {
@@ -110,6 +139,7 @@ export async function runImportStage(payload, { signal } = {}) {
     }
 
     const context = createStageContext({
+        importId,
         importRecord: started.import,
         stageRecord: started.stage,
         signal,
@@ -117,10 +147,17 @@ export async function runImportStage(payload, { signal } = {}) {
 
     try {
         const outcome = await handler(context);
+        await context.checkpoint();
         const completed = await completeStage(importId, stage, outcome);
 
         return { status: "completed", importId, stage, result: completed };
     } catch (error) {
+        if (error instanceof ImportBreakError) {
+            const result = await interruptStage(importId, stage);
+
+            return { status: "paused", reason: "break_requested", importId, stage, result };
+        }
+
         await failStage(importId, stage, error);
         throw error;
     }

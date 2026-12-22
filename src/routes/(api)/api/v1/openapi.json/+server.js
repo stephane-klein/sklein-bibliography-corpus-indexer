@@ -1183,6 +1183,44 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/{id}/break": {
+                post: {
+                    summary: "Break a running import at its next checkpoint (admin)",
+                    description:
+                        "Sets break_requested_at. A running stage stops at the next worker checkpoint and becomes paused without failing; when no stage is running the import pauses immediately. Resume restarts the interrupted stage with the cache.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    responses: {
+                        200: {
+                            description: "Break requested",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    state: { type: "string" },
+                                                    break_requested: { type: "boolean" },
+                                                    has_running_stage: { type: "boolean" },
+                                                    requested_at: { type: "string", format: "date-time" },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                    },
+                },
+            },
             "/api/v1/admin/model-prices/refresh": {
                 post: {
                     summary: "Queue a model prices refresh (admin)",

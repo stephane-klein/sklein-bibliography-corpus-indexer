@@ -57,8 +57,12 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   finished stage is refused. The pipeline stops before that stage.
 - `resume_import_stage(_import_id, _handled_stages)`: clears `pause_at_stage`
   and `break_requested_at`; a paused import resets a break-paused stage to
-  pending and schedules the next handled stage. On a running import it only
-  cancels a pending pause request.
+  pending and schedules the next handled stage. On a running import it cancels
+  a pending pause or break request.
+- `request_import_break(_import_id)`: sets `break_requested_at`; pauses
+  immediately when no stage is running, otherwise the running stage stops at
+  its next checkpoint. `interrupt_import_stage(_import_id, _stage)` marks the
+  interrupted stage paused without failing it so resume reuses its cache.
 - `import_stage_position(_stage)`: returns the fixed stage order.
 
 Stage transitions ack the job `import.stage` with payload
@@ -95,10 +99,11 @@ stage prefix forces the stage to run again.
   and continues the pipeline.
 - `POST /api/v1/admin/imports/<id>/pause` with `{ stage }` requests a pause
   before a stage that has not started; `/resume` clears the request or resumes
-  a paused import.
+  a paused import; `/break` stops a running stage at its next checkpoint.
 - CLI commands: `beta import create <file>`, `beta import list`,
   `beta import show <id> [--watch]`, `beta import confirm <id>`,
-  `beta import pause <id> --at <stage>`, `beta import resume <id>`.
+  `beta import pause <id> --at <stage>`, `beta import resume <id>`,
+  `beta import break <id>`.
 
 ## Slug conflict
 
