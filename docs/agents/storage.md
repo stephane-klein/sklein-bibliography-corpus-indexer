@@ -32,14 +32,28 @@ invalidation rules.
 The `rustfs` service is declared in `compose.yaml`:
 
 - image `rustfs/rustfs:1.0.7`;
-- S3 API on a random loopback port mapped to `9000`;
-- console on a random loopback port mapped to `9001`;
+- S3 API on loopback port `$PORT0` (expected `9000`, bumped when occupied);
+- console on loopback port `$PORT1` (expected `9001`, bumped with `$PORT0`);
 - named volume `${COMPOSE_PROJECT_NAME}_rustfs`;
 - health check on `/health/ready`;
 - logs on stdout.
 
 Pitchfork starts the service, waits for the health endpoint, then runs
 `src/ensure-bucket.js` as a oneshot. The webapp depends on both.
+
+Pitchfork exposes the RustFS console through its private reverse proxy on the
+daemon's `rustfs` hostname, at `/rustfs/console/`. For example:
+`https://rustfs.pipeline-import-books.<project>.<tld>/rustfs/console/`.
+The S3 API stays on loopback and is never exposed by the proxy. Run
+`pitchfork proxy status` to see the exact hostname, or
+`mise run rustfs-console-url` which prints the proxy console URL for the
+current worktree and falls back to the loopback console URL. The console
+credentials are the development access key and secret in `compose.yaml`.
+
+Signing in to the proxy console requires Pitchfork 2.41.0 or later, which
+supports `proxy_host_header = "routed"` on the daemon. Pitchfork 2.39.0 ignores
+the option and forwards its local Host header, so its sign-in request fails
+with `SignatureDoesNotMatch`. Use the loopback console URL on 2.39.0.
 
 The migration `sqls/migrations/00025_content_node_source_files.sql` creates the
 table. Pitchfork runs `migrate` before the webapp; run `mise run migrate` when
@@ -49,8 +63,11 @@ you start the webapp another way.
 # Start the full development stack.
 $ pitchfork start
 
-# Print the console URL. The credentials are in compose.yaml.
+# Print the console URL (proxy URL when available, else loopback).
 $ mise run rustfs-console-url
+
+# List the stable Pitchfork hostnames and their state.
+$ pitchfork proxy status
 
 # Create the bucket by hand when RustFS already runs.
 $ mise run ensure-bucket

@@ -27,11 +27,12 @@ services:
     restart: "no"
     security_opt:
       - "no-new-privileges:true"
-    # Random host ports on the loopback interface. Pitchfork and
-    # scripts/load_rustfs_variables.sh resolve them at start time.
+    # Loopback host ports assigned by Pitchfork ($PORT0 and $PORT1) so the
+    # reverse proxy can route to the console. The defaults keep manual
+    # `podman compose up` usable outside Pitchfork.
     ports:
-      - "127.0.0.1::9000" # S3 API
-      - "127.0.0.1::9001" # console
+      - "127.0.0.1:${RUSTFS_HOST_S3_PORT:-9000}:9000" # S3 API
+      - "127.0.0.1:${RUSTFS_HOST_CONSOLE_PORT:-9001}:9001" # console
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: ":9000"

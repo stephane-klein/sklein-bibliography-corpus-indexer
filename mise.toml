@@ -149,8 +149,8 @@ description = "Upload fixtures/pages, or the given folder, to the local RustFS p
 run = "scripts/upload-dev-pages.sh"
 
 [tasks.rustfs-console-url]
-description = "Print the local RustFS console URL"
-run = 'echo "http://127.0.0.1:$(podman compose port rustfs 9001 | awk -F: "{print \$NF}")"'
+description = "Print the RustFS console URL, preferring the Pitchfork proxy"
+run = "scripts/rustfs-console-url.sh"
 
 [tasks.test-rustfs]
 description = "Put, get and delete a small object in the local RustFS bucket"

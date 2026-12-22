@@ -21,8 +21,15 @@ depends = ["migrate"]
 
 [daemons.rustfs]
 # S3-compatible object storage for the source files, instance pages and import work bucket.
-# SIGINT: podman-compose only traps that signal.
-run = "podman compose up rustfs"
+# SIGINT: podman-compose only traps that signal. Pitchfork assigns $PORT0 (S3 API)
+# and $PORT1 (console) and exposes the console on the daemon's proxy hostname.
+run = "RUSTFS_HOST_S3_PORT=$PORT0 RUSTFS_HOST_CONSOLE_PORT=$PORT1 podman compose up rustfs"
+port = { expect = [9000, 9001], bump = true }
+proxy_tls_port = 9001
+# Keep the console login working behind the proxy with Pitchfork 2.41.0 or
+# later: the console signs its STS request with the routed Host header.
+# Pitchfork 2.39.0 ignores this option and keeps the local Host header.
+proxy_host_header = "routed"
 stop_signal = { signal = "SIGINT", timeout = "30s" }
 ready_cmd = { run = "mise x -- scripts/check-rustfs-ready.sh", timeout = "60s" }
 auto = ["stop"]
