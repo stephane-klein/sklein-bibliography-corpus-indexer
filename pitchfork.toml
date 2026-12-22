@@ -20,7 +20,7 @@ oneshot = true
 depends = ["migrate"]
 
 [daemons.rustfs]
-# S3-compatible object storage for the EPUB and PDF source files.
+# S3-compatible object storage for the source files, instance pages and import work bucket.
 # SIGINT: podman-compose only traps that signal.
 run = "podman compose up rustfs"
 stop_signal = { signal = "SIGINT", timeout = "30s" }
@@ -28,7 +28,7 @@ ready_cmd = { run = "mise x -- scripts/check-rustfs-ready.sh", timeout = "60s" }
 auto = ["stop"]
 
 [daemons.rustfs-bucket]
-# Create the private bucket once RustFS answers. The task is idempotent.
+# Create the private buckets and sync cache/README.md once RustFS answers. The task is idempotent.
 run = "node src/ensure-bucket.js"
 oneshot = true
 depends = ["rustfs"]

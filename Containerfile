@@ -56,6 +56,7 @@ RUN pnpm install --frozen-lockfile --prod
 COPY --from=build /app/build/ ./build/
 COPY src/ ./src/
 COPY sqls/ ./sqls/
+COPY cache/ ./cache/
 COPY entrypoint.sh /entrypoint.sh
 
 RUN --mount=from=betterleaks,source=/usr/bin/betterleaks,target=/usr/local/bin/betterleaks \

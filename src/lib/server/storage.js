@@ -8,6 +8,7 @@ const ENDPOINT_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT";
 const REGION_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION";
 const BUCKET_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET";
 const PAGES_BUCKET_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET";
+const IMPORTS_BUCKET_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_IMPORTS_BUCKET";
 const ACCESS_KEY_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY";
 const SECRET_KEY_ENV = "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY";
 
@@ -27,6 +28,7 @@ function readConfig() {
     const endpoint = (process.env[ENDPOINT_ENV] ?? "").trim().replace(/\/+$/, "");
     const bucket = (process.env[BUCKET_ENV] ?? "").trim();
     const pagesBucket = (process.env[PAGES_BUCKET_ENV] ?? "").trim() || null;
+    const importsBucket = (process.env[IMPORTS_BUCKET_ENV] ?? "").trim() || null;
     const accessKey = (process.env[ACCESS_KEY_ENV] ?? "").trim();
     const secretKey = process.env[SECRET_KEY_ENV] ?? "";
     const region = (process.env[REGION_ENV] ?? "").trim() || "us-east-1";
@@ -35,7 +37,7 @@ function readConfig() {
         return null;
     }
 
-    return { endpoint, region, bucket, pagesBucket, accessKey, secretKey };
+    return { endpoint, region, bucket, pagesBucket, importsBucket, accessKey, secretKey };
 }
 
 export function getStorageConfig() {
@@ -44,6 +46,12 @@ export function getStorageConfig() {
 
 export function isStorageConfigured() {
     return readConfig() !== null;
+}
+
+export function isImportsStorageConfigured() {
+    const config = readConfig();
+
+    return config !== null && config.importsBucket !== null;
 }
 
 export function getS3Client() {

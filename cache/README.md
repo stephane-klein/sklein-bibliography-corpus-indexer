@@ -1,0 +1,54 @@
+# Import pipeline cache
+
+This private bucket holds work files for the import pipeline. The application
+reads and writes every object; the browser never reaches this bucket.
+
+## Layout
+
+```text
+cache/
+├── README.md
+├── <source-sha256-hex>/
+│   └── <stage>/
+│       └── <cache-hash>/
+│           ├── config.yaml
+│           └── toc.raw.yaml
+└── llm/
+    └── <provider>-<model>/<prompt-version>/<request-hash>.json
+
+imports/
+└── <import-id>/
+    └── source/
+        └── <file>
+
+books/
+└── <root-nanoid>-<title-slug>/
+    ├── config.yaml
+    ├── toc.raw.yaml
+    ├── toc.yaml
+    ├── markdown/
+    └── images/
+```
+
+- `imports/<import-id>/source/<file>` is the uploaded EPUB or PDF source file.
+- `cache/<source-sha256-hex>/<stage>/<cache-hash>/` holds the cached artifacts
+  of one stage. The `metadata` stage writes `config.yaml` and `toc.raw.yaml`.
+  Later stages add the Markdown files, chunks, sidecars and embeddings.
+- `cache/llm/` caches each LLM response by provider, model, prompt version and
+  request hash.
+- `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage and
+  published once the import succeeds.
+
+## Cache keys and invalidation
+
+A stage cache key hashes the source file SHA-256, the stage name, the options
+that affect the stage and the pipeline code version. An LLM cache key also
+includes the provider, model and prompt version. Changing any component creates
+a new key, so the old artifacts stay untouched and the stage runs again.
+
+A cache hit skips the stage work and reuses the existing artifacts. Rerunning
+an import from a stage reuses every cached stage whose key did not change. To
+force a stage to run again, change an input option or delete its
+`cache/<source-sha256-hex>/<stage>/<cache-hash>/` prefix in this bucket. A
+failed or interrupted stage never deletes cache entries, so a retry resumes
+from the work already done.

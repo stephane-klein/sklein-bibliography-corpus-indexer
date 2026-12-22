@@ -89,6 +89,9 @@ rustfs:
   # pages and renders them; the bucket stays private.
   pagesBucket: sklein-bibliography-corpus-pages
 
+  # Bucket for uploaded source files and the import pipeline cache.
+  importsBucket: sklein-bibliography-corpus-imports
+
   # Leave empty to generate the credentials once per release. The chart reuses
   # the existing Secret on upgrade through Helm lookup.
   accessKey: ""

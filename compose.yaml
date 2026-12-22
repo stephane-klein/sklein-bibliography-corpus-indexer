@@ -20,7 +20,8 @@ services:
       start_period: 30s
 
   rustfs:
-    # S3-compatible object storage for the EPUB and PDF source files.
+    # S3-compatible object storage for the source files, the instance pages
+    # and the import work bucket. Buckets are created by src/ensure-bucket.js.
     # Pin the version: a RustFS upgrade changes the server, not the data.
     image: rustfs/rustfs:1.0.7
     restart: "no"

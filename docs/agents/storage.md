@@ -21,6 +21,12 @@ content, renders the Markdown and streams the images; the browser never reaches
 RustFS. The chart README shows how to upload the content with `rclone`. See
 [Upload instance pages with rclone](../../helm/sklein-bibliography-corpus-indexer/README.md#upload-instance-pages-with-rclone).
 
+Imported source files and pipeline work files use a third private bucket,
+`sklein-bibliography-corpus-imports` by default. `src/ensure-bucket.js` creates
+the bucket and uploads [`cache/README.md`](../../cache/README.md) to
+`cache/README.md` at startup. The file describes the bucket layout and cache
+invalidation rules.
+
 ## Local development
 
 The `rustfs` service is declared in `compose.yaml`:
@@ -66,14 +72,15 @@ is the Pitchfork `ready_cmd`.
 
 ## Configuration
 
-| Variable                                             | Meaning                           | Default     |
-| ---------------------------------------------------- | --------------------------------- | ----------- |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT`     | S3 API base URL                   | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION`       | S3 region                         | `us-east-1` |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET`       | private bucket name               | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET` | private bucket for instance pages | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY`   | access key                        | none        |
-| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY`   | secret key                        | none        |
+| Variable                                               | Meaning                           | Default     |
+| ------------------------------------------------------ | --------------------------------- | ----------- |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ENDPOINT`       | S3 API base URL                   | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_REGION`         | S3 region                         | `us-east-1` |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_BUCKET`         | private bucket name               | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET`   | private bucket for instance pages | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_IMPORTS_BUCKET` | private bucket for imports        | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY`     | access key                        | none        |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY`     | secret key                        | none        |
 
 The S3 client uses `forcePathStyle: true` because RustFS only serves path-style
 requests by default. It sends checksum headers only when an operation requires
@@ -118,7 +125,8 @@ The chart adds:
 - `templates/rustfs-service.yaml` — ClusterIP, ports 9000 and 9001;
 - `templates/rustfs-bucket-job.yaml` — post-install/post-upgrade Job that runs
   `node src/ensure-bucket.js` with the application image. It creates the source
-  bucket and the pages bucket.
+  bucket, the pages bucket and the imports bucket, then uploads
+  `cache/README.md` into the imports bucket.
 
 The application Deployment receives the `S3_*` variables. The access key and the
 secret come from the RustFS Secret through `secretKeyRef`.
@@ -154,6 +162,7 @@ $ export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="$SECRET_KEY"
 $ export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true
 $ rclone sync rustfs:sklein-bibliography-corpus-sources ./rustfs-backup/sources
 $ rclone sync rustfs:sklein-bibliography-corpus-pages ./rustfs-backup/pages
+$ rclone sync rustfs:sklein-bibliography-corpus-imports ./rustfs-backup/imports
 ```
 
 `rclone sync` deletes objects that are absent from the source; this is the
@@ -166,7 +175,7 @@ the test environment.
 
 ## Troubleshooting
 
-- **`503 Object storage is not configured`** — check the five `S3_*` variables.
+- **`503 Object storage is not configured`** — check the six `S3_*` variables.
   In development, start the RustFS container and reload the shell.
 - **`NoSuchBucket`** — run `mise run ensure-bucket` locally, or check the
   `rustfs-init` Job in Kubernetes.

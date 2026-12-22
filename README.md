@@ -306,6 +306,8 @@ variable is unset or empty.
     default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET` — private bucket for
     the instance pages. No default.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_IMPORTS_BUCKET` — private bucket for
+    uploaded import sources and pipeline cache. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY` — access key. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY` — secret key. No default.
 - **Authentication**
@@ -497,8 +499,9 @@ browser never talks to RustFS: the application streams downloads through an
 authenticated route.
 
 The local stack starts RustFS with Podman Compose. Pitchfork waits for its
-health endpoint, then `src/ensure-bucket.js` creates the bucket. The object key
-is `books/<book-slug>/<file-name>`.
+health endpoint, then `src/ensure-bucket.js` creates the buckets and uploads
+`cache/README.md` into the imports bucket. The object key of a source file is
+`books/<book-slug>/<file-name>`.
 
 ```bash
 # Local console URL. The credentials are in compose.yaml.

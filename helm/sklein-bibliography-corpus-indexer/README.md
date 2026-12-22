@@ -90,6 +90,8 @@ browser never reaches RustFS.
   `sklein-bibliography-corpus-sources`.
 - `rustfs.pagesBucket` names the private bucket for the instance pages, default
   `sklein-bibliography-corpus-pages`.
+- `rustfs.importsBucket` names the private bucket for uploaded import sources
+  and the pipeline cache, default `sklein-bibliography-corpus-imports`.
 - `rustfs.accessKey` and `rustfs.secretKey` set the credentials. Leave both
   empty to generate them once; the chart reuses the existing Secret on upgrade.
 - `rustfs.existingSecret` names an existing Secret in the release namespace
@@ -103,9 +105,9 @@ The PVC carries `helm.sh/resource-policy: keep`, so `helm uninstall` keeps the
 source files. Deleting the namespace still deletes the volume.
 
 A post-install/post-upgrade Job runs `node src/ensure-bucket.js` with the
-application image. It retries until RustFS answers, then creates the bucket if
-it is missing. The application also creates the bucket lazily on the first
-upload.
+application image. It retries until RustFS answers, then creates the three
+buckets if they are missing and uploads `cache/README.md` to the imports bucket.
+The application also creates a bucket lazily on the first upload.
 
 The console is not exposed by an Ingress:
 

@@ -43,6 +43,8 @@ spec:
               value: {{ .Values.rustfs.bucket | quote }}
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_PAGES_BUCKET
               value: {{ .Values.rustfs.pagesBucket | quote }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_IMPORTS_BUCKET
+              value: {{ .Values.rustfs.importsBucket | quote }}
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

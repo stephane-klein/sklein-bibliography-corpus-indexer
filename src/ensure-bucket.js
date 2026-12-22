@@ -1,5 +1,11 @@
 #!/usr/bin/env node
-import { ensureBucket, getStorageConfig } from "./lib/server/storage.js";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { ensureBucket, getS3Client, getStorageConfig } from "./lib/server/storage.js";
+
+const CACHE_README_PATH = fileURLToPath(new URL("../cache/README.md", import.meta.url));
+const CACHE_README_KEY = "cache/README.md";
 
 // RustFS can start slower than the other compose services. Retry for one
 // minute so the same script works for the local oneshot and the Helm hook Job.
@@ -17,7 +23,15 @@ async function main() {
         return;
     }
 
-    const buckets = [config.bucket, config.pagesBucket].filter(Boolean);
+    const cacheReadme = await readFile(CACHE_README_PATH, "utf8").catch((error) => {
+        console.error(`Could not read ${CACHE_README_PATH}: ${error.message}`);
+        process.exitCode = 1;
+        return null;
+    });
+
+    if (cacheReadme === null) return;
+
+    const buckets = [config.bucket, config.pagesBucket, config.importsBucket].filter(Boolean);
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
@@ -25,7 +39,21 @@ async function main() {
                 await ensureBucket({ bucket, force: true });
             }
 
+            if (config.importsBucket) {
+                await getS3Client().send(
+                    new PutObjectCommand({
+                        Bucket: config.importsBucket,
+                        Key: CACHE_README_KEY,
+                        Body: cacheReadme,
+                        ContentType: "text/markdown; charset=utf-8",
+                    }),
+                );
+            }
+
             console.log(`RustFS buckets ready: ${config.endpoint}/${buckets.join(", ")}`);
+            if (config.importsBucket) {
+                console.log(`Synced ${CACHE_README_KEY} to ${config.importsBucket}`);
+            }
             return;
         } catch (error) {
             if (attempt === MAX_ATTEMPTS) {
