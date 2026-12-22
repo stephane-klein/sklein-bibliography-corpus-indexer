@@ -179,6 +179,14 @@ job at a time; concurrency comes from running more than one worker.
 The two job timing variables are useful in tests: use `10` and `2` to avoid
 waiting two minutes for a recovery scenario.
 
+## Import jobs
+
+An `import.stage` job runs one stage of an import. Its payload is
+`{ "importId": "<id>", "stage": "<stage>" }`. The handler lives in
+`src/lib/server/imports/stage-runner.js` and dispatches to the stage handler in
+`src/lib/server/imports/`. Stage transitions are stored functions in
+`sqls/functions.sql`; see [`imports.md`](imports.md) for the pipeline.
+
 ## Adding a job kind
 
 1. Add a handler to `JOB_HANDLERS` in `src/lib/server/jobs/handlers.js`. The

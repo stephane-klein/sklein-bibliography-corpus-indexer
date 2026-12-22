@@ -295,6 +295,12 @@ test("complete runs all stages to succeeded when every stage is handled", { skip
     });
 });
 
+test("stage runner exposes the implemented import stages", async () => {
+    const { handledImportStages } = await import("../../src/lib/server/imports/stage-runner.js");
+
+    assert.deepEqual(handledImportStages(), ["metadata"]);
+});
+
 test("fail_import_stage records the error and a retry starts the stage again", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const ownerUserId = await createUser(tx, "fail");
@@ -328,6 +334,61 @@ test("fail_import_stage records the error and a retry starts the stage again", {
         assert.equal(retry.status, "running");
         assert.equal(retry.import.state, "running");
         assert.equal(retry.stage.state, "running");
+    });
+});
+
+test("create_import_with_stages_and_first_job enqueues the metadata job", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "first-job");
+        const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
+        const [row] = await tx.unsafe(
+            `SELECT create_import_with_stages_and_first_job(
+                _import_id => $1::bigint,
+                _owner_user_id => $2::text,
+                _source_file_name => 'book.epub',
+                _source_content_type => 'application/epub+zip',
+                _source_byte_size => 1234,
+                _source_sha256 => $3::text,
+                _source_object_key => $4::text
+            ) AS data`,
+            [sequence.id, ownerUserId, sourceSha("first-job"), `imports/${sequence.id}/source/book.epub`],
+        );
+
+        assert.equal(row.data.state, "pending");
+        assert.equal(row.data.next_stage, "metadata");
+        assert.match(row.data.job_id, /^\d+$/);
+
+        const [job] = await tx`
+            SELECT kind, payload, state
+              FROM jobs
+             WHERE id = ${row.data.job_id}::bigint
+        `;
+        assert.equal(job.kind, "import.stage");
+        assert.deepEqual(job.payload, { importId: sequence.id, stage: "metadata" });
+        assert.equal(job.state, "pending");
+
+        const [pausedSequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
+        const [paused] = await tx.unsafe(
+            `SELECT create_import_with_stages_and_first_job(
+                _import_id => $1::bigint,
+                _owner_user_id => $2::text,
+                _source_file_name => 'paused.epub',
+                _source_content_type => 'application/epub+zip',
+                _source_byte_size => 1234,
+                _source_sha256 => $3::text,
+                _source_object_key => $4::text,
+                _pause_at_stage => 'metadata'
+            ) AS data`,
+            [
+                pausedSequence.id,
+                ownerUserId,
+                sourceSha("first-job-paused"),
+                `imports/${pausedSequence.id}/source/paused.epub`,
+            ],
+        );
+
+        assert.equal(paused.data.state, "paused");
+        assert.equal(paused.data.job_id, null);
     });
 });
 

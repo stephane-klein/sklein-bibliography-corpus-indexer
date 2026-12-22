@@ -32,6 +32,9 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
 - `create_import_with_stages(...)`: inserts the import with a reserved id and
   its seven stages; skips disabled stages; starts paused when `pause_at_stage`
   is `metadata`.
+- `create_import_with_stages_and_first_job(...)`: calls the creation function
+  and inserts the first `import.stage` metadata job in the same transaction,
+  except when the import starts paused before metadata.
 - `start_import_stage(_import_id, _stage)`: claims a stage for the worker and
   returns `running`, `paused`, `waiting_confirmation` or `already_completed`.
 - `complete_import_stage_and_enqueue_next(...)`: marks the stage succeeded,
@@ -80,6 +83,22 @@ stage prefix forces the stage to run again.
   `has_active_job`.
 - CLI commands: `beta import create <file>`, `beta import list`,
   `beta import show <id> [--watch]`.
+
+## Metadata stage
+
+The `metadata` stage is handled by
+`src/lib/server/imports/metadata-stage.js`. It reads the source object from the
+imports bucket, extracts metadata and the raw TOC with the reader for the
+source type, and writes `config.yaml` and `toc.raw.yaml` to the stage cache.
+The EPUB reader lives in `src/lib/server/imports/readers/epub.js` and uses
+`fflate` and `fast-xml-parser`. The stage result lists title, authors,
+contributors, language, dates, `title_slug`, `root_slug`, `toc_entries`,
+`artifacts` and `cache_hit`. A cache hit reads the two artifacts without
+re-extracting the source.
+
+The worker handler is `runImportStage` in
+`src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the
+stages that have a handler.
 
 ## Local checks
 

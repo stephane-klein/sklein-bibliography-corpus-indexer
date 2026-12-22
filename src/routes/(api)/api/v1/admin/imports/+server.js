@@ -148,7 +148,7 @@ export async function POST(event) {
 
     try {
         const [row] = await sql.unsafe(
-            `SELECT create_import_with_stages(
+            `SELECT create_import_with_stages_and_first_job(
                 _import_id => $1::bigint,
                 _owner_user_id => $2::text,
                 _source_file_name => $3::text,

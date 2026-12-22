@@ -4677,6 +4677,63 @@ COMMENT ON FUNCTION create_import_with_stages(
 )
     IS 'Inserts one imports row with the supplied reserved id and its seven import_stages rows (position 1..7). toc_review and markdown_clean rows are skipped with reason option_disabled when disabled. A pause_at_stage of metadata starts the import paused; other pause requests are stored. Returns the created import summary as JSONB.';
 
+-- Creates the import and enqueues the first metadata job in the same
+-- transaction. An import paused before metadata gets no job until resume.
+CREATE OR REPLACE FUNCTION create_import_with_stages_and_first_job(
+    _import_id BIGINT,
+    _owner_user_id TEXT,
+    _source_file_name TEXT,
+    _source_content_type TEXT,
+    _source_byte_size BIGINT,
+    _source_sha256 TEXT,
+    _source_object_key TEXT,
+    _root_nanoid TEXT DEFAULT NULL,
+    _toc_review_enabled BOOLEAN DEFAULT TRUE,
+    _markdown_clean_enabled BOOLEAN DEFAULT TRUE,
+    _llm_batch_enabled BOOLEAN DEFAULT FALSE,
+    _pause_at_stage TEXT DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_created JSONB;
+    v_job_id BIGINT;
+BEGIN
+    v_created := create_import_with_stages(
+        _import_id => _import_id,
+        _owner_user_id => _owner_user_id,
+        _source_file_name => _source_file_name,
+        _source_content_type => _source_content_type,
+        _source_byte_size => _source_byte_size,
+        _source_sha256 => _source_sha256,
+        _source_object_key => _source_object_key,
+        _root_nanoid => _root_nanoid,
+        _toc_review_enabled => _toc_review_enabled,
+        _markdown_clean_enabled => _markdown_clean_enabled,
+        _llm_batch_enabled => _llm_batch_enabled,
+        _pause_at_stage => _pause_at_stage
+    );
+
+    IF v_created->>'state' = 'paused' THEN
+        RETURN v_created || jsonb_build_object('next_stage', NULL, 'job_id', NULL);
+    END IF;
+
+    INSERT INTO jobs (kind, payload)
+    VALUES (
+        'import.stage',
+        jsonb_build_object('importId', v_created->>'id', 'stage', 'metadata')
+    )
+    RETURNING id INTO v_job_id;
+
+    RETURN v_created || jsonb_build_object('next_stage', 'metadata', 'job_id', v_job_id::text);
+END;
+$$;
+
+COMMENT ON FUNCTION create_import_with_stages_and_first_job(
+    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT
+)
+    IS 'Calls create_import_with_stages and inserts the first import.stage metadata job in the same transaction. Returns the import summary plus next_stage and job_id; a paused import gets no job.';
+
 -- Schedules the next pending stage after _after_position. Pending stages
 -- without a handler before the next handled stage are marked skipped with
 -- reason handler_not_available. When no handled stage remains, the import

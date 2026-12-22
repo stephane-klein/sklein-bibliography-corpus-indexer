@@ -978,7 +978,7 @@ export function GET() {
                 post: {
                     summary: "Create an import from a streamed EPUB or PDF (admin)",
                     description:
-                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409.",
+                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409. The import and its seven stages are created with the first metadata job unless paused before metadata.",
                     security: [{ adminBearer: [] }],
                     parameters: [
                         { name: "file_name", in: "query", required: true, schema: { type: "string" } },

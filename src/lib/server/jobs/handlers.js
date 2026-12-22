@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { sendMail } from "#lib/server/email/mailer.js";
+import { runImportStage } from "#lib/server/imports/stage-runner.js";
 import { refreshModelPrices } from "#lib/server/model-prices.js";
 import { sql } from "#lib/server/pg.js";
 
@@ -103,6 +104,7 @@ export const JOB_HANDLERS = {
     "demo.wait": demoWait,
     "stats.daily": statsDaily,
     "pricing.refresh": pricingRefresh,
+    "import.stage": runImportStage,
     "email.send": emailSend,
     "email.invitation": emailInvitation,
     "email.inviter_notification": emailInviterNotification,
