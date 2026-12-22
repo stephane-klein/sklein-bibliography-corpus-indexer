@@ -36,14 +36,19 @@ books/
 - `imports/<import-id>/source/<file>` is the uploaded EPUB or PDF source file.
 - `cache/<source-sha256-hex>/<stage>/<cache-hash>/` holds the cached artifacts
   of one stage. The `metadata` stage writes `config.yaml` and `toc.raw.yaml`.
-- The `markdown` stage writes `toc.yaml`, the Markdown files under `markdown/`,
-  and their images under `markdown/images/`.
+- The `toc_review` stage writes the reviewed `toc.yaml`. While a Mistral batch
+  job is pending it also stores `batch-job.json` with the job id and request
+  hash.
+- The `markdown` stage reads `toc.yaml` from `toc_review` when that stage
+  succeeded, otherwise reads `toc.raw.yaml` from `metadata`. It writes its own
+  `toc.yaml` copy, the Markdown files under `markdown/`, and their images under
+  `markdown/images/`.
 - The `chunks` stage writes one `.md.yaml` sidecar next to each included
   Markdown file.
 - The `embeddings` stage writes the `.md.embeddings.bin` files, completed
   sidecars and one cached JSON result per embedding batch under `batches/`.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and
-  request hash.
+  request hash. The hash includes the reasoning effort.
 - `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage from
   the metadata, markdown and embeddings caches and published before the nodes
   and chunks are committed. The old folder is replaced on each index run.

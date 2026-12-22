@@ -10,7 +10,7 @@ import { convertBookToMarkdown } from "./markdown/book.js";
 import { readEpubContent } from "./markdown/epub-source.js";
 import { readPdfContent } from "./readers/pdf/content.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
-import { loadSucceededImportStage } from "./stage-inputs.js";
+import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
 const MARKDOWN_CODE_VERSION = "1";
@@ -42,6 +42,7 @@ function safeRelativePath(path) {
 
 export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
+    const tocReviewStage = await loadImportStage(importRecord.id, "toc_review");
     const configText = await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`);
     const tocText = await readImportObjectText(`${metadataStage.artifact_prefix}toc.raw.yaml`);
     const config = parseYaml(configText);
@@ -51,11 +52,25 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
         throw new Error("Metadata toc.raw.yaml has no toc list");
     }
 
+    const tocReviewed = tocReviewStage.state === "succeeded";
+    let toc = tocRaw.toc;
+
+    if (tocReviewed) {
+        const reviewedDocument = parseYaml(await readImportObjectText(`${tocReviewStage.artifact_prefix}toc.yaml`));
+
+        if (!reviewedDocument || !Array.isArray(reviewedDocument.toc)) {
+            throw new Error("TOC review toc.yaml has no toc list");
+        }
+
+        toc = reviewedDocument.toc;
+    }
+
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "markdown",
         options: {
             metadata_cache_key: metadataStage.cache_key,
+            toc_review_cache_key: tocReviewed ? tocReviewStage.cache_key : null,
             max_split_depth: config?.max_split_depth ?? null,
             max_line_length: config?.max_line_length ?? 120,
         },
@@ -66,11 +81,11 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
 
     const existingKeys = new Set(await listImportObjectKeys({ prefix: cache.artifactPrefix }));
     const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
-    const book = await buildMarkdownBook(importRecord, sourceBytes, tocRaw.toc);
+    const book = await buildMarkdownBook(importRecord, sourceBytes, toc);
     const converted = convertBookToMarkdown({
         book,
         config,
-        toc: tocRaw.toc,
+        toc,
         sourceFileName: importRecord.source_file_name,
     });
 
@@ -79,7 +94,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
     const tocKey = `${cache.artifactPrefix}${TOC_NAME}`;
 
     if (!existingKeys.has(tocKey)) {
-        await writeImportObjectText(tocKey, dumpYaml(tocRaw));
+        await writeImportObjectText(tocKey, dumpYaml({ ...tocRaw, toc }));
     }
 
     for (const image of converted.images) {
@@ -135,6 +150,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
         markdown_files: converted.files.length,
         images: converted.images.length,
         toc_entries: converted.tocEntries,
+        toc_reviewed: tocReviewed,
         cache_hits: cacheHits,
         cache_hit: converted.files.length > 0 && cacheHits === converted.files.length,
         artifacts: [TOC_NAME, "markdown/"],

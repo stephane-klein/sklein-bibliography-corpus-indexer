@@ -94,6 +94,8 @@ uploaded there by `src/ensure-bucket.js` on every startup.
     `root_nanoid` in its options, so a deleted source imported again gets its
     own config and root slug.
   - `metadata` writes `config.yaml` and `toc.raw.yaml`.
+- `toc_review` writes `toc.yaml`, and `batch-job.json` while a Mistral batch
+  job is pending.
 - `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
   under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
 - `chunks` writes one `markdown/<file>.md.yaml` sidecar per included Markdown
@@ -102,6 +104,7 @@ uploaded there by `src/ensure-bucket.js` on every startup.
 - `embeddings` writes one `markdown/<file>.md.embeddings.bin` and the completed
   sidecar with its embedding fields. One `import_tasks` row tracks each batch.
 - LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
+  The request hash includes the model, prompt, schema and `reasoning_effort`.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
 
 Completed cache entries are reused by retries, reruns and resumes. Deleting a
@@ -112,7 +115,9 @@ stage prefix forces the stage to run again.
 - `POST /api/v1/admin/imports?file_name=<name>` streams the raw EPUB or PDF
   body into `imports/<id>/source/<file-name>` with `Content-Length` and
   `X-Content-SHA256`. Options: `toc_review=0|1`, `markdown_clean=0|1`,
-  `batch=0|1`, `pause_at=<stage>`. A duplicate active SHA-256 returns `409`.
+  `batch=0|1`, `pause_at=<stage>`. `batch=1` submits the TOC review to the
+  Mistral batch API with the batch price basis. A duplicate active SHA-256
+  returns `409`.
 - `GET /api/v1/admin/imports` lists imports (`page_size`, `offset`).
 - `GET /api/v1/admin/imports/<id>` returns the import, stages, cost totals and
   `has_active_job`.
@@ -161,20 +166,65 @@ The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the
 stages that have a handler.
 
+## TOC review stage
+
+The `toc_review` stage is handled by
+`src/lib/server/imports/toc-review-stage.js`. It reads `config.yaml` and
+`toc.raw.yaml` from the completed `metadata` stage cache and writes the reviewed
+`toc.yaml` to its own cache. The review uses the Mistral Chat Completions API
+with `mistral-5-nano` by default, strict JSON schema output and
+`reasoning_effort` (`high` by default; `low`, `high` or `max` for this model).
+The prompt lists entries in flat pre-order with ids `e0`, `e1`, and so on. The
+model can change only each entry's title and hierarchy depth. The code keeps
+the raw entry order and the original `slug`, `path` and `href` values, and
+rejects missing, duplicate, unknown or empty entries. Titles are whitespace
+normalized; every top-level entry gets depth 1 and a depth jump is capped at one
+level more than the previous entry.
+
+Each API response is cached under `cache/llm/...` after the TOC output passes
+validation. The cache key includes the provider, model, prompt version, prompt
+messages, schema, optional temperature, token limit and reasoning effort. A
+cache hit makes no provider call and writes no `cost_entries` row. A new call
+records one `cost_entries` row with `origin = import`, `operation = toc_review`,
+the import and stage ids, input and output tokens, cached input tokens from
+`prompt_tokens_details.cached_tokens`, and the `list_price` or `batch` basis.
+The response parser accepts `message.content` as a string or as a Mistral chunk
+list; only `text` chunks are concatenated and `thinking` chunks are ignored.
+
+With `llm_batch_enabled`, the stage submits one inline Mistral batch job with
+`POST /v1/batch/jobs` and polls `GET /v1/batch/jobs/<id>` at each checkpoint.
+The job id and request hash are written to `batch-job.json` in the stage cache
+before polling, so a retry resumes the same batch job instead of submitting a
+second one. When the job succeeds, the stage downloads the output file, reads
+the line with `custom_id = toc_review` and records the cost with the `batch`
+price basis. A batch job that does not finish before the configured timeout
+fails the stage; a retry reuses the stored batch job id.
+
+The stage result lists the provider, model, reasoning effort, prompt version,
+batch flag and batch job id, raw and reviewed entry counts, changed title and
+depth counts, `cache_hit`, `llm_cache_hit`, tokens, cost and the `toc.yaml`
+artifact. One `import_tasks` row tracks the stage. An empty TOC writes an empty
+`toc.yaml` without an API call. The stage requires
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` and uses the provider, model,
+reasoning effort, base URL and timeout settings documented in the README.
+
 ## Markdown stage
 
 The `markdown` stage is handled by
 `src/lib/server/imports/markdown-stage.js`. It reads `config.yaml` and
-`toc.raw.yaml` from the completed `metadata` stage cache, splits the EPUB spine
-or rendered PDF pages into Markdown files with the ported `epub-to-markdown`
-algorithm, writes a deterministic `toc.yaml`, and extracts referenced images to
-`markdown/images/`. EPUB images are read from the archive; PDF image XObjects
-with plain grayscale, RGB or RGBA pixels are encoded as PNG and attached to
-their page. Each output file is cached and tracked by one `import_tasks` row. A
-cached file is reused without being rewritten.
-While `toc_review` and `markdown_clean` have no handler, the stage scheduler
-marks them `skipped` with `result.reason = handler_not_available` and the
-worker continues to `markdown`.
+`toc.raw.yaml` from the completed `metadata` stage cache. When the `toc_review`
+stage succeeded, it reads the reviewed `toc.yaml` from the `toc_review` cache;
+otherwise (a disabled or skipped review) it falls back to `toc.raw.yaml`. It
+splits the EPUB spine or rendered PDF pages into Markdown files with the ported
+`epub-to-markdown` algorithm, writes a deterministic `toc.yaml` copy of the
+selected TOC, and extracts referenced images to `markdown/images/`. EPUB images
+are read from the archive; PDF image XObjects with plain grayscale, RGB or RGBA
+pixels are encoded as PNG and attached to their page. Each output file is
+cached and tracked by one `import_tasks` row. A cached file is reused without
+being rewritten.
+While `markdown_clean` has no handler, the stage scheduler
+marks it `skipped` with `result.reason = handler_not_available` and the
+worker continues to `chunks`.
 
 ## Chunks stage
 

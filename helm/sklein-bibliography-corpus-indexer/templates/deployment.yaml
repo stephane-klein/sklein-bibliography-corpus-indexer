@@ -157,6 +157,26 @@ spec:
             - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY
               value: {{ .Values.embedding.apiKey }}
             {{- end }}
+            {{- if .Values.llm.provider }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_PROVIDER
+              value: {{ .Values.llm.provider }}
+            {{- end }}
+            {{- if .Values.llm.model }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_MODEL
+              value: {{ .Values.llm.model }}
+            {{- end }}
+            {{- if .Values.llm.reasoningEffort }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_REASONING_EFFORT
+              value: {{ .Values.llm.reasoningEffort }}
+            {{- end }}
+            {{- if .Values.llm.baseUrl }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BASE_URL
+              value: {{ .Values.llm.baseUrl }}
+            {{- end }}
+            {{- if and .Values.llm.apiKey (not .Values.secrets.existingSecret) }}
+            - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY
+              value: {{ .Values.llm.apiKey }}
+            {{- end }}
             {{- if .Values.smtp.host }}
             - name: SMTP_HOST
               value: {{ .Values.smtp.host }}

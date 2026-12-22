@@ -5,9 +5,11 @@ import { runEmbeddingsStage } from "./embeddings-stage.js";
 import { runIndexStage } from "./index-stage.js";
 import { runMarkdownStage } from "./markdown-stage.js";
 import { runMetadataStage } from "./metadata-stage.js";
+import { runTocReviewStage } from "./toc-review-stage.js";
 
 const STAGE_HANDLERS = {
     metadata: runMetadataStage,
+    toc_review: runTocReviewStage,
     markdown: runMarkdownStage,
     chunks: runChunksStage,
     embeddings: runEmbeddingsStage,
@@ -100,6 +102,7 @@ function createStageContext({ importId, importRecord, stageRecord, signal }) {
     return {
         importRecord,
         stageRecord,
+        signal,
         async checkpoint() {
             if (signal?.aborted) {
                 throw new Error("Job aborted during worker shutdown");

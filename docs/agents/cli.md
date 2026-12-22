@@ -157,7 +157,8 @@ that case.
 `beta import create <file>` streams an EPUB or PDF file to
 `POST /api/v1/admin/imports`. The options `--no-toc-review`,
 `--no-markdown-clean`, `--pause-at <stage>` and `--batch` / `--no-batch` set the
-per-import options; `--watch` follows the import until it stops.
+per-import options; `--batch` makes the TOC review use the Mistral batch API
+with the batch price basis. `--watch` follows the import until it stops.
 `beta import list` prints the imports page. `beta import show <id> [--watch]`
 prints the import, its stages, artifacts and cost. With `--watch`, Listr2
 renders the import as a task list updated in place until it stops: one parent

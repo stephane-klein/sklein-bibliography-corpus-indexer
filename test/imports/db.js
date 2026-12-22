@@ -421,7 +421,7 @@ test("complete runs all stages to succeeded when every stage is handled", { skip
 test("stage runner exposes the implemented import stages", async () => {
     const { handledImportStages } = await import("../../src/lib/server/imports/stage-runner.js");
 
-    assert.deepEqual(handledImportStages(), ["metadata", "markdown", "chunks", "embeddings", "index"]);
+    assert.deepEqual(handledImportStages(), ["metadata", "toc_review", "markdown", "chunks", "embeddings", "index"]);
 });
 
 test("fail_import_stage records the error and a retry starts the stage again", { skip: !hasDatabase }, async () => {

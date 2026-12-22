@@ -54,9 +54,10 @@ $ mise run deploy-helm-test
 $ mise run destroy-helm-test
 ```
 
-The test deployment reads three secrets from gopass through fnox:
+The test deployment reads four secrets from gopass through fnox:
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TEST_ADMIN_TOKEN`,
-`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY` and
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY`,
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` and
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_TEST_MCP_READONLY_POSTGRES_PASSWORD`.
 They are declared in `fnox.toml`.
 
@@ -308,6 +309,20 @@ The embedding endpoint uses Voyage by default. Configure it with:
 
 When `secrets.existingSecret` is set, the Secret must also expose
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY`.
+
+### LLM table-of-contents review
+
+The `toc_review` import stage reviews tables of contents with Mistral 5 Nano.
+Configure it with:
+
+- `llm.provider` (default `mistral`)
+- `llm.model` (default `mistral-5-nano`)
+- `llm.reasoningEffort` (default `high`; `low`, `high` or `max` for `mistral-5-nano`)
+- `llm.baseUrl` (optional)
+- `llm.apiKey` (only when `secrets.existingSecret` is not set)
+
+When `secrets.existingSecret` is set, the Secret must also expose
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY`.
 
 ### MCP read-only server
 

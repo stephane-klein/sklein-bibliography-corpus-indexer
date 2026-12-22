@@ -233,6 +233,17 @@ embedding:
   baseUrl: ""
   apiKey: ""
 
+# LLM review of imported tables of contents. Mistral 5 Nano is the default
+# model. reasoningEffort must be low, high or max for mistral-5-nano. The API
+# key is only used when secrets.existingSecret is not set; otherwise the Secret
+# must expose SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY.
+llm:
+  provider: mistral
+  model: mistral-5-nano
+  reasoningEffort: high
+  baseUrl: ""
+  apiKey: ""
+
 # OpenID Connect / Authelia configuration
 oidc:
   enabled: false
@@ -243,13 +254,14 @@ oidc:
   clientSecret: ""
 
 # Secrets injected into the container via envFrom.
-# When set, the four following values are taken from an existing Secret
+# When set, the five following values are taken from an existing Secret
 # instead of being passed as literal env vars:
 #   - oidc.clientSecret -> AUTHELIA_CLIENT_SECRET
 #   - adminToken        -> SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_TOKEN
 #   - smtp.pass         -> SMTP_PASS
 #   - embedding.apiKey  -> SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY
-# The referenced Secret must expose those four keys.
+#   - llm.apiKey        -> SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY
+# The referenced Secret must expose those five keys.
 secrets:
   existingSecret: ""
 

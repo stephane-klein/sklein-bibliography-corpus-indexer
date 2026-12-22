@@ -369,6 +369,24 @@ variable is unset or empty.
     URL. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY` — provider API
     key. No default; the embedding endpoints fail without it.
+- **LLM table-of-contents review**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_PROVIDER` — LLM provider. Only
+    `mistral` is supported. Default `mistral`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_MODEL` — review model. Default
+    `mistral-5-nano`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_REASONING_EFFORT` — reasoning
+    effort. Default `high`. Supported values for `mistral-5-nano` are `low`,
+    `high` and `max`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BASE_URL` — API base URL. Default
+    `https://api.mistral.ai`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_TIMEOUT_SECONDS` — HTTP timeout of
+    one API request, in seconds. Default `300`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BATCH_POLL_INTERVAL_SECONDS` —
+    delay between batch job status requests, in seconds. Default `5`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BATCH_TIMEOUT_SECONDS` — maximum
+    wait for one batch job, in seconds. Default `3600`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` — provider API key. No
+    default; the `toc_review` import stage fails without it.
 - **MCP read-only server**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_READONLY_POSTGRES_PASSWORD` —
     password of the reader role. No default; the endpoint returns 503 when it is

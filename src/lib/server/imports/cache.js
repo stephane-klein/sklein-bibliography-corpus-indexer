@@ -12,7 +12,7 @@ import { ensureBucket, getS3Client, getStorageConfig, isImportsStorageConfigured
 
 export const PIPELINE_CACHE_VERSION = "1";
 
-function stableStringify(value) {
+export function stableStringify(value) {
     if (value === null || typeof value !== "object") {
         return JSON.stringify(value);
     }
