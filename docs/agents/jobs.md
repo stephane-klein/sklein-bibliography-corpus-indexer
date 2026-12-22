@@ -163,6 +163,8 @@ and HTTP requests only.
   worker.
 - **Development.** `pnpm worker` runs the separate entry point, and
   `pitchfork.toml` declares a `worker` daemon that depends on `migrate`.
+  The `webapp` and `preview` daemons depend on `worker`, so starting the web
+  application also starts the worker.
 
 The same `startJobWorker` function is used in both modes. A worker processes one
 job at a time; concurrency comes from running more than one worker.

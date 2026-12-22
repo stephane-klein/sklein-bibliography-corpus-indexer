@@ -62,7 +62,7 @@ auto = ["stop"]
 [daemons.webapp]
 run = "fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
-depends = ["postgres", "seed", "mailpit", "rustfs", "rustfs-bucket"]
+depends = ["postgres", "seed", "mailpit", "rustfs", "rustfs-bucket", "worker"]
 env = {
     SMTP_PORT = "{{ daemons.mailpit.ports[0] }}",
     DEVTOOLS_ALLOWED_ORIGINS = "{{ url }}",
@@ -88,7 +88,7 @@ env = {
     SMTP_PORT = "{{ daemons.mailpit.ports[0] }}",
     SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ORIGIN = "{{ url }}"
 }
-depends = ["postgres", "seed", "mailpit", "build", "rustfs", "rustfs-bucket"]
+depends = ["postgres", "seed", "mailpit", "build", "rustfs", "rustfs-bucket", "worker"]
 port = { expect = [4173], bump = true }
 auto = ["stop"]
 ready_cmd = { run = "curl -fsS http://127.0.0.1:$PORT/-/ready", timeout = "5s" }
