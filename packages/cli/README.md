@@ -37,6 +37,8 @@ index:
 | `beta import list`        | Lists recent imports (temporary admin command)                                          | yes              |
 | `beta import show`        | Shows one import, its stages, artifacts and cost (temporary admin command)              | yes              |
 | `beta import confirm`     | Confirms a readable slug conflict and continues the import (temporary admin command)    | yes              |
+| `beta import pause`       | Requests a pause before a pending stage (temporary admin command)                       | yes              |
+| `beta import resume`      | Resumes a paused import or cancels a pause request (temporary admin command)            | yes              |
 | `print-collection-skill`  | Prints the collection writing skill                                                     | no               |
 | `print-page-skill`        | Prints the instance page and slideshow skill                                            | no               |
 

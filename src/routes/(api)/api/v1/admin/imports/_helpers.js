@@ -7,6 +7,11 @@ const ACTION_ERRORS = {
         detail: "Import is not waiting for slug confirmation",
     },
     no_slug_conflict: { status: 409, detail: "Import has no pending slug conflict" },
+    import_already_finished: { status: 409, detail: "Import is already finished" },
+    import_waiting_confirmation: { status: 409, detail: "Import is waiting for slug confirmation" },
+    stage_already_started: { status: 409, detail: "Pause is only allowed before a stage that has not started" },
+    import_not_paused: { status: 409, detail: "Import is not paused" },
+    unknown_stage: { status: 422, detail: "Unknown import stage" },
 };
 
 export function importActionError(result, url) {

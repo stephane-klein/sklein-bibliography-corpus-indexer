@@ -125,6 +125,30 @@ async function completeStage(
     return row.data;
 }
 
+async function pauseImport(tx, importId, stage) {
+    const [row] = await tx.unsafe(
+        `SELECT pause_import_before_stage(
+            _import_id => $1::bigint,
+            _stage => $2::text
+        ) AS data`,
+        [importId, stage],
+    );
+
+    return row.data;
+}
+
+async function resumeImport(tx, importId, handledStages) {
+    const [row] = await tx.unsafe(
+        `SELECT resume_import_stage(
+            _import_id => $1::bigint,
+            _handled_stages => $2::text[]
+        ) AS data`,
+        [importId, handledStages],
+    );
+
+    return row.data;
+}
+
 async function stageRows(tx, importId) {
     return await tx`
         SELECT stage, position, state, result
@@ -484,6 +508,123 @@ test("metadata conflict stops in waiting_confirmation and confirm continues", { 
         );
         assert.equal(again.data.ok, false);
         assert.equal(again.data.reason, "import_not_waiting_confirmation");
+    });
+});
+
+test("pause stops before the target stage and resume continues", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "pause");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("pause"),
+        });
+
+        await startStage(tx, created.id, "metadata");
+        const paused = await pauseImport(tx, created.id, "markdown");
+
+        assert.equal(paused.ok, true);
+        assert.equal(paused.state, "running");
+        assert.equal(paused.pause_at_stage, "markdown");
+
+        const refused = await pauseImport(tx, created.id, "metadata");
+        assert.equal(refused.ok, false);
+        assert.equal(refused.reason, "stage_already_started");
+
+        const completed = await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata", "markdown"],
+            title: "Paused Book",
+            titleSlug: "paused-book",
+            rootSlug: `${created.root_nanoid}-paused-book`,
+        });
+
+        assert.equal(completed.state, "paused");
+        assert.equal(completed.next_stage, "markdown");
+        assert.equal(completed.job_id, null);
+
+        const [pausedRow] = await tx`
+            SELECT state, pause_at_stage
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(pausedRow.state, "paused");
+        assert.equal(pausedRow.pause_at_stage, "markdown");
+
+        const resumed = await resumeImport(tx, created.id, ["metadata", "markdown"]);
+
+        assert.equal(resumed.ok, true);
+        assert.equal(resumed.resumed, true);
+        assert.equal(resumed.state, "pending");
+        assert.equal(resumed.next_stage, "markdown");
+        assert.match(resumed.job_id, /^\d+$/);
+
+        const [resumedRow] = await tx`
+            SELECT state, pause_at_stage
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(resumedRow.state, "pending");
+        assert.equal(resumedRow.pause_at_stage, null);
+
+        const stages = await stageRows(tx, created.id);
+        assert.equal(stages[1].state, "skipped");
+        assert.equal(stages[2].state, "pending");
+
+        const again = await resumeImport(tx, created.id, ["metadata", "markdown"]);
+        assert.equal(again.ok, false);
+        assert.equal(again.reason, "import_not_paused");
+    });
+});
+
+test("resume cancels a pause request while the current stage is still running", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "cancel-pause");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("cancel-pause"),
+        });
+
+        await startStage(tx, created.id, "metadata");
+        await pauseImport(tx, created.id, "markdown");
+
+        const cancelled = await resumeImport(tx, created.id, ["metadata", "markdown"]);
+
+        assert.equal(cancelled.ok, true);
+        assert.equal(cancelled.cleared_pause, true);
+        assert.equal(cancelled.state, "running");
+
+        const completed = await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata", "markdown"],
+            title: "Cancel Pause",
+            titleSlug: "cancel-pause",
+            rootSlug: `${created.root_nanoid}-cancel-pause`,
+        });
+
+        assert.equal(completed.state, "pending");
+        assert.equal(completed.next_stage, "markdown");
+        assert.match(completed.job_id, /^\d+$/);
+    });
+});
+
+test("resume starts an import that was created paused before metadata", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "paused-created");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("paused-created"),
+            pauseAt: "metadata",
+        });
+
+        assert.equal(created.state, "paused");
+
+        const resumed = await resumeImport(tx, created.id, ["metadata"]);
+
+        assert.equal(resumed.ok, true);
+        assert.equal(resumed.state, "pending");
+        assert.equal(resumed.next_stage, "metadata");
+        assert.match(resumed.job_id, /^\d+$/);
+
+        const started = await startStage(tx, created.id, "metadata");
+        assert.equal(started.status, "running");
     });
 });
 

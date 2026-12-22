@@ -5211,6 +5211,136 @@ $$;
 COMMENT ON FUNCTION confirm_import_slug(BIGINT, TEXT[])
     IS 'Confirms the slug conflict of one import in waiting_confirmation, sets slug_confirmed_at and calls schedule_next_import_stage after metadata (position 1) with the handled stages. Returns {ok:false, reason} when the import is not waiting_confirmation or has no conflict.';
 
+-- Requests a pause before a stage that has not started. The current stage may
+-- finish; schedule_next_import_stage or start_import_stage stops before the
+-- requested stage.
+CREATE OR REPLACE FUNCTION pause_import_before_stage(
+    _import_id BIGINT,
+    _stage TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_stage import_stages%ROWTYPE;
+BEGIN
+    IF import_stage_position(_stage) IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'unknown_stage');
+    END IF;
+
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.state IN ('succeeded', 'failed') THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_already_finished');
+    END IF;
+
+    SELECT * INTO v_stage
+      FROM import_stages
+     WHERE import_id = _import_id
+       AND stage = _stage
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'unknown_stage');
+    END IF;
+
+    IF v_stage.state <> 'pending' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'stage_already_started');
+    END IF;
+
+    UPDATE imports
+       SET pause_at_stage = _stage
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'state', v_import.state,
+        'pause_at_stage', v_import.pause_at_stage
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION pause_import_before_stage(BIGINT, TEXT)
+    IS 'Stores imports.pause_at_stage for a stage whose import_stages row is still pending. Refuses unknown imports, finished imports and a stage already running, paused, succeeded, failed or skipped. Returns JSONB {ok, state, pause_at_stage} or {ok:false, reason}. The import state changes to paused when the pipeline reaches the target stage.';
+
+-- Resumes a paused import or cancels a pending pause request. A stage paused by
+-- break is reset to pending, so the same stage runs again and reuses its cache.
+CREATE OR REPLACE FUNCTION resume_import_stage(
+    _import_id BIGINT,
+    _handled_stages TEXT[] DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_scheduled JSONB;
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.state IN ('succeeded', 'failed') THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_already_finished');
+    END IF;
+
+    IF v_import.state = 'waiting_confirmation' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_waiting_confirmation');
+    END IF;
+
+    IF v_import.state <> 'paused' THEN
+        IF v_import.pause_at_stage IS NOT NULL THEN
+            UPDATE imports
+               SET pause_at_stage = NULL
+             WHERE id = _import_id
+             RETURNING * INTO v_import;
+
+            RETURN jsonb_build_object(
+                'ok', true,
+                'state', v_import.state,
+                'pause_at_stage', NULL,
+                'cleared_pause', true,
+                'next_stage', NULL,
+                'job_id', NULL
+            );
+        END IF;
+
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_paused');
+    END IF;
+
+    UPDATE import_stages
+       SET state = 'pending',
+           error = NULL,
+           started_at = NULL,
+           finished_at = NULL,
+           updated_at = now()
+     WHERE import_id = _import_id
+       AND state = 'paused';
+
+    UPDATE imports
+       SET state = 'pending',
+           pause_at_stage = NULL,
+           break_requested_at = NULL,
+           finished_at = NULL,
+           last_error = NULL
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    v_scheduled := schedule_next_import_stage(_import_id, 0::smallint, _handled_stages);
+
+    RETURN v_scheduled || jsonb_build_object('resumed', true);
+END;
+$$;
+
+COMMENT ON FUNCTION resume_import_stage(BIGINT, TEXT[])
+    IS 'Clears pause_at_stage and break_requested_at. A paused import resets any paused stage to pending, sets the import pending and calls schedule_next_import_stage from position 0 with the handled stages, enqueueing the next handled job. On a running or pending import it only cancels a pending pause_at_stage request. Returns JSONB {ok:false, reason} for finished, waiting_confirmation or non-paused imports without a pause request.';
+
 -- Returns one page of imports as a JSONB document with total and imports.
 CREATE OR REPLACE FUNCTION get_imports_page_data(
     _limit INT DEFAULT 50,

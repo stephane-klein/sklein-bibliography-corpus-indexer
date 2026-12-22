@@ -4,6 +4,7 @@ import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
 import { contentChunkStartSecondsSchema, contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
+import { importPauseSchema } from "#lib/server/api-schemas/import.js";
 import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
 
 // Request-body schemas are derived from the valibot schemas that actually
@@ -150,6 +151,9 @@ const contentChunkStartSecondsJson = stripSchemaMeta(
 );
 const embeddingRequestJson = stripSchemaMeta(
     toJsonSchema(embeddingRequestSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+const importPauseJson = stripSchemaMeta(
+    toJsonSchema(importPauseSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
 
 export function GET() {
@@ -1104,6 +1108,81 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/{id}/pause": {
+                post: {
+                    summary: "Request a pause before a stage (admin)",
+                    description:
+                        "Stores imports.pause_at_stage for a pending stage. The pipeline stops before that stage; a pause on an already started stage is refused with 409.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/ImportPauseRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Pause requested",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    state: { type: "string" },
+                                                    pause_at_stage: { type: "string" },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                    },
+                },
+            },
+            "/api/v1/admin/imports/{id}/resume": {
+                post: {
+                    summary: "Resume a paused import or cancel a pause request (admin)",
+                    description:
+                        "Clears pause_at_stage and break_requested_at. A paused import resets an interrupted stage and schedules the next handled stage; a running import only cancels the pending pause request.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    responses: {
+                        200: {
+                            description: "Import resumed",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { type: "object" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                    },
+                },
+            },
             "/api/v1/admin/model-prices/refresh": {
                 post: {
                     summary: "Queue a model prices refresh (admin)",
@@ -1591,6 +1670,9 @@ export function GET() {
                         created_at: { type: "string", format: "date-time" },
                         updated_at: { type: "string", format: "date-time" },
                     },
+                },
+                ImportPauseRequest: {
+                    ...importPauseJson,
                 },
                 ImportDetail: {
                     type: "object",

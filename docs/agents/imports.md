@@ -52,6 +52,13 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
 - `confirm_import_slug(_import_id, _handled_stages)`: confirms a readable slug
   conflict in `waiting_confirmation`, sets `slug_confirmed_at`, clears the
   error and schedules the next handled stage after metadata.
+- `pause_import_before_stage(_import_id, _stage)`: stores
+  `pause_at_stage` when the target stage is still pending; a running or
+  finished stage is refused. The pipeline stops before that stage.
+- `resume_import_stage(_import_id, _handled_stages)`: clears `pause_at_stage`
+  and `break_requested_at`; a paused import resets a break-paused stage to
+  pending and schedules the next handled stage. On a running import it only
+  cancels a pending pause request.
 - `import_stage_position(_stage)`: returns the fixed stage order.
 
 Stage transitions ack the job `import.stage` with payload
@@ -86,8 +93,12 @@ stage prefix forces the stage to run again.
   `has_active_job`.
 - `POST /api/v1/admin/imports/<id>/confirm` confirms a readable slug conflict
   and continues the pipeline.
+- `POST /api/v1/admin/imports/<id>/pause` with `{ stage }` requests a pause
+  before a stage that has not started; `/resume` clears the request or resumes
+  a paused import.
 - CLI commands: `beta import create <file>`, `beta import list`,
-  `beta import show <id> [--watch]`, `beta import confirm <id>`.
+  `beta import show <id> [--watch]`, `beta import confirm <id>`,
+  `beta import pause <id> --at <stage>`, `beta import resume <id>`.
 
 ## Slug conflict
 

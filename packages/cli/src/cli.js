@@ -6,6 +6,8 @@ import { runAssignNanoids } from "./assign-nanoids.js";
 import { runBetaImportConfirm } from "./beta-import-confirm.js";
 import { runBetaImportCreate } from "./beta-import-create.js";
 import { runBetaImportList } from "./beta-import-list.js";
+import { runBetaImportPause } from "./beta-import-pause.js";
+import { runBetaImportResume } from "./beta-import-resume.js";
 import { runBetaImportShow } from "./beta-import-show.js";
 import { runBetaPricingRefresh } from "./beta-pricing-refresh.js";
 import { runDeleteCollection } from "./delete-collection.js";
@@ -372,6 +374,37 @@ const cli = yargs(hideBin(process.argv))
         () => {},
         handle((argv) =>
             runBetaImportConfirm({
+                id: argv.id,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta import pause <id>",
+        "Request a pause before a stage that has not started",
+        (yargs) =>
+            yargs.option("at", {
+                describe: "Stage before which to pause",
+                type: "string",
+                choices: IMPORT_STAGES,
+                demandOption: true,
+            }),
+        handle((argv) =>
+            runBetaImportPause({
+                id: argv.id,
+                stage: argv.at,
+                url: argv.url,
+                token: argv.token,
+            }),
+        ),
+    )
+    .command(
+        "beta import resume <id>",
+        "Resume a paused import or cancel a pending pause request",
+        () => {},
+        handle((argv) =>
+            runBetaImportResume({
                 id: argv.id,
                 url: argv.url,
                 token: argv.token,
