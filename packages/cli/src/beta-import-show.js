@@ -1,25 +1,33 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { Listr } from "listr2";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
 
 const DEFAULT_WATCH_INTERVAL_MS = 1000;
+const STAGE_REASON_LABELS = {
+    option_disabled: "option disabled",
+    handler_not_available: "handler not available",
+};
 
-function stageLines(stage) {
-    const artifacts = Array.isArray(stage.result?.artifacts) ? stage.result.artifacts : [];
-    const details = [];
-
-    if (artifacts.length > 0) details.push(`artifacts: ${artifacts.join(", ")}`);
-    if (stage.error) details.push(`error: ${stage.error}`);
-
-    const suffix = details.length > 0 ? ` · ${details.join(" · ")}` : "";
-
-    return `  [${stage.state}] ${stage.stage} (${stage.position})${suffix}`;
+class ImportStageError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "ImportStageError";
+    }
 }
 
-export function formatImportDocument(document) {
+function importLabel(importRecord) {
+    return importRecord.title ?? importRecord.source_file_name;
+}
+
+export function formatImportTitle(document) {
     const importRecord = document.import;
-    const label = importRecord.title ?? importRecord.source_file_name;
+
+    return `Import #${importRecord.id} · ${importRecord.state} · ${importLabel(importRecord)}`;
+}
+
+function importHeaderLines(document) {
+    const importRecord = document.import;
     const lines = [
-        `Import #${importRecord.id} · ${importRecord.state} · ${label}`,
         `source: ${importRecord.source_file_name} · ${importRecord.source_byte_size} bytes · ${importRecord.source_sha256}`,
         `root: ${importRecord.root_nanoid} · ${importRecord.root_slug ?? "-"}`,
     ];
@@ -36,16 +44,122 @@ export function formatImportDocument(document) {
         lines.push(`last error: ${importRecord.last_error}`);
     }
 
-    lines.push("stages:");
+    return lines;
+}
 
-    for (const stage of document.stages) {
-        lines.push(stageLines(stage));
+function importCostLine(document) {
+    const cost = document.cost;
+
+    return `cost: $${Number(cost?.total_usd ?? 0).toFixed(6)}${cost?.has_unknown_amount ? " (some prices missing)" : ""}`;
+}
+
+function importWatchHeaderLines(document) {
+    return [...importHeaderLines(document), importCostLine(document)];
+}
+
+function stageArtifacts(stage) {
+    return Array.isArray(stage.result?.artifacts) ? stage.result.artifacts : [];
+}
+
+function stageLines(stage) {
+    const artifacts = stageArtifacts(stage);
+    const details = [];
+
+    if (artifacts.length > 0) details.push(`artifacts: ${artifacts.join(", ")}`);
+    if (stage.error) details.push(`error: ${stage.error}`);
+
+    const suffix = details.length > 0 ? ` · ${details.join(" · ")}` : "";
+
+    return `  [${stage.state}] ${stage.stage} (${stage.position})${suffix}`;
+}
+
+function stageTaskTitle(stage) {
+    return `${stage.stage} (${stage.position})`;
+}
+
+function stageTaskOutput(stage) {
+    const artifacts = stageArtifacts(stage);
+
+    return artifacts.length > 0 ? [`artifacts: ${artifacts.join(", ")}`] : null;
+}
+
+function stageSkipReason(stage) {
+    const reason = stage.result?.reason;
+
+    if (!reason) return "skipped";
+
+    return STAGE_REASON_LABELS[reason] ?? String(reason).replaceAll("_", " ");
+}
+
+function importStopMessage(document) {
+    switch (document.import.state) {
+        case "paused":
+            return "import paused";
+        case "waiting_confirmation":
+            return "waiting for slug confirmation";
+        case "failed":
+            return "import failed";
+        case "succeeded":
+            return "import succeeded";
+        default:
+            return `import ${document.import.state}`;
+    }
+}
+
+function stageFailureMessage(stage) {
+    return stage.error || `${stage.stage} failed`;
+}
+
+function findStage(document, stageName) {
+    return document.stages.find((stage) => stage.stage === stageName);
+}
+
+function emptyTaskState() {
+    return { title: null, outputKey: null };
+}
+
+function updateHeaderTask(task, state, document) {
+    if (!task) return;
+
+    const title = formatImportTitle(document);
+    const output = importWatchHeaderLines(document);
+    const outputKey = output.join("\n");
+
+    if (state.title !== title) {
+        state.title = title;
+        task.title = title;
     }
 
-    const cost = document.cost;
-    lines.push(
-        `cost: $${Number(cost?.total_usd ?? 0).toFixed(6)}${cost?.has_unknown_amount ? " (some prices missing)" : ""}`,
-    );
+    if (state.outputKey !== outputKey) {
+        state.outputKey = outputKey;
+        task.output = output;
+    }
+}
+
+function updateStageTask(task, state, stage) {
+    const title = stageTaskTitle(stage);
+    const output = stageTaskOutput(stage);
+    const outputKey = output ? output.join("\n") : null;
+
+    if (state.title !== title) {
+        state.title = title;
+        task.title = title;
+    }
+
+    if (state.outputKey !== outputKey) {
+        state.outputKey = outputKey;
+        task.output = output;
+    }
+}
+
+export function formatImportDocument(document) {
+    const lines = [
+        formatImportTitle(document),
+        ...importHeaderLines(document),
+        "stages:",
+        ...document.stages.map((stage) => stageLines(stage)),
+        importCostLine(document),
+    ];
 
     return lines.join("\n");
 }
@@ -60,33 +174,114 @@ export function shouldContinueWatching(document) {
     return false;
 }
 
-export async function runBetaImportShow({ id, watch = false, url, token, pollIntervalMs = DEFAULT_WATCH_INTERVAL_MS }) {
-    const api = createApiClient(resolveApiOptions({ url, token }));
-    let document = await api.get(`/api/v1/admin/imports/${id}`);
+function buildStageTasks(initialDocument, pollIntervalMs) {
+    return initialDocument.stages.map((initialStage) => {
+        const state = emptyTaskState();
 
-    console.log(formatImportDocument(document));
+        return {
+            title: stageTaskTitle(initialStage),
+            rendererOptions: { outputBar: 1, persistentOutput: true },
+            task: async (ctx, task) => {
+                let stage = findStage(ctx.document, initialStage.stage) ?? initialStage;
+                updateStageTask(task, state, stage);
 
-    if (!watch) return document;
+                while (true) {
+                    if (stage.state === "succeeded") return;
+                    if (stage.state === "skipped") {
+                        task.skip(stageSkipReason(stage));
+                        return;
+                    }
+                    if (stage.state === "failed") {
+                        throw new ImportStageError(stageFailureMessage(stage));
+                    }
+                    if (stage.state === "paused") {
+                        task.skip("paused");
+                        return;
+                    }
+                    if (!shouldContinueWatching(ctx.document)) {
+                        task.skip(importStopMessage(ctx.document));
+                        return;
+                    }
 
-    while (shouldContinueWatching(document)) {
-        await sleep(pollIntervalMs);
-        document = await api.get(`/api/v1/admin/imports/${id}`);
-        console.log(formatImportDocument(document));
-    }
-
-    return document;
+                    await sleep(pollIntervalMs);
+                    await ctx.refresh();
+                    stage = findStage(ctx.document, initialStage.stage) ?? initialStage;
+                    updateStageTask(task, state, stage);
+                }
+            },
+        };
+    });
 }
 
-export async function watchImport({ api, importId, pollIntervalMs = DEFAULT_WATCH_INTERVAL_MS }) {
-    let document = await api.get(`/api/v1/admin/imports/${importId}`);
+function buildWatchTask(initialDocument, pollIntervalMs) {
+    return {
+        title: formatImportTitle(initialDocument),
+        output: importWatchHeaderLines(initialDocument),
+        rendererOptions: { outputBar: 1, persistentOutput: true },
+        task: async (ctx, task) => {
+            ctx.headerTask = task;
+            updateHeaderTask(task, ctx.headerState, ctx.document);
 
-    console.log(formatImportDocument(document));
+            return task.newListr(buildStageTasks(initialDocument, pollIntervalMs), { concurrent: false });
+        },
+    };
+}
 
-    while (shouldContinueWatching(document)) {
-        await sleep(pollIntervalMs);
-        document = await api.get(`/api/v1/admin/imports/${importId}`);
-        console.log(formatImportDocument(document));
+function listrOptions(options) {
+    const merged = { exitOnError: true, ...options };
+    const renderer = merged.renderer ?? "default";
+
+    if (renderer === "default") {
+        merged.rendererOptions = {
+            collapseErrors: false,
+            collapseSkips: false,
+            collapseSubtasks: false,
+            suffixSkips: true,
+            ...options.rendererOptions,
+        };
     }
 
-    return document;
+    return merged;
+}
+
+export async function runBetaImportShow({ id, watch = false, url, token, pollIntervalMs = DEFAULT_WATCH_INTERVAL_MS }) {
+    const api = createApiClient(resolveApiOptions({ url, token }));
+
+    if (!watch) {
+        const document = await api.get(`/api/v1/admin/imports/${id}`);
+        console.log(formatImportDocument(document));
+        return document;
+    }
+
+    return await watchImport({ api, importId: id, pollIntervalMs });
+}
+
+export async function watchImport({
+    api,
+    importId,
+    pollIntervalMs = DEFAULT_WATCH_INTERVAL_MS,
+    listrOptions: options = {},
+}) {
+    const initialDocument = await api.get(`/api/v1/admin/imports/${importId}`);
+    const ctx = {
+        document: initialDocument,
+        headerTask: null,
+        headerState: emptyTaskState(),
+        async refresh() {
+            const document = await api.get(`/api/v1/admin/imports/${importId}`);
+            ctx.document = document;
+            updateHeaderTask(ctx.headerTask, ctx.headerState, document);
+        },
+    };
+    const listr = new Listr([buildWatchTask(initialDocument, pollIntervalMs)], listrOptions(options));
+
+    try {
+        await listr.run(ctx);
+    } catch (error) {
+        if (!(error instanceof ImportStageError) && error?.name !== "ImportStageError") {
+            throw error;
+        }
+    }
+
+    return ctx.document;
 }

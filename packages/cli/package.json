@@ -1,6 +1,6 @@
 {
   "name": "@stephane-klein/sklein-bibliography-corpus-indexer-cli",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "description": "Command-line tools for the Sklein Bibliography Corpus Indexer",
   "keywords": [
     "bibliography",
@@ -31,10 +31,11 @@
   "dependencies": {
     "gpt-tokenizer": "~4.1.2",
     "js-yaml": "~5.6.0",
+    "listr2": "~12.1.0",
     "yargs": "~18.2.1"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^22.24.0 || ^24.24.0 || >=26.15.0"
   },
   "publishConfig": {
     "access": "public"

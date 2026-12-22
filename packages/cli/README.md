@@ -35,7 +35,7 @@ index:
 | `beta pricing refresh`    | Queues the model price refresh job (temporary admin command)                            | yes              |
 | `beta import create`      | Uploads an EPUB or PDF file and creates an import (temporary admin command)             | yes              |
 | `beta import list`        | Lists recent imports (temporary admin command)                                          | yes              |
-| `beta import show`        | Shows one import, its stages, artifacts and cost (temporary admin command)              | yes              |
+| `beta import show`        | Shows one import, its stages, artifacts and cost; `--watch` renders live progress       | yes              |
 | `beta import confirm`     | Confirms a readable slug conflict and continues the import (temporary admin command)    | yes              |
 | `beta import pause`       | Requests a pause before a pending stage (temporary admin command)                       | yes              |
 | `beta import resume`      | Resumes a paused import or cancels a pause request (temporary admin command)            | yes              |
@@ -58,7 +58,7 @@ and [`delete-collection`](#delete-collection-nanoid).
 
 ## Requirements
 
-- Node.js 22.12 or later.
+- Node.js `^22.24.0`, `^24.24.0`, or `>=26.15.0`.
 
 ## Install
 

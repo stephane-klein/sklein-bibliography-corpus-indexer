@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { formatImportDocument, shouldContinueWatching } from "../src/beta-import-show.js";
+import { formatImportDocument, shouldContinueWatching, watchImport } from "../src/beta-import-show.js";
 
 function importDocument(overrides = {}) {
     return {
@@ -66,4 +66,143 @@ test("keeps watching only an active import with an active job", () => {
     assert.equal(shouldContinueWatching(importDocument({ import: { state: "waiting_confirmation" } })), false);
     assert.equal(shouldContinueWatching(importDocument({ import: { state: "succeeded" } })), false);
     assert.equal(shouldContinueWatching(importDocument({ import: { state: "failed" } })), false);
+});
+
+function fakeApi(sequence) {
+    const calls = [];
+
+    return {
+        calls,
+        async get(path) {
+            calls.push(path);
+
+            return sequence[Math.min(calls.length - 1, sequence.length - 1)];
+        },
+    };
+}
+
+function importStages(metadataState, tocReviewState) {
+    return [
+        {
+            stage: "metadata",
+            position: 1,
+            state: metadataState,
+            result: metadataState === "succeeded" ? { artifacts: ["config.yaml", "toc.raw.yaml"] } : {},
+            error: null,
+        },
+        {
+            stage: "toc_review",
+            position: 2,
+            state: tocReviewState,
+            result: {},
+            error: null,
+        },
+    ];
+}
+
+test("watches an import until it succeeds", async () => {
+    const api = fakeApi([
+        importDocument({
+            import: { state: "running" },
+            stages: importStages("running", "pending"),
+            has_active_job: true,
+        }),
+        importDocument({
+            import: { state: "running" },
+            stages: importStages("succeeded", "running"),
+            has_active_job: true,
+        }),
+        importDocument({
+            import: { state: "succeeded" },
+            stages: importStages("succeeded", "succeeded"),
+            has_active_job: false,
+        }),
+    ]);
+
+    const result = await watchImport({
+        api,
+        importId: "42",
+        pollIntervalMs: 1,
+        listrOptions: { renderer: "silent" },
+    });
+
+    assert.equal(result.import.state, "succeeded");
+    assert.deepEqual(api.calls, ["/api/v1/admin/imports/42", "/api/v1/admin/imports/42", "/api/v1/admin/imports/42"]);
+});
+
+test("stops watching when the import is paused", async () => {
+    const api = fakeApi([
+        importDocument({
+            import: { state: "running" },
+            stages: importStages("pending", "pending"),
+            has_active_job: true,
+        }),
+        importDocument({
+            import: { state: "paused" },
+            stages: importStages("pending", "pending"),
+            has_active_job: false,
+        }),
+    ]);
+
+    const result = await watchImport({
+        api,
+        importId: "42",
+        pollIntervalMs: 1,
+        listrOptions: { renderer: "silent" },
+    });
+
+    assert.equal(result.import.state, "paused");
+    assert.equal(api.calls.length, 2);
+});
+
+test("returns the final document when the watched stage fails", async () => {
+    const failedStage = importStages("failed", "pending");
+    failedStage[0].error = "boom";
+    const api = fakeApi([
+        importDocument({
+            import: { state: "failed" },
+            stages: failedStage,
+            has_active_job: false,
+        }),
+    ]);
+
+    const result = await watchImport({
+        api,
+        importId: "42",
+        pollIntervalMs: 1,
+        listrOptions: { renderer: "silent" },
+    });
+
+    assert.equal(result.import.state, "failed");
+    assert.equal(api.calls.length, 1);
+});
+
+test("propagates polling errors while watching", async () => {
+    let calls = 0;
+    const api = {
+        async get() {
+            calls += 1;
+
+            if (calls === 1) {
+                return importDocument({
+                    import: { state: "running" },
+                    stages: importStages("running", "pending"),
+                    has_active_job: true,
+                });
+            }
+
+            throw new Error("network down");
+        },
+    };
+
+    await assert.rejects(
+        () =>
+            watchImport({
+                api,
+                importId: "42",
+                pollIntervalMs: 1,
+                listrOptions: { renderer: "silent" },
+            }),
+        /network down/,
+    );
 });

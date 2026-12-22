@@ -159,8 +159,13 @@ that case.
 `--no-markdown-clean`, `--pause-at <stage>` and `--batch` / `--no-batch` set the
 per-import options; `--watch` follows the import until it stops.
 `beta import list` prints the imports page. `beta import show <id> [--watch]`
-prints the import, its stages, artifacts and cost. `beta import confirm <id>`
-confirms a readable slug conflict and continues the import.
+prints the import, its stages, artifacts and cost. With `--watch`, Listr2
+renders the import as a task list updated in place until it stops: one parent
+task shows the import state, source, root and cost, and one child task per stage
+shows its status, artifacts and error. Paused or waiting-confirmation imports
+mark the remaining stages as skipped with the stop reason.
+`beta import confirm <id>` confirms a readable slug conflict and continues the
+import.
 `beta import pause <id> --at <stage>` requests a pause before a stage that has
 not started; `beta import resume <id>` cancels the request or resumes a paused
 import. `beta import break <id>` requests an immediate stop of a running stage

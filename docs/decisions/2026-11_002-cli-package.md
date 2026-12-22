@@ -96,8 +96,8 @@ check: the server answers `401` when the token is wrong.
 
 Log lines go to stderr with a small internal logger; `--verbose` switches to
 debug. `pino` and `pino-pretty` are not dependencies of the package. The package
-ships its sources with three runtime dependencies (`yargs`, `js-yaml`,
-`gpt-tokenizer`) and needs Node.js 22.12 or later. Publishing is manual, through
+ships its sources with four runtime dependencies (`yargs`, `js-yaml`,
+`gpt-tokenizer`, `listr2`) and needs Node.js 22.24 or later. Publishing is manual, through
 the `publish-to-npmjs` task in `packages/cli/mise.toml`.
 
 ## Consequences
