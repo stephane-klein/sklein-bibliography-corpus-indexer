@@ -68,7 +68,7 @@ const readMetadata = async (pdf, fileName) => {
     };
 };
 
-const readPages = async (pdf) => {
+export const readPdfPages = async (pdf) => {
     const pages = new Array(pdf.numPages);
     let next = 1;
 
@@ -110,7 +110,7 @@ export async function readPdfBook(bytes, { fileName = "" } = {}) {
 
     try {
         const metadata = await readMetadata(pdf, fileName);
-        const pages = await readPages(pdf);
+        const pages = await readPdfPages(pdf);
         const bodySize = measureBodySize(pages, (line) => line.artifact);
         const isArtifact = createArtifactFilter(pages, bodySize);
         const textPages = pages.filter((page) => pageHasText(page, isArtifact)).length;

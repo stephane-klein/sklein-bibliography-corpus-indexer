@@ -8,6 +8,7 @@ import {
 } from "./cache.js";
 import { convertBookToMarkdown } from "./markdown/book.js";
 import { readEpubContent } from "./markdown/epub-source.js";
+import { readPdfContent } from "./readers/pdf/content.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
@@ -15,9 +16,13 @@ import { beginImportTask, finishImportTask } from "./tasks.js";
 const MARKDOWN_CODE_VERSION = "1";
 const TOC_NAME = "toc.yaml";
 
-function buildMarkdownBook(importRecord, sourceBytes) {
+async function buildMarkdownBook(importRecord, sourceBytes, toc) {
     if (importRecord.source_content_type === "application/epub+zip") {
         return readEpubContent(sourceBytes);
+    }
+
+    if (importRecord.source_content_type === "application/pdf") {
+        return await readPdfContent({ bytes: sourceBytes, toc });
     }
 
     throw new Error(`Unsupported source content type for markdown: ${importRecord.source_content_type}`);
@@ -61,7 +66,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
 
     const existingKeys = new Set(await listImportObjectKeys({ prefix: cache.artifactPrefix }));
     const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
-    const book = buildMarkdownBook(importRecord, sourceBytes);
+    const book = await buildMarkdownBook(importRecord, sourceBytes, tocRaw.toc);
     const converted = convertBookToMarkdown({
         book,
         config,

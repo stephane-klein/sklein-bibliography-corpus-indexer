@@ -147,11 +147,13 @@ stages that have a handler.
 
 The `markdown` stage is handled by
 `src/lib/server/imports/markdown-stage.js`. It reads `config.yaml` and
-`toc.raw.yaml` from the completed `metadata` stage cache, splits the EPUB
-spine into Markdown files with the ported `epub-to-markdown` algorithm, writes
-a deterministic `toc.yaml`, and extracts referenced images to
-`markdown/images/`. Each output file is cached and tracked by one
-`import_tasks` row. A cached file is reused without being rewritten.
+`toc.raw.yaml` from the completed `metadata` stage cache, splits the EPUB spine
+or rendered PDF pages into Markdown files with the ported `epub-to-markdown`
+algorithm, writes a deterministic `toc.yaml`, and extracts referenced images to
+`markdown/images/`. EPUB images are read from the archive; PDF image XObjects
+with plain grayscale, RGB or RGBA pixels are encoded as PNG and attached to
+their page. Each output file is cached and tracked by one `import_tasks` row. A
+cached file is reused without being rewritten.
 While `toc_review` and `markdown_clean` have no handler, the stage scheduler
 marks them `skipped` with `result.reason = handler_not_available` and the
 worker continues to `markdown`.
