@@ -1,0 +1,144 @@
+import {
+    buildImportStageCache,
+    listImportObjectKeys,
+    readImportObjectBytes,
+    readImportObjectText,
+    writeImportObjectBytes,
+    writeImportObjectText,
+} from "./cache.js";
+import { convertBookToMarkdown } from "./markdown/book.js";
+import { readEpubContent } from "./markdown/epub-source.js";
+import { dumpYaml, parseYaml } from "./metadata.js";
+import { loadSucceededImportStage } from "./stage-inputs.js";
+import { beginImportTask, finishImportTask } from "./tasks.js";
+
+const MARKDOWN_CODE_VERSION = "1";
+const TOC_NAME = "toc.yaml";
+
+function buildMarkdownBook(importRecord, sourceBytes) {
+    if (importRecord.source_content_type === "application/epub+zip") {
+        return readEpubContent(sourceBytes);
+    }
+
+    throw new Error(`Unsupported source content type for markdown: ${importRecord.source_content_type}`);
+}
+
+function safeRelativePath(path) {
+    if (typeof path !== "string" || path === "" || path.startsWith("/") || path.includes("\\")) {
+        throw new Error(`Invalid generated Markdown path: ${path}`);
+    }
+
+    if (path.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+        throw new Error(`Invalid generated Markdown path: ${path}`);
+    }
+
+    return path;
+}
+
+export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }) {
+    const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
+    const configText = await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`);
+    const tocText = await readImportObjectText(`${metadataStage.artifact_prefix}toc.raw.yaml`);
+    const config = parseYaml(configText);
+    const tocRaw = parseYaml(tocText);
+
+    if (!tocRaw || !Array.isArray(tocRaw.toc)) {
+        throw new Error("Metadata toc.raw.yaml has no toc list");
+    }
+
+    const cache = buildImportStageCache({
+        sourceSha256: importRecord.source_sha256,
+        stage: "markdown",
+        options: {
+            metadata_cache_key: metadataStage.cache_key,
+            max_split_depth: config?.max_split_depth ?? null,
+            max_line_length: config?.max_line_length ?? 120,
+        },
+        codeVersion: MARKDOWN_CODE_VERSION,
+    });
+
+    await checkpoint();
+
+    const existingKeys = new Set(await listImportObjectKeys({ prefix: cache.artifactPrefix }));
+    const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
+    const book = buildMarkdownBook(importRecord, sourceBytes);
+    const converted = convertBookToMarkdown({
+        book,
+        config,
+        toc: tocRaw.toc,
+        sourceFileName: importRecord.source_file_name,
+    });
+
+    await checkpoint();
+
+    const tocKey = `${cache.artifactPrefix}${TOC_NAME}`;
+
+    if (!existingKeys.has(tocKey)) {
+        await writeImportObjectText(tocKey, dumpYaml(tocRaw));
+    }
+
+    for (const image of converted.images) {
+        const key = `${cache.artifactPrefix}markdown/images/${image.name}`;
+
+        if (!existingKeys.has(key)) {
+            await writeImportObjectBytes(key, image.bytes);
+        }
+    }
+
+    await checkpoint();
+
+    const taskResults = [];
+
+    for (const [position, file] of converted.files.entries()) {
+        const relativePath = safeRelativePath(file.path);
+        const key = `${cache.artifactPrefix}markdown/${relativePath}`;
+        const cacheHit = existingKeys.has(key);
+
+        await checkpoint();
+        await beginImportTask({
+            stageId: stageRecord.id,
+            position,
+            title: relativePath,
+            cacheKey: key,
+        });
+
+        if (!cacheHit) {
+            await writeImportObjectBytes(key, file.content, {
+                contentType: "text/markdown; charset=utf-8",
+            });
+        }
+
+        const finished = await finishImportTask({
+            stageId: stageRecord.id,
+            position,
+            title: relativePath,
+            cacheKey: key,
+            result: { path: relativePath, cache_hit: cacheHit },
+        });
+
+        taskResults.push({
+            path: relativePath,
+            cache_hit: cacheHit,
+            task_id: finished.id,
+        });
+        await checkpoint();
+    }
+
+    const cacheHits = taskResults.filter((task) => task.cache_hit).length;
+    const result = {
+        source_kind: converted.kind,
+        markdown_files: converted.files.length,
+        images: converted.images.length,
+        toc_entries: converted.tocEntries,
+        cache_hits: cacheHits,
+        cache_hit: converted.files.length > 0 && cacheHits === converted.files.length,
+        artifacts: [TOC_NAME, "markdown/"],
+        tasks: taskResults.length,
+    };
+
+    return {
+        cacheKey: cache.cacheKey,
+        artifactPrefix: cache.artifactPrefix,
+        result,
+    };
+}

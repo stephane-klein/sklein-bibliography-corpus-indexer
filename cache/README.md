@@ -33,7 +33,9 @@ books/
 - `imports/<import-id>/source/<file>` is the uploaded EPUB or PDF source file.
 - `cache/<source-sha256-hex>/<stage>/<cache-hash>/` holds the cached artifacts
   of one stage. The `metadata` stage writes `config.yaml` and `toc.raw.yaml`.
-  Later stages add the Markdown files, chunks, sidecars and embeddings.
+- The `markdown` stage writes `toc.yaml`, the Markdown files under `markdown/`,
+  and their images under `markdown/images/`. Later stages add the chunks,
+  sidecars and embeddings.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and
   request hash.
 - `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage and

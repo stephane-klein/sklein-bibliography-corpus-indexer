@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+    DeleteObjectCommand,
+    GetObjectCommand,
+    HeadObjectCommand,
+    ListObjectsV2Command,
+    PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { ensureBucket, getS3Client, getStorageConfig, isImportsStorageConfigured } from "#lib/server/storage.js";
 
 export const PIPELINE_CACHE_VERSION = "1";
@@ -78,7 +84,7 @@ export async function readImportObjectText(key) {
     return (await readImportObjectBytes(key)).toString("utf8");
 }
 
-export async function writeImportObjectText(key, text, { contentType = "application/yaml; charset=utf-8" } = {}) {
+export async function writeImportObjectBytes(key, bytes, { contentType = "application/octet-stream" } = {}) {
     const bucket = importsBucket();
 
     await ensureBucket({ bucket });
@@ -86,10 +92,46 @@ export async function writeImportObjectText(key, text, { contentType = "applicat
         new PutObjectCommand({
             Bucket: bucket,
             Key: key,
-            Body: text,
+            Body: bytes,
             ContentType: contentType,
         }),
     );
+}
+
+export async function writeImportObjectText(key, text, { contentType = "application/yaml; charset=utf-8" } = {}) {
+    await writeImportObjectBytes(key, text, { contentType });
+}
+
+export async function listImportObjectKeys({ prefix }) {
+    const bucket = importsBucket();
+    const keys = [];
+    let continuationToken;
+
+    do {
+        const response = await getS3Client().send(
+            new ListObjectsV2Command({
+                Bucket: bucket,
+                Prefix: prefix,
+                ContinuationToken: continuationToken,
+            }),
+        );
+
+        for (const item of response.Contents ?? []) {
+            if (typeof item.Key === "string") {
+                keys.push(item.Key);
+            }
+        }
+
+        continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    return keys.sort();
+}
+
+export async function deleteImportObject(key) {
+    const bucket = importsBucket();
+
+    await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
 
 function isNotFound(error) {

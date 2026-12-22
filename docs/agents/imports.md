@@ -89,6 +89,8 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   - The cache hash is `sha256` of the canonical JSON of source hash, stage,
     stage options and the pipeline code version.
   - `metadata` writes `config.yaml` and `toc.raw.yaml`.
+- `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
+  under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
 - LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
 
@@ -140,6 +142,19 @@ without re-extracting the source.
 The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the
 stages that have a handler.
+
+## Markdown stage
+
+The `markdown` stage is handled by
+`src/lib/server/imports/markdown-stage.js`. It reads `config.yaml` and
+`toc.raw.yaml` from the completed `metadata` stage cache, splits the EPUB
+spine into Markdown files with the ported `epub-to-markdown` algorithm, writes
+a deterministic `toc.yaml`, and extracts referenced images to
+`markdown/images/`. Each output file is cached and tracked by one
+`import_tasks` row. A cached file is reused without being rewritten.
+While `toc_review` and `markdown_clean` have no handler, the stage scheduler
+marks them `skipped` with `result.reason = handler_not_available` and the
+worker continues to `markdown`.
 
 ## Local checks
 
