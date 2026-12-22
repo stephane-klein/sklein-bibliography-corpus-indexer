@@ -90,11 +90,12 @@ The `metadata` stage is handled by
 `src/lib/server/imports/metadata-stage.js`. It reads the source object from the
 imports bucket, extracts metadata and the raw TOC with the reader for the
 source type, and writes `config.yaml` and `toc.raw.yaml` to the stage cache.
-The EPUB reader lives in `src/lib/server/imports/readers/epub.js` and uses
-`fflate` and `fast-xml-parser`. The stage result lists title, authors,
-contributors, language, dates, `title_slug`, `root_slug`, `toc_entries`,
-`artifacts` and `cache_hit`. A cache hit reads the two artifacts without
-re-extracting the source.
+The EPUB reader (`readers/epub.js`, using `fflate` and `fast-xml-parser`) and
+the PDF reader (`readers/pdf/`, using `unpdf`, the outline or the typography
+fallback) produce the same artifact shape. The stage result lists title,
+authors, contributors, language, dates, `title_slug`, `root_slug`,
+`toc_entries`, `artifacts` and `cache_hit`. A cache hit reads the two artifacts
+without re-extracting the source.
 
 The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the

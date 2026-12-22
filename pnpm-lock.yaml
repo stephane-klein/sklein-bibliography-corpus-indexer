@@ -101,6 +101,9 @@ importers:
       svelte-floating-attach:
         specifier: ~1.0.7
         version: 1.0.7(@floating-ui/dom@1.8.0)(svelte@5.61.1)
+      unpdf:
+        specifier: ~1.9.1
+        version: 1.9.1
       valibot:
         specifier: ~1.6.0
         version: 1.6.0
@@ -3243,6 +3246,15 @@ packages:
       '@unocss/postcss':
         optional: true
       '@unocss/webpack':
+        optional: true
+
+  unpdf@1.9.1:
+    resolution: {integrity: sha512-nO1npM2kNyd4hj1fKzUVU6bvnWjDSxI97eycM/DgzI83dYyW+pNRI9NeMQVEfef8fI3Q06i9lkMeE1HxrQqKoA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@napi-rs/canvas': ^0.1.69 || ^1.0.0
+    peerDependenciesMeta:
+      '@napi-rs/canvas':
         optional: true
 
   unpipe@1.0.0:
@@ -6499,6 +6511,8 @@ snapshots:
       - rollup
       - srvx
       - vite
+
+  unpdf@1.9.1: {}
 
   unpipe@1.0.0: {}
 

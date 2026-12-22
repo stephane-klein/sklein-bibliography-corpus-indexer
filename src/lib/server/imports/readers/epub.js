@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 
-import { importTitleSlug } from "../slug.js";
+import { annotateToc } from "./toc.js";
 
 const parser = new XMLParser({
     ignoreAttributes: false,
@@ -98,21 +98,6 @@ const findNavItem = (manifest) =>
 const findNcxItem = (manifest, spine) =>
     asArray(manifest?.item).find((item) => item["@_media-type"] === "application/x-dtbncx+xml") ??
     asArray(manifest?.item).find((item) => item["@_id"] === spine?.["@_toc"]);
-
-const ordinal = (index, total) => String(index + 1).padStart(String(total).length, "0");
-
-const slugBase = (title) => importTitleSlug(title) || "section";
-
-export const annotateToc = (nodes, parentPath = "") =>
-    nodes.map((node, index) => {
-        const slug = `${ordinal(index, nodes.length)}-${slugBase(node.title)}`;
-        const path = parentPath ? `${parentPath}/${slug}` : slug;
-        const children = annotateToc(node.children ?? [], path);
-
-        return children.length > 0
-            ? { title: node.title, slug, path, href: node.href, children }
-            : { title: node.title, slug, path, href: node.href };
-    });
 
 export const resolveHref = (base, href) => {
     if (!href || EXTERNAL_HREF.test(href) || href.startsWith("//") || href.startsWith("/")) return href;

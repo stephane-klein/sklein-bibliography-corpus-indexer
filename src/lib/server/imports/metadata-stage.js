@@ -7,10 +7,15 @@ import {
 } from "./cache.js";
 import { buildImportConfig, buildMetadataResult, dumpYaml, parseYaml, readMetadataFromConfig } from "./metadata.js";
 import { readEpubBook } from "./readers/epub.js";
+import { readPdfBook } from "./readers/pdf/index.js";
 import { importTitleSlug } from "./slug.js";
 
 const CONFIG_NAME = "config.yaml";
 const TOC_RAW_NAME = "toc.raw.yaml";
+const READERS = new Map([
+    ["application/epub+zip", (bytes, { fileName }) => readEpubBook(bytes, { fileName })],
+    ["application/pdf", (bytes, { fileName }) => readPdfBook(bytes, { fileName })],
+]);
 
 export async function runMetadataStage({ importRecord, checkpoint }) {
     const cache = buildImportStageCache({
@@ -56,21 +61,23 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
         };
     }
 
-    if (importRecord.source_content_type !== "application/epub+zip") {
+    const reader = READERS.get(importRecord.source_content_type);
+
+    if (!reader) {
         throw new Error(`Unsupported source content type for metadata: ${importRecord.source_content_type}`);
     }
 
     const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
     await checkpoint();
 
-    const book = readEpubBook(sourceBytes);
+    const book = await reader(sourceBytes, { fileName: importRecord.source_file_name });
     await checkpoint();
 
     const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
     const title = (book.metadata.title ?? "").trim() || fallbackTitle;
     const titleSlug = importTitleSlug(title);
     const rootSlug = `${importRecord.root_nanoid}-${titleSlug}`;
-    const metadata = { ...book.metadata, title, source_kind: "epub" };
+    const metadata = { ...book.metadata, title };
     const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
     const toc = book.toc.toc;
     const tocRaw = { title, toc };
