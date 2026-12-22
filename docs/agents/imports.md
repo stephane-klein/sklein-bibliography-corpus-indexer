@@ -91,6 +91,9 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   - `metadata` writes `config.yaml` and `toc.raw.yaml`.
 - `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
   under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
+- `chunks` writes one `markdown/<file>.md.yaml` sidecar per included Markdown
+  file. Each sidecar follows the CLI schema 2 and one `import_tasks` row tracks
+  it.
 - LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
 
@@ -157,6 +160,17 @@ cached file is reused without being rewritten.
 While `toc_review` and `markdown_clean` have no handler, the stage scheduler
 marks them `skipped` with `result.reason = handler_not_available` and the
 worker continues to `markdown`.
+
+## Chunks stage
+
+The `chunks` stage is handled by `src/lib/server/imports/chunks-stage.js`. It
+loads `config.yaml` from the metadata cache and the Markdown files from the
+markdown cache, builds the same book tree as the CLI and skips `config.exclude`
+files. It chunks each included file with the ported CLI algorithm and writes
+one `.md.yaml` sidecar with manifest schema version 2. The sidecar manifest
+contains the source file, content hash, tokenizer, chunk limit, splitter and
+chunk count. Each included file is one cached, tracked task; a cached sidecar
+is reused without being rewritten.
 
 ## Local checks
 

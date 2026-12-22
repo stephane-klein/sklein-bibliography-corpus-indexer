@@ -1,11 +1,13 @@
 import { sql } from "#lib/server/pg.js";
 import { isImportStage } from "#lib/shared/import-stages.js";
+import { runChunksStage } from "./chunks-stage.js";
 import { runMarkdownStage } from "./markdown-stage.js";
 import { runMetadataStage } from "./metadata-stage.js";
 
 const STAGE_HANDLERS = {
     metadata: runMetadataStage,
     markdown: runMarkdownStage,
+    chunks: runChunksStage,
 };
 
 export function handledImportStages() {

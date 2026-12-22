@@ -34,8 +34,9 @@ books/
 - `cache/<source-sha256-hex>/<stage>/<cache-hash>/` holds the cached artifacts
   of one stage. The `metadata` stage writes `config.yaml` and `toc.raw.yaml`.
 - The `markdown` stage writes `toc.yaml`, the Markdown files under `markdown/`,
-  and their images under `markdown/images/`. Later stages add the chunks,
-  sidecars and embeddings.
+  and their images under `markdown/images/`.
+- The `chunks` stage writes one `.md.yaml` sidecar next to each included
+  Markdown file. Later stages add the embeddings.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and
   request hash.
 - `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage and
