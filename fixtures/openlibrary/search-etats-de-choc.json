@@ -1,0 +1,24 @@
+{
+  "numFound": 1,
+  "num_found": 1,
+  "docs": [
+    {
+      "key": "/works/OL16628953W",
+      "title": "États de choc",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2012,
+      "language": ["fre"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL25309360M",
+            "title": "États de choc",
+            "language": ["fre"],
+            "publish_date": ["2012"]
+          }
+        ]
+      }
+    }
+  ]
+}

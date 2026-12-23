@@ -1,0 +1,11 @@
+{
+  "key": "/books/OL25309360M",
+  "title": "États de choc",
+  "subtitle": "bêtise et savoir au XXIe siècle",
+  "publishers": ["Mille et une nuits"],
+  "publish_date": "2012",
+  "languages": [{ "key": "/languages/fre" }],
+  "works": [{ "key": "/works/OL16628953W" }],
+  "isbn_10": ["2755506458"],
+  "isbn_13": ["9782755506457"]
+}

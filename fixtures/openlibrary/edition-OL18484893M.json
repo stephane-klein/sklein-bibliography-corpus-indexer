@@ -1,0 +1,9 @@
+{
+  "key": "/books/OL18484893M",
+  "title": "De la misère symbolique, Tome 1",
+  "publishers": ["Galilée"],
+  "publish_places": ["Paris"],
+  "publish_date": "2004",
+  "languages": [{ "key": "/languages/fre" }],
+  "works": [{ "key": "/works/OL2702716W" }]
+}

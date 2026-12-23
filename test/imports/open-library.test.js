@@ -7,10 +7,13 @@ import {
     buildOpenLibraryUserAgent,
     lookupOpenLibrary,
     mergeOpenLibraryMetadata,
+    normalizeOpenLibraryAuthor,
     normalizeOpenLibraryDate,
     normalizeOpenLibraryLanguage,
+    openLibraryTitleBase,
     summarizeOpenLibraryLookup,
 } from "../../src/lib/server/imports/open-library.js";
+import { resolveLlmConfig } from "../../src/lib/server/llm.js";
 
 function fixture(name) {
     return JSON.parse(
@@ -24,6 +27,28 @@ function jsonResponse(data, status = 200) {
         headers: { "content-type": "application/json" },
     });
 }
+
+function mistralChatResponse(content) {
+    return jsonResponse({
+        model: "mistral-5-nano",
+        choices: [
+            {
+                finish_reason: "stop",
+                message: { role: "assistant", content },
+            },
+        ],
+        usage: {
+            prompt_tokens: 320,
+            completion_tokens: 24,
+            prompt_tokens_details: { cached_tokens: 0 },
+        },
+    });
+}
+
+const LLM_CONFIG = resolveLlmConfig({
+    SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY: "test-key",
+    SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BASE_URL: "https://mistral.example.test",
+});
 
 test("normalizes Open Library dates to partial ISO dates", () => {
     assert.equal(normalizeOpenLibraryDate("1903"), "1903");
@@ -49,6 +74,13 @@ test("builds a User-Agent with the configured contact", () => {
         buildOpenLibraryUserAgent({ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_OPENLIBRARY_CONTACT: "ops@example.org" }),
         "sklein-bibliography-corpus-indexer (ops@example.org)",
     );
+});
+
+test("normalizes inverted author names and title bases", () => {
+    assert.equal(normalizeOpenLibraryAuthor("Stiegler, Bernard"), "bernard stiegler");
+    assert.equal(normalizeOpenLibraryAuthor("Bernard Stiegler"), "bernard stiegler");
+    assert.equal(openLibraryTitleBase("Etats de choc: Bêtise et savoir au XXIe Siècle"), "Etats de choc");
+    assert.equal(openLibraryTitleBase("De la misère symbolique, Tome 1"), "De la misère symbolique");
 });
 
 test("looks up an ISBN through the edition and search endpoints", async () => {
@@ -152,6 +184,375 @@ test("falls back to the title and author search when the ISBN is unknown", async
     assert.equal(lookup.status, "matched");
     assert.equal(lookup.matched_by, "title_author");
     assert.equal(lookup.match.edition_key, "/books/OL14005353M");
+});
+
+test("normalizes an inverted author name in the Open Library query and match", async () => {
+    const requests = [];
+    const lookup = await lookupOpenLibrary(
+        { title: "Du contrat social", authors: ["Rousseau, Jean-Jacques"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+                requests.push(parsed);
+
+                if (parsed.pathname === "/search.json") {
+                    return jsonResponse(fixture("search-du-contrat-social.json"));
+                }
+
+                if (parsed.pathname === "/books/OL14005353M.json") {
+                    return jsonResponse(fixture("edition-OL14005353M.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+        },
+    );
+
+    assert.equal(lookup.status, "matched");
+    assert.equal(lookup.method, "title_author");
+    assert.equal(requests[0].searchParams.get("author"), "Jean-Jacques Rousseau");
+});
+
+test("matches a title whose subtitle was omitted from the Open Library result", async () => {
+    const requests = [];
+    const lookup = await lookupOpenLibrary(
+        { title: "Etats de choc: Bêtise et savoir au XXIe Siècle", authors: ["Bernard Stiegler"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+                requests.push(parsed);
+
+                if (parsed.pathname === "/search.json") {
+                    const title = parsed.searchParams.get("title");
+
+                    if (title === "Etats de choc: Bêtise et savoir au XXIe Siècle") {
+                        return jsonResponse({ numFound: 0, num_found: 0, docs: [] });
+                    }
+
+                    if (title === "Etats de choc") {
+                        return jsonResponse(fixture("search-etats-de-choc.json"));
+                    }
+                }
+
+                if (parsed.pathname === "/books/OL25309360M.json") {
+                    return jsonResponse(fixture("edition-OL25309360M.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+        },
+    );
+
+    assert.equal(lookup.status, "matched");
+    assert.equal(lookup.matched_by, "title_author");
+    assert.equal(lookup.method, "base_title");
+    assert.equal(lookup.match.work_key, "/works/OL16628953W");
+    assert.equal(lookup.match.edition_key, "/books/OL25309360M");
+    assert.equal(lookup.match.publisher, "Mille et une nuits");
+    assert.equal(lookup.match.edition_date, "2012");
+    assert.equal(lookup.match.original_published_date, "2012");
+    assert.equal(lookup.llm, undefined);
+    assert.equal(requests[0].searchParams.get("title"), "Etats de choc: Bêtise et savoir au XXIe Siècle");
+    assert.equal(requests[1].searchParams.get("title"), "Etats de choc");
+
+    const merged = mergeOpenLibraryMetadata(
+        {
+            title: "Etats de choc: Bêtise et savoir au XXIe Siècle",
+            authors: ["Bernard Stiegler"],
+            publisher: "",
+            language: "fr",
+            edition_date: "2014-04-04",
+            original_published_date: "",
+            isbn: "",
+        },
+        lookup,
+    );
+
+    assert.equal(merged.publisher, "");
+    assert.equal(merged.edition_date, "2014-04-04");
+    assert.equal(merged.original_published_date, "2012");
+});
+
+test("returns ambiguous for several volume matches without calling the LLM without attribution", async () => {
+    let llmCalled = false;
+    const lookup = await lookupOpenLibrary(
+        { title: "De la misère symbolique", authors: ["Stiegler, Bernard"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+
+                if (parsed.pathname === "/search.json") {
+                    return jsonResponse(fixture("search-misere-symbolique.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+            llmConfig: LLM_CONFIG,
+            llmFetchImpl: async () => {
+                llmCalled = true;
+
+                return mistralChatResponse(
+                    JSON.stringify({ status: "not_found", candidate_ids: [], reason: "not used" }),
+                );
+            },
+        },
+    );
+
+    assert.equal(lookup.status, "ambiguous");
+    assert.equal(lookup.matched_by, "title_author");
+    assert.equal(lookup.method, "base_title");
+    assert.deepEqual(
+        lookup.candidates.map((candidate) => candidate.work_key),
+        ["/works/OL25691720W", "/works/OL2702716W"],
+    );
+    assert.equal(lookup.llm, undefined);
+    assert.equal(llmCalled, false);
+});
+
+test("skips the LLM fallback when no API key is configured", async () => {
+    let llmCalled = false;
+    const lookup = await lookupOpenLibrary(
+        { title: "De la misère symbolique", authors: ["Stiegler, Bernard"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+
+                if (parsed.pathname === "/search.json") {
+                    return jsonResponse(fixture("search-misere-symbolique.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+            llmConfig: resolveLlmConfig({}),
+            llmFetchImpl: async () => {
+                llmCalled = true;
+
+                return mistralChatResponse(
+                    JSON.stringify({ status: "not_found", candidate_ids: [], reason: "not used" }),
+                );
+            },
+            attribution: { userId: null, importId: "42", stageId: "9" },
+        },
+    );
+
+    assert.equal(lookup.status, "ambiguous");
+    assert.equal(lookup.llm, undefined);
+    assert.equal(llmCalled, false);
+});
+
+test("uses the LLM author-search fallback to select a work and records its cost", async () => {
+    const openLibraryRequests = [];
+    const llmRequests = [];
+    const costs = [];
+    const lookup = await lookupOpenLibrary(
+        { title: "La misère symbolique", authors: ["Stiegler, Bernard"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+                openLibraryRequests.push(parsed);
+
+                if (parsed.pathname === "/search.json") {
+                    if (parsed.searchParams.get("title") !== null) {
+                        return jsonResponse(fixture("search-misere-symbolique.json"));
+                    }
+
+                    if (parsed.searchParams.get("author") === "Bernard Stiegler") {
+                        return jsonResponse(fixture("search-author-bernard-stiegler.json"));
+                    }
+                }
+
+                if (parsed.pathname === "/books/OL18484893M.json") {
+                    return jsonResponse(fixture("edition-OL18484893M.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+            llmConfig: LLM_CONFIG,
+            llmFetchImpl: async (url, options) => {
+                llmRequests.push({ url, body: JSON.parse(options.body) });
+
+                return mistralChatResponse(
+                    JSON.stringify({
+                        status: "matched",
+                        candidate_ids: ["c1"],
+                        reason: "Tome 1 de La misère symbolique.",
+                    }),
+                );
+            },
+            recordLlmCostImpl: async (entry) => {
+                costs.push(entry);
+
+                return {
+                    cost_usd: 0.00042,
+                    cost_basis: "list_price",
+                    price_per_million_input_usd: 0.1,
+                    price_per_million_output_usd: 0.3,
+                    price_per_million_cached_input_usd: 0,
+                };
+            },
+            attribution: { userId: "user-1", importId: "42", stageId: "9" },
+        },
+    );
+
+    assert.equal(lookup.status, "matched");
+    assert.equal(lookup.matched_by, "title_author");
+    assert.equal(lookup.method, "llm");
+    assert.equal(lookup.match.work_key, "/works/OL2702716W");
+    assert.equal(lookup.match.edition_key, "/books/OL18484893M");
+    assert.equal(lookup.match.publisher, "Galilée");
+    assert.equal(lookup.match.edition_date, "2004");
+    assert.equal(lookup.match.original_published_date, "2004");
+    assert.equal(lookup.llm.status, "matched");
+    assert.deepEqual(lookup.llm.candidate_ids, ["c1"]);
+    assert.equal(lookup.llm.cost_usd, 0.00042);
+    assert.equal(lookup.llm.input_tokens, 320);
+    assert.equal(llmRequests.length, 1);
+    assert.equal(llmRequests[0].url, "https://mistral.example.test/v1/chat/completions");
+    assert.equal(llmRequests[0].body.model, "mistral-5-nano");
+    const promptPayload = JSON.parse(llmRequests[0].body.messages[1].content);
+    assert.deepEqual(
+        promptPayload.candidates.map((candidate) => candidate.candidate_id),
+        ["c1", "c2", "c3"],
+    );
+    assert.equal(
+        promptPayload.candidates.some((candidate) => candidate.title === "States of Shock"),
+        false,
+    );
+    assert.equal(costs.length, 1);
+    assert.equal(costs[0].attribution.operation, "openlibrary_match");
+    assert.equal(costs[0].attribution.origin, "import");
+    assert.equal(costs[0].attribution.importId, "42");
+    assert.equal(costs[0].attribution.stageId, "9");
+    assert.equal(costs[0].attribution.userId, "user-1");
+    assert.ok(openLibraryRequests.some((url) => url.searchParams.get("author") === "Bernard Stiegler"));
+
+    const merged = mergeOpenLibraryMetadata(
+        {
+            title: "La misère symbolique",
+            authors: ["Stiegler, Bernard"],
+            publisher: "",
+            language: "fr",
+            edition_date: "",
+            original_published_date: "",
+            isbn: "",
+        },
+        lookup,
+    );
+
+    assert.equal(merged.publisher, "");
+    assert.equal(merged.edition_date, "");
+    assert.equal(merged.original_published_date, "2004");
+});
+
+test("returns ambiguous candidates when the LLM cannot choose between volumes", async () => {
+    const costs = [];
+    const requests = [];
+    const lookup = await lookupOpenLibrary(
+        { title: "De la misère symbolique", authors: ["Stiegler, Bernard"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+                requests.push(parsed);
+
+                if (parsed.pathname === "/search.json") {
+                    if (parsed.searchParams.get("title") !== null) {
+                        return jsonResponse(fixture("search-misere-symbolique.json"));
+                    }
+
+                    return jsonResponse(fixture("search-author-bernard-stiegler.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+            llmConfig: LLM_CONFIG,
+            llmFetchImpl: async () =>
+                mistralChatResponse(
+                    JSON.stringify({
+                        status: "ambiguous",
+                        candidate_ids: ["c1", "c2"],
+                        reason: "Le titre local ne précise pas le tome.",
+                    }),
+                ),
+            recordLlmCostImpl: async (entry) => {
+                costs.push(entry);
+
+                return {
+                    cost_usd: 0.00042,
+                    cost_basis: "list_price",
+                    price_per_million_input_usd: 0.1,
+                    price_per_million_output_usd: 0.3,
+                    price_per_million_cached_input_usd: 0,
+                };
+            },
+            attribution: { userId: null, importId: "42", stageId: "9" },
+        },
+    );
+
+    assert.equal(lookup.status, "ambiguous");
+    assert.equal(lookup.matched_by, "title_author");
+    assert.equal(lookup.method, "llm");
+    assert.deepEqual(
+        lookup.candidates.map((candidate) => candidate.work_key),
+        ["/works/OL25691720W", "/works/OL2702716W"],
+    );
+    assert.equal(lookup.llm.status, "ambiguous");
+    assert.deepEqual(lookup.llm.candidate_ids, ["c1", "c2"]);
+    assert.equal(costs.length, 1);
+    assert.equal(
+        requests.some((url) => url.pathname.startsWith("/books/")),
+        false,
+    );
+});
+
+test("rejects a hallucinated LLM candidate and keeps the deterministic candidates", async () => {
+    const costs = [];
+    const lookup = await lookupOpenLibrary(
+        { title: "De la misère symbolique", authors: ["Stiegler, Bernard"], language: "fr" },
+        {
+            fetchImpl: async (url) => {
+                const parsed = new URL(url);
+
+                if (parsed.pathname === "/search.json") {
+                    if (parsed.searchParams.get("title") !== null) {
+                        return jsonResponse(fixture("search-misere-symbolique.json"));
+                    }
+
+                    return jsonResponse(fixture("search-author-bernard-stiegler.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+            llmConfig: LLM_CONFIG,
+            llmFetchImpl: async () =>
+                mistralChatResponse(
+                    JSON.stringify({
+                        status: "matched",
+                        candidate_ids: ["c99"],
+                        reason: "Invented candidate",
+                    }),
+                ),
+            recordLlmCostImpl: async (entry) => {
+                costs.push(entry);
+
+                return {
+                    cost_usd: 0.00042,
+                    cost_basis: "list_price",
+                    price_per_million_input_usd: 0.1,
+                    price_per_million_output_usd: 0.3,
+                    price_per_million_cached_input_usd: 0,
+                };
+            },
+            attribution: { userId: null, importId: "42", stageId: "9" },
+        },
+    );
+
+    assert.equal(lookup.status, "ambiguous");
+    assert.equal(lookup.method, "base_title");
+    assert.equal(lookup.match, undefined);
+    assert.equal(lookup.candidates.length, 2);
+    assert.equal(lookup.llm.status, "error");
+    assert.match(lookup.llm.error, /unknown candidate/);
+    assert.equal(costs.length, 1);
 });
 
 test("rejects a search result with another author or another edition language", async () => {
@@ -308,4 +709,20 @@ test("summarizes matched, skipped and failed lookups", () => {
         status: "unavailable",
         error: "boom",
     });
+    assert.deepEqual(
+        summarizeOpenLibraryLookup({
+            status: "ambiguous",
+            matched_by: "title_author",
+            method: "llm",
+            candidates: [{}, {}],
+            llm: { status: "ambiguous", reason: "Deux tomes", cost_usd: 0.00042 },
+        }),
+        {
+            status: "ambiguous",
+            matched_by: "title_author",
+            method: "llm",
+            candidate_count: 2,
+            llm: { status: "ambiguous", reason: "Deux tomes", cost_usd: 0.00042 },
+        },
+    );
 });

@@ -1,0 +1,42 @@
+{
+  "numFound": 2,
+  "num_found": 2,
+  "docs": [
+    {
+      "key": "/works/OL25691720W",
+      "title": "De la misère symbolique, Tome 2",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2005,
+      "language": ["eng", "fre"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL19950504M",
+            "title": "De la misère symbolique, Tome 2",
+            "language": ["fre"],
+            "publish_date": ["2005"]
+          }
+        ]
+      }
+    },
+    {
+      "key": "/works/OL2702716W",
+      "title": "De la misère symbolique, Tome 1",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2004,
+      "language": ["fre"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL18484893M",
+            "title": "De la misère symbolique, Tome 1",
+            "language": ["fre"],
+            "publish_date": ["2004"]
+          }
+        ]
+      }
+    }
+  ]
+}

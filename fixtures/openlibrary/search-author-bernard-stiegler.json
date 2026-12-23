@@ -1,0 +1,78 @@
+{
+  "numFound": 4,
+  "num_found": 4,
+  "docs": [
+    {
+      "key": "/works/OL2702716W",
+      "title": "De la misère symbolique, Tome 1",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2004,
+      "language": ["fre"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL18484893M",
+            "title": "De la misère symbolique, Tome 1",
+            "language": ["fre"],
+            "publish_date": ["2004"]
+          }
+        ]
+      }
+    },
+    {
+      "key": "/works/OL16628953W",
+      "title": "États de choc",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2012,
+      "language": ["fre"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL25309360M",
+            "title": "États de choc",
+            "language": ["fre"],
+            "publish_date": ["2012"]
+          }
+        ]
+      }
+    },
+    {
+      "key": "/works/OL25691720W",
+      "title": "De la misère symbolique, Tome 2",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2005,
+      "language": ["eng", "fre"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL19950504M",
+            "title": "De la misère symbolique, Tome 2",
+            "language": ["fre"],
+            "publish_date": ["2005"]
+          }
+        ]
+      }
+    },
+    {
+      "key": "/works/OL20862609W",
+      "title": "States of Shock",
+      "author_name": ["Bernard Stiegler"],
+      "first_publish_year": 2014,
+      "language": ["eng"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL25309360M",
+            "title": "States of Shock",
+            "language": ["eng"],
+            "publish_date": ["2014"]
+          }
+        ]
+      }
+    }
+  ]
+}

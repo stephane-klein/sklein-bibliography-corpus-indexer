@@ -168,16 +168,38 @@ summary. A cache hit reads the three artifacts without re-extracting the source
 or calling Open Library again.
 
 Before writing `config.yaml`, the stage looks up the book on Open Library. It
-uses the ISBN edition endpoint first and falls back to the title and author
-search endpoint. A title and author match requires the normalized title to
-equal the candidate title, at least one matching author when the source lists
-authors, and a compatible edition language. A title-only search is accepted
-only when Open Library reports one result. When no ISBN and no title are
-available, the lookup is skipped. The result is written to `openlibrary.json`
-with status `matched`, `not_found`, `skipped` or `unavailable`; a network
-failure is logged and never fails the import. The request sends the
-`User-Agent` built from `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_OPENLIBRARY_CONTACT`,
-which defaults to `contact@stephane-klein.info`.
+uses the ISBN edition endpoint first, then the title and author search
+endpoint. Author names are normalized so `Stiegler, Bernard` matches `Bernard
+Stiegler`. A title and author match requires the normalized title to equal the
+candidate title, at least one matching author when the source lists authors,
+and a compatible edition language. A title-only search is accepted only when
+Open Library reports one result. When no ISBN and no title are available, the
+lookup is skipped.
+
+When the strict title and author match fails, the stage retries with the base
+title (the part before a colon and before a comma followed by a volume word
+such as `Tome`). When exactly one work matches the base title, authors and
+language, the stage uses it without calling the LLM. When several works match,
+the stage keeps them as ambiguous candidates.
+
+If the book still has no single match and the source lists an author, the stage
+runs an LLM fallback when an LLM API key and import attribution are available.
+It searches Open Library by author only, filters and ranks the works by author,
+language and title tokens, and keeps up to 30 candidates. Mistral 5 Nano
+receives the local title, authors, language and the candidate list with a
+strict JSON schema. The response must select only candidate ids from the list
+and return `matched`, `ambiguous` or `not_found`. The stage validates the
+selected ids locally; an invalid response, an LLM error or a missing API key
+never fails the import. Each LLM call records its cost with `origin = import`
+and `operation = openlibrary_match` on the metadata stage.
+
+The lookup result is written to `openlibrary.json` with status `matched`,
+`ambiguous`, `not_found`, `skipped` or `unavailable`. It contains the query,
+the selected match, ambiguous candidates and the LLM details when the fallback
+ran. A network failure is logged and never fails the import. The request sends
+the `User-Agent` built from
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_OPENLIBRARY_CONTACT`, which defaults to
+`contact@stephane-klein.info`.
 
 Open Library fills only missing fields. Authors and
 `original_published_date` may come from any match. When the match comes from an

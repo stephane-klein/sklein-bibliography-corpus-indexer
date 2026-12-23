@@ -24,23 +24,39 @@ const CONFIG_NAME = "config.yaml";
 const TOC_RAW_NAME = "toc.raw.yaml";
 const OPENLIBRARY_NAME = "openlibrary.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const METADATA_CODE_VERSION = "2";
+const METADATA_CODE_VERSION = "3";
 const READERS = new Map([
     ["application/epub+zip", (bytes, { fileName }) => readEpubBook(bytes, { fileName })],
     ["application/pdf", (bytes, { fileName }) => readPdfBook(bytes, { fileName })],
 ]);
 
-async function lookupOpenLibraryForImport({ metadata, signal, importId }) {
+async function lookupOpenLibraryForImport({ metadata, signal, importRecord, stageRecord }) {
     try {
-        const lookup = await lookupOpenLibrary(metadata, { signal });
+        const lookup = await lookupOpenLibrary(metadata, {
+            signal,
+            attribution: {
+                userId: importRecord.owner_user_id ?? null,
+                importId: importRecord.id,
+                stageId: stageRecord?.id ?? null,
+            },
+        });
 
         if (lookup.status === "unavailable") {
-            logger.warn({ err: lookup.error, importId }, "Open Library lookup failed");
+            logger.warn({ err: lookup.error, importId: importRecord.id }, "Open Library lookup failed");
+        } else if (lookup.status === "ambiguous") {
+            logger.info(
+                { importId: importRecord.id, candidateCount: lookup.candidates?.length ?? 0 },
+                "Open Library match is ambiguous",
+            );
+        }
+
+        if (lookup.llm?.status === "error") {
+            logger.warn({ err: lookup.llm.error, importId: importRecord.id }, "Open Library LLM match failed");
         }
 
         return lookup;
     } catch (error) {
-        logger.warn({ err: error, importId }, "Open Library lookup failed");
+        logger.warn({ err: error, importId: importRecord.id }, "Open Library lookup failed");
 
         return {
             status: "unavailable",
@@ -50,7 +66,7 @@ async function lookupOpenLibraryForImport({ metadata, signal, importId }) {
     }
 }
 
-export async function runMetadataStage({ importRecord, checkpoint, signal }) {
+export async function runMetadataStage({ importRecord, stageRecord, checkpoint, signal }) {
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "metadata",
@@ -122,7 +138,8 @@ export async function runMetadataStage({ importRecord, checkpoint, signal }) {
                 isbn: book.metadata.isbn ?? "",
             },
             signal,
-            importId: importRecord.id,
+            importRecord,
+            stageRecord,
         });
         const metadata = mergeOpenLibraryMetadata({ ...book.metadata, title }, openLibrary);
         const titleSlug = importTitleSlug(title);
