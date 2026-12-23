@@ -50,7 +50,7 @@ const wrapLine = (line, width) => {
     return lines;
 };
 
-const wrapMarkdown = (markdown, width) => {
+export const wrapMarkdown = (markdown, width) => {
     if (!Number.isInteger(width) || width <= 0) return markdown;
 
     const output = [];

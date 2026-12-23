@@ -3,6 +3,7 @@ import { isImportStage } from "#lib/shared/import-stages.js";
 import { runChunksStage } from "./chunks-stage.js";
 import { runEmbeddingsStage } from "./embeddings-stage.js";
 import { runIndexStage } from "./index-stage.js";
+import { runMarkdownCleanStage } from "./markdown-clean-stage.js";
 import { runMarkdownStage } from "./markdown-stage.js";
 import { runMetadataStage } from "./metadata-stage.js";
 import { runTocReviewStage } from "./toc-review-stage.js";
@@ -11,6 +12,7 @@ const STAGE_HANDLERS = {
     metadata: runMetadataStage,
     toc_review: runTocReviewStage,
     markdown: runMarkdownStage,
+    markdown_clean: runMarkdownCleanStage,
     chunks: runChunksStage,
     embeddings: runEmbeddingsStage,
     index: runIndexStage,

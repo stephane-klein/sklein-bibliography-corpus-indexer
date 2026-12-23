@@ -43,8 +43,11 @@ books/
   succeeded, otherwise reads `toc.raw.yaml` from `metadata`. It writes its own
   `toc.yaml` copy, the Markdown files under `markdown/`, and their images under
   `markdown/images/`.
-- The `chunks` stage writes one `.md.yaml` sidecar next to each included
-  Markdown file.
+- The `markdown_clean` stage writes cleaned `markdown/<file>.md` files and
+  `clean-report.yaml`.
+- The `chunks` stage reads the cleaned Markdown files when `markdown_clean`
+  succeeded, otherwise the raw `markdown` files. It writes one `.md.yaml`
+  sidecar next to each included Markdown file.
 - The `embeddings` stage writes the `.md.embeddings.bin` files, completed
   sidecars and one cached JSON result per embedding batch under `batches/`.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and

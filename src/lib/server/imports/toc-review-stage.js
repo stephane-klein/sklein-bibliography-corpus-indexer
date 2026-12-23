@@ -10,6 +10,7 @@ import {
     waitForBatchJob,
 } from "#lib/server/llm.js";
 import { buildImportStageCache, importObjectExists, readImportObjectText, writeImportObjectText } from "./cache.js";
+import { parseLlmCacheEntry } from "./llm-cache.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
@@ -34,31 +35,6 @@ function readReviewedToc(document) {
     }
 
     return document.toc;
-}
-
-function parseLlmCacheEntry(text, { config, requestHash }) {
-    let entry;
-
-    try {
-        entry = JSON.parse(text);
-    } catch (error) {
-        throw new Error(`Cached LLM response is not valid JSON: ${error.message}`, { cause: error });
-    }
-
-    if (
-        !entry ||
-        entry.provider !== config.provider ||
-        entry.model !== config.model ||
-        entry.reasoning_effort !== config.reasoning_effort ||
-        entry.request_hash !== requestHash ||
-        !entry.content ||
-        typeof entry.content !== "object" ||
-        Array.isArray(entry.content)
-    ) {
-        throw new Error("Cached LLM response does not match this request");
-    }
-
-    return entry;
 }
 
 function readBatchJobRecord(text, requestHash) {

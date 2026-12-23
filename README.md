@@ -369,7 +369,7 @@ variable is unset or empty.
     URL. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY` — provider API
     key. No default; the embedding endpoints fail without it.
-- **LLM table-of-contents review**
+- **LLM review and Markdown cleanup**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_PROVIDER` — LLM provider. Only
     `mistral` is supported. Default `mistral`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_MODEL` — review model. Default
@@ -386,7 +386,8 @@ variable is unset or empty.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BATCH_TIMEOUT_SECONDS` — maximum
     wait for one batch job, in seconds. Default `3600`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` — provider API key. No
-    default; the `toc_review` import stage fails without it.
+    default; the `toc_review` and `markdown_clean` import stages fail without
+    it.
 - **MCP read-only server**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_READONLY_POSTGRES_PASSWORD` —
     password of the reader role. No default; the endpoint returns 503 when it is

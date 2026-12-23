@@ -98,6 +98,9 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   job is pending.
 - `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
   under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
+- `markdown_clean` writes cleaned `markdown/<file>.md` files and
+  `clean-report.yaml`. Each Markdown file is a parent task and each LLM batch is
+  a child task in `import_tasks`.
 - `chunks` writes one `markdown/<file>.md.yaml` sidecar per included Markdown
   file. Each sidecar follows the CLI schema 2 and one `import_tasks` row tracks
   it.
@@ -222,15 +225,51 @@ are read from the archive; PDF image XObjects with plain grayscale, RGB or RGBA
 pixels are encoded as PNG and attached to their page. Each output file is
 cached and tracked by one `import_tasks` row. A cached file is reused without
 being rewritten.
-While `markdown_clean` has no handler, the stage scheduler
-marks it `skipped` with `result.reason = handler_not_available` and the
-worker continues to `chunks`.
+
+## Markdown clean stage
+
+The `markdown_clean` stage is handled by
+`src/lib/server/imports/markdown-clean-stage.js`. It reads the Markdown files
+from the completed `markdown` stage cache and writes cleaned copies under
+`markdown/` in its own cache, plus `clean-report.yaml`. Only plain prose
+paragraphs are sent to the LLM. Headings, lists, blockquotes, tables, fenced
+code, footnote definitions, images and paragraphs with hard line breaks stay
+unchanged. Soft-wrapped lines are joined with spaces for the model, and a
+changed paragraph is wrapped again with `max_line_length`.
+
+The prompt `markdown-clean-v1` asks for strict JSON schema output with an
+`edits` list. Each edit carries a 1-based batch paragraph number, an exact
+`before` substring and an `after` replacement. The local validator rejects an
+edit when the paragraph is out of range, the replacement is empty or
+multiline, the length delta exceeds 12 characters, `before` does not occur
+exactly once, digits or sentence count change without an accepted OCR context,
+or the Markdown syntax structure changes. Rejected edits stay unchanged and
+are recorded in the report; an invalid overall LLM response fails the stage.
+Applied and rejected examples are capped in the report.
+
+LLM responses use the shared `cache/llm/...` cache and the same Mistral
+provider, model, `reasoning_effort` and JSON chunk parser as `toc_review`. Each
+LLM batch records one `cost_entries` row with `origin = import`,
+`operation = markdown_clean`, the import and stage ids and the `list_price`
+basis. A cached response records no new cost. The stage uses the synchronous
+Mistral API for now; batch mode for `markdown_clean` is left for iteration 8.
+Its cache key includes the `markdown` stage key, provider, model,
+`reasoning_effort` and prompt version.
+
+Each Markdown file has one parent `import_tasks` row; each LLM batch is a child
+row with its paragraph count, applied and rejected edits, tokens and cost. A
+stage cache hit reuses the cleaned files and report without a provider call.
+The result lists the provider, model, reasoning effort, prompt version, files,
+paragraphs, batches, edits applied and rejected, LLM cache hits, `cache_hit`,
+tokens, cost and the `markdown/` and `clean-report.yaml` artifacts.
 
 ## Chunks stage
 
 The `chunks` stage is handled by `src/lib/server/imports/chunks-stage.js`. It
-loads `config.yaml` from the metadata cache and the Markdown files from the
-markdown cache, builds the same book tree as the CLI and skips `config.exclude`
+loads `config.yaml` from the metadata cache and reads the Markdown files from
+the `markdown_clean` cache when that stage succeeded, otherwise from the
+`markdown` cache. It includes the selected `markdown_clean` cache key in its
+own options. It builds the same book tree as the CLI and skips `config.exclude`
 files. It chunks each included file with the ported CLI algorithm and writes
 one `.md.yaml` sidecar with manifest schema version 2. The sidecar manifest
 contains the source file, content hash, tokenizer, chunk limit, splitter and
@@ -256,12 +295,17 @@ binary file and a completed sidecar.
 The `index` stage is handled by `src/lib/server/imports/index-stage.js`. It
 reads the metadata, markdown, chunks and embeddings caches, builds the root and
 child nodes with the shared book tree rules, and validates every chunk sync
-request before changing the application data. It streams the uploaded source
-file into the sources bucket under `books/<root_slug>/<file>` (skipping the copy
-when the target already has the same checksum and size), replaces the final
-folder `books/<root_slug>/` in the imports bucket from the stage caches, then
-syncs nodes, chunks and the `content_node_source_files` row in one PostgreSQL
-transaction through the shared modules used by the admin sync routes. All nodes, chunks and vectors are written together;
+request before changing the application data. It reads the cleaned Markdown
+files when `markdown_clean` succeeded, otherwise the raw Markdown files. It
+streams the uploaded source file into the sources bucket under
+`books/<root_slug>/<file>` (skipping the copy when the target already has the
+same checksum and size), replaces the final folder `books/<root_slug>/` in the
+imports bucket from the stage caches, then syncs nodes, chunks and the
+`content_node_source_files` row in one PostgreSQL transaction through the
+shared modules used by the admin sync routes. The published folder takes
+`toc.yaml` and `markdown/images/` from the `markdown` cache, Markdown files
+from `markdown_clean` when it succeeded or from `markdown` otherwise, and
+embedding files from the `embeddings` cache. All nodes, chunks and vectors are written together;
 the stage only succeeds after that commit. The SQL completion transition then
 marks the import succeeded and enqueues one `bm25.reindex` job for this import.
 The job handler calls the same `reindexBm25()` function as the synchronous

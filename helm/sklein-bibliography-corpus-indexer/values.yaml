@@ -233,10 +233,11 @@ embedding:
   baseUrl: ""
   apiKey: ""
 
-# LLM review of imported tables of contents. Mistral 5 Nano is the default
-# model. reasoningEffort must be low, high or max for mistral-5-nano. The API
-# key is only used when secrets.existingSecret is not set; otherwise the Secret
-# must expose SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY.
+# LLM review of imported tables of contents and Markdown cleanup. Mistral 5
+# Nano is the default model. reasoningEffort must be low, high or max for
+# mistral-5-nano. The API key is only used when secrets.existingSecret is not
+# set; otherwise the Secret must expose
+# SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY.
 llm:
   provider: mistral
   model: mistral-5-nano

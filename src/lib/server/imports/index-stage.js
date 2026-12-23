@@ -16,9 +16,10 @@ import { hashEmbeddingInputs } from "./embedding-inputs.js";
 import { decodeEmbeddingsFile } from "./embeddings-file.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown-files.js";
 import { parseYaml } from "./metadata.js";
+import { selectMarkdownSource } from "./markdown-source.js";
 import { SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
 import { copyImportSourceToSources } from "./source-copy.js";
-import { loadSucceededImportStage } from "./stage-inputs.js";
+import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { sql } from "#lib/server/pg.js";
 
 const INDEX_CODE_VERSION = "1";
@@ -221,26 +222,48 @@ async function loadEmbeddingRecords({ embeddingsStage, documents, rootSlug }) {
     });
 }
 
-async function copyPrefix({ fromPrefix, toPrefix }) {
+async function copyPrefix({ fromPrefix, toPrefix, filter = () => true }) {
     const keys = await listImportObjectKeys({ prefix: fromPrefix });
+    let copied = 0;
 
     for (const fromKey of keys) {
         const relative = fromKey.slice(fromPrefix.length);
 
-        if (!relative) continue;
+        if (!relative || !filter(relative)) continue;
 
         await copyImportObject(fromKey, `${toPrefix}${relative}`);
+        copied += 1;
     }
 
-    return keys.length;
+    return copied;
 }
 
-async function publishBook({ metadataStage, markdownStage, embeddingsStage, rootSlug }) {
+async function publishBook({
+    metadataStage,
+    markdownStage,
+    markdownCleanStage,
+    markdownCleaned,
+    embeddingsStage,
+    rootSlug,
+}) {
     const targetPrefix = `books/${rootSlug}/`;
 
     await deleteImportObjects({ prefix: targetPrefix });
     const metadataCount = await copyPrefix({ fromPrefix: metadataStage.artifact_prefix, toPrefix: targetPrefix });
-    const markdownCount = await copyPrefix({ fromPrefix: markdownStage.artifact_prefix, toPrefix: targetPrefix });
+    const markdownCount = await copyPrefix({
+        fromPrefix: markdownStage.artifact_prefix,
+        toPrefix: targetPrefix,
+        filter: (relative) =>
+            relative === "toc.yaml" ||
+            relative.startsWith("markdown/images/") ||
+            (!markdownCleaned && relative.startsWith("markdown/") && relative.endsWith(".md")),
+    });
+    const cleanMarkdownCount = markdownCleaned
+        ? await copyPrefix({
+              fromPrefix: `${markdownCleanStage.artifact_prefix}markdown/`,
+              toPrefix: `${targetPrefix}markdown/`,
+          })
+        : 0;
     const embeddingsCount = await copyPrefix({
         fromPrefix: `${embeddingsStage.artifact_prefix}markdown/`,
         toPrefix: `${targetPrefix}markdown/`,
@@ -248,17 +271,20 @@ async function publishBook({ metadataStage, markdownStage, embeddingsStage, root
 
     return {
         prefix: targetPrefix,
-        objects: metadataCount + markdownCount + embeddingsCount,
+        objects: metadataCount + markdownCount + cleanMarkdownCount + embeddingsCount,
     };
 }
 
 export async function runIndexStage({ importRecord, checkpoint }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
     const markdownStage = await loadSucceededImportStage(importRecord.id, "markdown");
+    const markdownCleanStage = await loadImportStage(importRecord.id, "markdown_clean");
+    const markdownSource = selectMarkdownSource({ markdownStage, markdownCleanStage });
+    const markdownCleaned = markdownSource.cleaned;
     const chunksStage = await loadSucceededImportStage(importRecord.id, "chunks");
     const embeddingsStage = await loadSucceededImportStage(importRecord.id, "embeddings");
     const config = parseYaml(await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`));
-    const files = await loadMarkdownFiles(markdownStage.artifact_prefix);
+    const files = await loadMarkdownFiles(markdownSource.prefix);
     const documents = buildBookDocuments({ config, files });
     const embeddingRecords = await loadEmbeddingRecords({
         embeddingsStage,
@@ -273,6 +299,7 @@ export async function runIndexStage({ importRecord, checkpoint }) {
         options: {
             metadata_cache_key: metadataStage.cache_key,
             markdown_cache_key: markdownStage.cache_key,
+            markdown_clean_cache_key: markdownSource.cacheKey,
             chunks_cache_key: chunksStage.cache_key,
             embeddings_cache_key: embeddingsStage.cache_key,
         },
@@ -291,6 +318,8 @@ export async function runIndexStage({ importRecord, checkpoint }) {
     const published = await publishBook({
         metadataStage,
         markdownStage,
+        markdownCleanStage,
+        markdownCleaned,
         embeddingsStage,
         rootSlug: config.slug,
     });

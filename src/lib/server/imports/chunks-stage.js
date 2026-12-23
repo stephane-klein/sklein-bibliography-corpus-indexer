@@ -2,8 +2,9 @@ import { buildImportStageCache, listImportObjectKeys, readImportObjectText, writ
 import { buildBookDocuments, loadMarkdownFiles } from "./book-files.js";
 import { MAX_CHUNK_TOKENS, SPLITTER, TOKENIZER, chunkMarkdown } from "./chunking.js";
 import { parseYaml } from "./metadata.js";
+import { selectMarkdownSource } from "./markdown-source.js";
 import { contentHashOf, serializeSidecar, SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
-import { loadSucceededImportStage } from "./stage-inputs.js";
+import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
 const CHUNKS_CODE_VERSION = "1";
@@ -28,18 +29,24 @@ export function buildChunkDocument(document) {
 export async function runChunksStage({ importRecord, stageRecord, checkpoint }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
     const markdownStage = await loadSucceededImportStage(importRecord.id, "markdown");
+    const markdownCleanStage = await loadImportStage(importRecord.id, "markdown_clean");
+    const markdownSource = selectMarkdownSource({ markdownStage, markdownCleanStage });
+    const markdownCleaned = markdownSource.cleaned;
     const config = parseYaml(await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`));
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "chunks",
-        options: { markdown_cache_key: markdownStage.cache_key },
+        options: {
+            markdown_cache_key: markdownStage.cache_key,
+            markdown_clean_cache_key: markdownSource.cacheKey,
+        },
         codeVersion: CHUNKS_CODE_VERSION,
     });
 
     await checkpoint();
 
     const existingKeys = new Set(await listImportObjectKeys({ prefix: cache.artifactPrefix }));
-    const files = await loadMarkdownFiles(markdownStage.artifact_prefix);
+    const files = await loadMarkdownFiles(markdownSource.prefix);
     const documents = buildBookDocuments({ config, files });
     const taskResults = [];
     let chunkCount = 0;
@@ -88,6 +95,7 @@ export async function runChunksStage({ importRecord, stageRecord, checkpoint }) 
         tokenizer: TOKENIZER,
         max_chunk_tokens: MAX_CHUNK_TOKENS,
         splitter: SPLITTER,
+        markdown_cleaned: markdownCleaned,
         cache_hits: cacheHits,
         cache_hit: documents.length > 0 && cacheHits === documents.length,
         artifacts: ["markdown/"],
