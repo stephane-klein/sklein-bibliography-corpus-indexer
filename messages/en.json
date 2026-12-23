@@ -1281,5 +1281,8 @@
   "admin_costs_unknown_user": "Unknown account",
   "admin_costs_amount_unknown": "Unknown",
   "admin_costs_page_info": "Page {page} of {total}",
-  "admin_costs_pagination_label": "Cost lines pagination"
+  "admin_costs_pagination_label": "Cost lines pagination",
+  "admin_import_total_duration_label": "Total duration",
+  "admin_import_stage_duration_label": "Duration",
+  "admin_import_duration_in_progress": "in progress"
 }

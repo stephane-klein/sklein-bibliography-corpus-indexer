@@ -1281,5 +1281,8 @@
   "admin_costs_unknown_user": "Compte inconnu",
   "admin_costs_amount_unknown": "Inconnu",
   "admin_costs_page_info": "Page {page} sur {total}",
-  "admin_costs_pagination_label": "Pagination des lignes de coût"
+  "admin_costs_pagination_label": "Pagination des lignes de coût",
+  "admin_import_total_duration_label": "Durée totale",
+  "admin_import_stage_duration_label": "Durée",
+  "admin_import_duration_in_progress": "en cours"
 }

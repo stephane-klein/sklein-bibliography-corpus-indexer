@@ -365,7 +365,12 @@ and also check `locals.user.is_admin === true`.
   over `get_import_page_data`. The page shows the import identity, global error,
   the seven stages with nested task trees, cost totals and cost lines, and
   artifact download links. `get_import_page_data` returns `tasks` per stage,
-  `cost.lines`, `has_book` and the existing fields in one JSONB document.
+  `cost.lines`, `has_book` and the existing fields in one JSONB document. The
+  page shows the total import duration from `created_at` to `finished_at` (or
+  the current time while running), each stage duration from `started_at` to
+  `finished_at` (or the current time while running), and task durations when
+  their timestamps exist. Durations are computed from the existing timestamp
+  fields and need no database change.
 - `GET /admin/imports/<id>/artifacts/<stage>/<path>` streams a stage cache file
   or serves a directory as a ZIP archive generated with `fflate` (256 MiB
   limit). For the `index` stage, paths under `books/<root_slug>` resolve to the

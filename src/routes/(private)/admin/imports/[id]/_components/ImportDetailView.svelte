@@ -4,6 +4,7 @@
     import { m } from "#lib/paraglide/messages.js";
     import { formatFileSize } from "#lib/shared/format-file-size.js";
     import { formatUsd } from "#lib/shared/format-usd.js";
+    import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactUrl } from "#lib/shared/import-artifacts.js";
     import { confirmImport, deleteBookForm, pauseImport, rerunImport, resumeImport } from "./import.remote.js";
@@ -67,6 +68,40 @@
         return Number.isNaN(date.getTime()) ? "—" : dateTimeFormatter.format(date);
     }
 
+    function durationText(startValue, endValue = null) {
+        const seconds = elapsedSeconds(startValue, endValue);
+
+        return seconds === null ? "—" : formatElapsedDuration(seconds);
+    }
+
+    function importDurationText() {
+        return durationText(importRecord.created_at, importRecord.finished_at ?? null);
+    }
+
+    function importDurationInProgress() {
+        return importRecord.state === "running" && !importRecord.finished_at;
+    }
+
+    function stageDurationText(stage) {
+        if (!stage.started_at) return "—";
+        if (stage.finished_at) return durationText(stage.started_at, stage.finished_at);
+        if (stage.state === "running") return durationText(stage.started_at, null);
+
+        return "—";
+    }
+
+    function stageDurationInProgress(stage) {
+        return stage.state === "running" && Boolean(stage.started_at) && !stage.finished_at;
+    }
+
+    function taskDurationText(task) {
+        if (!task.started_at) return null;
+        if (task.finished_at) return durationText(task.started_at, task.finished_at);
+        if (task.state === "running") return durationText(task.started_at, null);
+
+        return null;
+    }
+
     function artifactHref(stage, artifact) {
         return importArtifactUrl({ importId: document.import.id, stage, artifact });
     }
@@ -105,6 +140,7 @@
 {#snippet taskTree(tasks)}
     <ul class="ml-3 mt-1 flex list-none flex-col gap-1 border-l border-gray-200 pl-3">
         {#each tasks as task (task.id)}
+            {@const taskDuration = taskDurationText(task)}
             <li>
                 <div class="flex flex-wrap items-baseline gap-2">
                     <span
@@ -115,6 +151,11 @@
                         {stateLabel(task.state)}
                     </span>
                     <span class="text-xs text-gray-800">{task.title}</span>
+                    {#if taskDuration !== null}
+                        <span class="ml-auto whitespace-nowrap text-[11px] tabular-nums text-gray-500">
+                            {taskDuration}
+                        </span>
+                    {/if}
                 </div>
                 {#if task.error}
                     <div
@@ -256,6 +297,19 @@
             <dd class="mt-0.5 text-xs text-gray-800">{formatDateTime(importRecord.finished_at)}</dd>
         </div>
     {/if}
+    <div class="min-w-0">
+        <dt class="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+            {m.admin_import_total_duration_label()}
+        </dt>
+        <dd class="mt-0.5 text-base font-bold tabular-nums text-blue-700">
+            {importDurationText()}
+            {#if importDurationInProgress()}
+                <span class="ml-1 text-[11px] font-medium text-blue-600">
+                    {m.admin_import_duration_in_progress()}
+                </span>
+            {/if}
+        </dd>
+    </div>
     {#if importRecord.pause_at_stage}
         <div>
             <dt class="text-[10px] font-bold uppercase tracking-wider text-gray-500">
@@ -505,17 +559,43 @@
     <ol class="flex list-none flex-col gap-2.5 p-0">
         {#each document.stages as stage (stage.id)}
             {@const artifacts = stageArtifacts(stage)}
+            {@const duration = stageDurationText(stage)}
+            {@const durationInProgress = stageDurationInProgress(stage)}
             <li class="rounded-sm border border-gray-200 bg-white px-3 py-2.5">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 class="text-sm font-bold text-gray-900">
                         {stage.position}. {stageLabel(stage.stage)}
                         <code class="ml-1 text-[11px] font-normal text-gray-500">{stage.stage}</code>
                     </h3>
-                    <span
-                        class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold {stateClass(stage.state)}"
-                    >
-                        {stateLabel(stage.state)}
-                    </span>
+                    <div class="flex flex-wrap items-center justify-end gap-2">
+                        <span
+                            class="inline-flex items-baseline gap-1 rounded-sm border px-1.5 py-0.5 text-[11px] tabular-nums {duration ===
+                            '—'
+                                ? 'border-gray-200 bg-gray-50 text-gray-400'
+                                : 'border-blue-200 bg-blue-50 text-blue-700'}"
+                        >
+                            <span
+                                class="text-[9px] font-bold uppercase tracking-wider {duration === '—'
+                                    ? 'text-gray-400'
+                                    : 'text-blue-600'}"
+                            >
+                                {m.admin_import_stage_duration_label()}
+                            </span>
+                            <strong class="font-semibold">{duration}</strong>
+                            {#if durationInProgress}
+                                <span class="text-[10px] font-medium text-blue-600">
+                                    {m.admin_import_duration_in_progress()}
+                                </span>
+                            {/if}
+                        </span>
+                        <span
+                            class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold {stateClass(
+                                stage.state,
+                            )}"
+                        >
+                            {stateLabel(stage.state)}
+                        </span>
+                    </div>
                 </div>
 
                 {#if stage.started_at || stage.finished_at}
