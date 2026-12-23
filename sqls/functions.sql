@@ -6197,4 +6197,230 @@ $$;
 COMMENT ON FUNCTION get_import_page_data(BIGINT)
     IS 'Returns one import as a JSONB document with import fields, stages ordered by position with nested import_tasks trees, cost totals and cost lines from cost_entries, has_book for the root content node and has_active_job. Bigint ids are text and dates are ISO 8601 UTC. Returns NULL when the import does not exist.';
 
+-- One JSONB document for /admin/costs/ with all-time totals, breakdowns and
+-- one page of detailed lines. Amounts stay NULL when a provider call had no
+-- configured price; totals add known amounts only and count unknown entries.
+CREATE OR REPLACE FUNCTION get_costs_page_data(
+    _limit integer DEFAULT 50,
+    _offset integer DEFAULT 0
+) RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH bounds AS (
+        SELECT
+            GREATEST(1, LEAST(COALESCE(_limit, 50), 100)) AS limit_rows,
+            GREATEST(COALESCE(_offset, 0), 0) AS offset_rows
+    ),
+    totals AS (
+        SELECT
+            COALESCE(sum(amount_usd), 0)::float8 AS total_amount_usd,
+            count(*)::int AS entries,
+            count(*) FILTER (WHERE amount_usd IS NULL)::int AS unknown_entries
+        FROM cost_entries
+    ),
+    daily_groups AS (
+        SELECT
+            (created_at AT TIME ZONE 'Europe/Paris')::date AS day,
+            COALESCE(sum(amount_usd), 0)::float8 AS total_amount_usd,
+            count(*)::int AS entries,
+            count(*) FILTER (WHERE amount_usd IS NULL)::int AS unknown_entries
+        FROM cost_entries
+        GROUP BY (created_at AT TIME ZONE 'Europe/Paris')::date
+    ),
+    daily_json AS (
+        SELECT COALESCE(
+            jsonb_agg(
+                jsonb_build_object(
+                    'day', to_char(d.day, 'YYYY-MM-DD'),
+                    'amount_usd', d.total_amount_usd,
+                    'entries', d.entries,
+                    'unknown_entries', d.unknown_entries
+                )
+                ORDER BY d.day
+            ),
+            '[]'::jsonb
+        ) AS data
+        FROM daily_groups d
+    ),
+    model_groups AS (
+        SELECT
+            provider,
+            model,
+            billing_basis,
+            COALESCE(sum(amount_usd), 0)::float8 AS total_amount_usd,
+            count(*)::int AS entries,
+            count(*) FILTER (WHERE amount_usd IS NULL)::int AS unknown_entries,
+            COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
+            COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
+            COALESCE(sum(cached_input_tokens), 0)::bigint AS cached_input_tokens
+        FROM cost_entries
+        GROUP BY provider, model, billing_basis
+    ),
+    models_json AS (
+        SELECT COALESCE(
+            jsonb_agg(
+                jsonb_build_object(
+                    'provider', m.provider,
+                    'model', m.model,
+                    'billing_basis', m.billing_basis,
+                    'amount_usd', m.total_amount_usd,
+                    'entries', m.entries,
+                    'unknown_entries', m.unknown_entries,
+                    'input_tokens', m.input_tokens,
+                    'output_tokens', m.output_tokens,
+                    'cached_input_tokens', m.cached_input_tokens
+                )
+                ORDER BY m.total_amount_usd DESC, m.provider, m.model, m.billing_basis
+            ),
+            '[]'::jsonb
+        ) AS data
+        FROM model_groups m
+    ),
+    import_groups AS (
+        SELECT
+            c.import_id,
+            i.title,
+            i.root_slug,
+            COALESCE(sum(c.amount_usd), 0)::float8 AS total_amount_usd,
+            count(*)::int AS entries,
+            count(*) FILTER (WHERE c.amount_usd IS NULL)::int AS unknown_entries
+        FROM cost_entries c
+        LEFT JOIN imports i ON i.id = c.import_id
+        GROUP BY c.import_id, i.title, i.root_slug
+    ),
+    imports_json AS (
+        SELECT COALESCE(
+            jsonb_agg(
+                jsonb_build_object(
+                    'import_id', CASE
+                        WHEN g.import_id IS NULL THEN NULL
+                        ELSE g.import_id::text
+                    END,
+                    'title', g.title,
+                    'root_slug', g.root_slug,
+                    'amount_usd', g.total_amount_usd,
+                    'entries', g.entries,
+                    'unknown_entries', g.unknown_entries
+                )
+                ORDER BY g.total_amount_usd DESC, g.import_id NULLS LAST
+            ),
+            '[]'::jsonb
+        ) AS data
+        FROM import_groups g
+    ),
+    user_groups AS (
+        SELECT
+            c.user_id,
+            u.email,
+            u.display_name,
+            COALESCE(sum(c.amount_usd), 0)::float8 AS total_amount_usd,
+            count(*)::int AS entries,
+            count(*) FILTER (WHERE c.amount_usd IS NULL)::int AS unknown_entries
+        FROM cost_entries c
+        LEFT JOIN users u ON u.id = c.user_id
+        GROUP BY c.user_id, u.email, u.display_name
+    ),
+    users_json AS (
+        SELECT COALESCE(
+            jsonb_agg(
+                jsonb_build_object(
+                    'user_id', g.user_id,
+                    'email', g.email,
+                    'display_name', g.display_name,
+                    'amount_usd', g.total_amount_usd,
+                    'entries', g.entries,
+                    'unknown_entries', g.unknown_entries
+                )
+                ORDER BY g.total_amount_usd DESC, g.user_id NULLS LAST
+            ),
+            '[]'::jsonb
+        ) AS data
+        FROM user_groups g
+    ),
+    lines_total AS (
+        SELECT count(*)::int AS total
+        FROM cost_entries
+    ),
+    line_page AS (
+        SELECT
+            c.id,
+            c.created_at,
+            c.user_id,
+            u.email,
+            u.display_name,
+            c.import_id,
+            i.title AS import_title,
+            i.root_slug,
+            cs.stage,
+            c.origin,
+            c.operation,
+            c.provider,
+            c.model,
+            c.billing_basis,
+            c.input_tokens,
+            c.output_tokens,
+            c.cached_input_tokens,
+            c.amount_usd
+        FROM cost_entries c
+        LEFT JOIN users u ON u.id = c.user_id
+        LEFT JOIN imports i ON i.id = c.import_id
+        LEFT JOIN import_stages cs ON cs.id = c.stage_id
+        ORDER BY c.created_at DESC, c.id DESC
+        LIMIT (SELECT limit_rows FROM bounds)
+        OFFSET (SELECT offset_rows FROM bounds)
+    ),
+    lines_json AS (
+        SELECT COALESCE(
+            jsonb_agg(
+                jsonb_build_object(
+                    'id', l.id::text,
+                    'created_at', to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'user_id', l.user_id,
+                    'email', l.email,
+                    'display_name', l.display_name,
+                    'import_id', CASE
+                        WHEN l.import_id IS NULL THEN NULL
+                        ELSE l.import_id::text
+                    END,
+                    'import_title', l.import_title,
+                    'root_slug', l.root_slug,
+                    'stage', l.stage,
+                    'origin', l.origin,
+                    'operation', l.operation,
+                    'provider', l.provider,
+                    'model', l.model,
+                    'billing_basis', l.billing_basis,
+                    'input_tokens', l.input_tokens,
+                    'output_tokens', l.output_tokens,
+                    'cached_input_tokens', l.cached_input_tokens,
+                    'amount_usd', l.amount_usd
+                )
+                ORDER BY l.created_at DESC, l.id DESC
+            ),
+            '[]'::jsonb
+        ) AS data
+        FROM line_page l
+    )
+    SELECT jsonb_build_object(
+        'totals', (
+            SELECT jsonb_build_object(
+                'amount_usd', t.total_amount_usd,
+                'entries', t.entries,
+                'unknown_entries', t.unknown_entries
+            )
+            FROM totals t
+        ),
+        'daily', (SELECT data FROM daily_json),
+        'models', (SELECT data FROM models_json),
+        'imports', (SELECT data FROM imports_json),
+        'users', (SELECT data FROM users_json),
+        'lines', (SELECT data FROM lines_json),
+        'lines_total', (SELECT total FROM lines_total)
+    );
+$$;
+
+COMMENT ON FUNCTION get_costs_page_data(integer, integer)
+    IS 'Returns one JSONB document for /admin/costs/: all-time cost totals from cost_entries, daily totals grouped in Europe/Paris, totals by provider/model/billing_basis, by import and by user, plus one page of detailed lines ordered newest first. Known amounts are summed and unknown amounts are counted separately. _limit is clamped to 1..100 and _offset to >= 0. Bigint ids are text and dates are ISO 8601 UTC.';
+
 

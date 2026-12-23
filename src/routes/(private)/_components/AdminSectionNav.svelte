@@ -13,6 +13,7 @@
         },
         { href: "/admin/activity", label: m.nav_activity() },
         { href: "/admin/imports", label: m.nav_imports() },
+        { href: "/admin/costs", label: m.nav_costs() },
     ]);
 </script>
 
