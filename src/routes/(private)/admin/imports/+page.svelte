@@ -3,6 +3,7 @@
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { m } from "#lib/paraglide/messages.js";
     import { formatDate } from "#lib/shared/format-date.js";
+    import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { formatFileSize } from "#lib/shared/format-file-size.js";
     import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
     import { getImports } from "./_components/imports.remote.js";
@@ -61,6 +62,16 @@
 
     function stageLabel(stage) {
         return m[STAGE_KEYS[stage] ?? "admin_import_stage_metadata"]();
+    }
+
+    function durationText(item) {
+        const seconds = elapsedSeconds(item.created_at, item.finished_at ?? null);
+
+        return seconds === null ? "—" : formatElapsedDuration(seconds);
+    }
+
+    function durationInProgress(item) {
+        return item.state === "running" && !item.finished_at;
     }
 
     function onFileChange(event) {
@@ -401,7 +412,7 @@
                 {m.admin_imports_total({ count: imports.current.total })}
             </p>
             <div class="overflow-x-auto">
-                <table class="w-full min-w-[640px] border-collapse text-sm">
+                <table class="w-full min-w-[760px] border-collapse text-sm">
                     <caption class="sr-only">{m.admin_imports_list_title()}</caption>
                     <thead>
                         <tr>
@@ -422,6 +433,12 @@
                                 scope="col"
                             >
                                 {m.admin_imports_column_progress()}
+                            </th>
+                            <th
+                                class="w-32 border-b border-gray-300 pb-1.5 pr-3 text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"
+                                scope="col"
+                            >
+                                {m.admin_imports_column_duration()}
                             </th>
                             <th
                                 class="w-32 border-b border-gray-300 pb-1.5 pr-2 text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"
@@ -476,6 +493,16 @@
                                             total: item.stages_total,
                                         })}
                                     </span>
+                                </td>
+                                <td class="border-b border-gray-200 py-2.5 pr-3">
+                                    <span class="block font-semibold tabular-nums text-blue-700">
+                                        {durationText(item)}
+                                    </span>
+                                    {#if durationInProgress(item)}
+                                        <span class="mt-0.5 block text-xs text-blue-600">
+                                            {m.admin_import_duration_in_progress()}
+                                        </span>
+                                    {/if}
                                 </td>
                                 <td class="border-b border-gray-200 py-2.5 pr-2 text-xs text-gray-600">
                                     {formatDate(item.created_at, locale)}

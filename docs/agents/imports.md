@@ -353,7 +353,8 @@ and also check `locals.user.is_admin === true`.
 
 - `/admin/imports/` uses `getImports` with `query.live` (two-second poll) over
   `get_imports_page_data`. It lists the latest 50 imports with state, stage
-  progress and creation date.
+  progress, total duration from `created_at` to `finished_at` (or now while
+  running) and creation date.
 - The upload form sends the raw EPUB or PDF with `XMLHttpRequest` to
   `POST /admin/imports/upload`, so the browser reports upload progress. The
   route requires a signed-in administrator session and calls the same streaming

@@ -1159,6 +1159,7 @@
   "admin_imports_column_import": "Import",
   "admin_imports_column_state": "État",
   "admin_imports_column_progress": "Progression",
+  "admin_imports_column_duration": "Durée",
   "admin_imports_column_created": "Créé le",
   "admin_imports_stages_progress": "{done} / {total} étapes",
   "admin_imports_deleted": "Livre supprimé",
