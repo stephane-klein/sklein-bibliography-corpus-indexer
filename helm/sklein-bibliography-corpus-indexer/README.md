@@ -70,9 +70,41 @@ Never enable the seed in production.
 ### Job worker
 
 The chart sets `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE` on the web
-container. The default `worker.mode` is `in-process`, so the web pod also runs
-the PostgreSQL job queue worker. Set `worker.mode` to an empty string to disable
+container from `worker.mode`. The default `in-process` runs the PostgreSQL job
+queue worker in the web pod. Set `worker.mode` to an empty string to disable
 it.
+
+To run the worker in its own pod, enable the optional worker Deployment:
+
+```yaml
+worker:
+  deployment:
+    enabled: true
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+```
+
+When `worker.deployment.enabled` is true, the chart renders a separate
+`<release>-worker` Deployment. It runs `/entrypoint.sh worker` with the same
+image and environment as the web container, so the migrations run before the
+worker starts. The chart sets the web container worker mode to an empty string
+so the web pod does not run a second worker. Worker pods use their own
+`app.kubernetes.io/name` label so the web Service and web ReplicaSet do not
+select them.
+
+The worker has no HTTP port or probes. Its
+`worker.deployment.terminationGracePeriodSeconds` defaults to 45 seconds to let
+the worker stop its current job. `worker.deployment.nodeSelector`,
+`worker.deployment.tolerations` and `worker.deployment.affinity` control its
+scheduling. Several workers can run at once by raising
+`worker.deployment.replicas`; the PostgreSQL queue claims jobs with
+`FOR UPDATE SKIP LOCKED`.
 
 ### RustFS object storage
 

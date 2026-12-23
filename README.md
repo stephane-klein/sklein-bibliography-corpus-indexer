@@ -439,7 +439,10 @@ The web process starts no worker by default. The Helm chart sets `worker.mode` t
 `in-process`, so the deployed web pod runs the worker. Outside the chart, set
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE=in-process` on the web process.
 For a separate worker, run `pnpm worker` in development or `entrypoint.sh worker`
-in production. In development, `pitchfork start worker` starts the same daemon.
+in production. The Helm chart can run it in a dedicated optional Deployment with
+`worker.deployment.enabled=true`; see the
+[chart README](helm/sklein-bibliography-corpus-indexer/README.md#job-worker). In
+development, `pitchfork start worker` starts the same daemon.
 
 Handlers are declared in `src/lib/server/jobs/handlers.js` and cron schedules in
 `src/lib/server/jobs/schedules.js`. The `stats.daily` schedule records yesterday's

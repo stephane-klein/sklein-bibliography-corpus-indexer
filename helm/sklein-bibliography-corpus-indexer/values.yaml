@@ -38,8 +38,24 @@ consent:
 
 # Job worker. `in-process` starts the worker inside the web process. Leave
 # empty to start no worker in the web process.
+# When deployment.enabled is true, a dedicated worker Deployment runs the
+# worker and the web container receives an empty worker mode.
 worker:
   mode: in-process
+  deployment:
+    enabled: false
+    replicas: 1
+    terminationGracePeriodSeconds: 45
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
 
 app:
   image:
