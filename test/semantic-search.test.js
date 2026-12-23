@@ -97,3 +97,22 @@ test("builds an absolute citation url with an optional chunk anchor", () => {
     assert.equal(citationUrl({ origin: null, nanoid: "abc", chunkIndex: 7 }), null);
     assert.equal(citationUrl({ origin: "https://bibliography.test", nanoid: null }), null);
 });
+
+test("maps quotation metadata from the best chunk", () => {
+    const result = toSemanticResult({
+        id: 86,
+        nanoid: "jkl",
+        title: "Book",
+        authors: ["Bernard Stiegler"],
+        bestChunk: {
+            heading_path: "Volume 1 > AVANT-PROPOS",
+            chunk_index: 4,
+            quote_kind: "exergue",
+            quote_attribution: "Joë BOUSQUET",
+            content: "Il y a une nuit dans la nuit. — Joë BOUSQUET",
+        },
+    });
+
+    assert.equal(result.quote_kind, "exergue");
+    assert.equal(result.quote_attribution, "Joë BOUSQUET");
+});

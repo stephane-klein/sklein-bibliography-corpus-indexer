@@ -15,13 +15,13 @@ import { serializeSidecar, SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
-export const EMBEDDING_INPUT_FORMAT = "heading_path_text_v1";
+export const EMBEDDING_INPUT_FORMAT = "heading_path_quote_text_v2";
 export const EMBEDDING_INPUT_TYPE = "document";
 export const EMBEDDING_STRATEGY = "standard";
 const COST_BASIS = "list_price";
 const MAX_TEXTS_PER_REQUEST = 128;
 const MAX_CHARS_PER_REQUEST = 200_000;
-const EMBEDDINGS_CODE_VERSION = "1";
+const EMBEDDINGS_CODE_VERSION = "2";
 
 export function splitEmbeddingTexts(texts) {
     const batches = [];

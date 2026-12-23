@@ -21,14 +21,29 @@ const embeddingVector = pipe(
     check((values) => values.every((value) => Number.isFinite(value)), "must contain finite numbers"),
 );
 
-const chunkSchema = object({
-    chunk_index: pipe(number(), integer(), minValue(0)),
-    heading_path: pipe(string(), minLength(1)),
-    start_seconds: optional(nullable(pipe(number(), integer(), minValue(0)))),
-    content: pipe(string(), minLength(1)),
-    content_token_count: pipe(number(), integer(), minValue(0)),
-    embedding: embeddingVector,
-});
+const quoteKind = picklist(["exergue", "citation"]);
+const quoteAttribution = pipe(
+    string(),
+    minLength(1),
+    check((value) => value.trim().length > 0, "must not be blank"),
+);
+
+const chunkSchema = pipe(
+    object({
+        chunk_index: pipe(number(), integer(), minValue(0)),
+        heading_path: pipe(string(), minLength(1)),
+        start_seconds: optional(nullable(pipe(number(), integer(), minValue(0)))),
+        quote_kind: optional(nullable(quoteKind)),
+        quote_attribution: optional(nullable(quoteAttribution)),
+        content: pipe(string(), minLength(1)),
+        content_token_count: pipe(number(), integer(), minValue(0)),
+        embedding: embeddingVector,
+    }),
+    check(
+        (chunk) => chunk.quote_attribution == null || chunk.quote_kind != null,
+        "quote_attribution requires quote_kind",
+    ),
+);
 
 // Metadata-only upgrade for video transcripts. The handler checks the chunk
 // text against the imported content before it writes start_seconds.

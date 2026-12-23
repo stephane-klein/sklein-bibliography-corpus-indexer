@@ -10,6 +10,9 @@ const { findSlugConflictRootNanoid } = hasDatabase
     ? await import("../../src/lib/server/imports/slug-conflict.js")
     : { findSlugConflictRootNanoid: null };
 const { recordCostEntry } = hasDatabase ? await import("../../src/lib/server/costs.js") : { recordCostEntry: null };
+const chunkSync = hasDatabase
+    ? await import("../../src/lib/server/content-chunk-sync-request.js")
+    : { syncContentChunks: null, validateContentChunkSyncRequest: null };
 
 class Rollback extends Error {}
 
@@ -1430,5 +1433,104 @@ test("import page data includes nested tasks, cost lines and book existence", { 
         assert.equal(detail.cost.lines[0].provider, "voyage");
         assert.equal(Number(detail.cost.lines[0].amount_usd), 0.00006);
         assert.equal(detail.has_active_job, false);
+    });
+});
+
+test("syncs quotation metadata and detects a changed attribution", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "chunk-quote");
+        const rootSlug = `${ownerUserId}-chunk-quote-book`;
+        const markdownPath = `books/${rootSlug}/markdown/chapter.md`;
+        const [root] = await tx`
+            INSERT INTO hierarchical_content_nodes (
+                slug,
+                depth,
+                position,
+                title,
+                markdown_source_file_estimate_token_count,
+                owner_user_id
+            )
+            VALUES (${rootSlug}, 0, 0, 'Chunk Quote Book', 0, ${ownerUserId})
+            RETURNING id
+        `;
+        const [node] = await tx`
+            INSERT INTO hierarchical_content_nodes (
+                slug,
+                parent_id,
+                depth,
+                position,
+                title,
+                content,
+                markdown_source_file,
+                markdown_source_file_hash,
+                markdown_source_file_estimate_token_count,
+                owner_user_id
+            )
+            VALUES (
+                ${`${rootSlug}/chapter`},
+                ${root.id},
+                1,
+                0,
+                'Chapter',
+                ${"> Il y a une nuit dans la nuit.\n>\n> — Joë BOUSQUET"},
+                ${markdownPath},
+                ${sourceSha("chunk-quote-markdown")},
+                20,
+                ${ownerUserId}
+            )
+            RETURNING id
+        `;
+        const baseRequest = {
+            source_file: markdownPath,
+            source_file_hash: sourceSha("chunk-quote-markdown"),
+            embedding_provider: "voyage",
+            embedding_model: "voyage-4",
+            embedding_dimension: 1024,
+            embedding_strategy: "standard",
+            embedding_input_format: "heading_path_quote_text_v2",
+            embedding_input_type: "document",
+            embedding_file: "chapter.md.embeddings.bin",
+            embedding_format: "float32le",
+            chunk_count: 1,
+            chunks: [
+                {
+                    chunk_index: 0,
+                    heading_path: "Chunk Quote Book > Chapter",
+                    start_seconds: null,
+                    quote_kind: "exergue",
+                    quote_attribution: "Joë BOUSQUET",
+                    content: "> Il y a une nuit dans la nuit.\n>\n> — Joë BOUSQUET",
+                    content_token_count: 12,
+                    embedding: Array.from({ length: 1024 }, () => 0),
+                },
+            ],
+        };
+        const request = chunkSync.validateContentChunkSyncRequest(baseRequest).request;
+        const first = await chunkSync.syncContentChunks(tx, { request });
+        const [row] = await tx`
+            SELECT quote_kind, quote_attribution
+              FROM content_chunks
+             WHERE content_node_id = ${node.id}
+        `;
+
+        assert.equal(first.inserted, 1);
+        assert.deepEqual(row, { quote_kind: "exergue", quote_attribution: "Joë BOUSQUET" });
+
+        const unchanged = await chunkSync.syncContentChunks(tx, { request });
+        assert.equal(unchanged.unchanged, true);
+
+        const changed = chunkSync.validateContentChunkSyncRequest({
+            ...baseRequest,
+            chunks: [{ ...baseRequest.chunks[0], quote_attribution: "Autre auteur" }],
+        }).request;
+        const resynced = await chunkSync.syncContentChunks(tx, { request: changed });
+        const [updated] = await tx`
+            SELECT quote_kind, quote_attribution
+              FROM content_chunks
+             WHERE content_node_id = ${node.id}
+        `;
+
+        assert.equal(resynced.unchanged, false);
+        assert.deepEqual(updated, { quote_kind: "exergue", quote_attribution: "Autre auteur" });
     });
 });

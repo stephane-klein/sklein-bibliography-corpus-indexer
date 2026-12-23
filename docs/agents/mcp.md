@@ -242,7 +242,8 @@ writing a `readOnlySqlQuery` BM25 query, use
 `(content_fr @@@ pdb.parse(...) OR content_en @@@ pdb.parse(...))` on nodes;
 `content_chunks` still has a single `content` field. A video transcript may also
 keep an inline `[mm:ss]` marker in `content`; `start_seconds` holds the same
-position as an integer.
+position as an integer. Quoted chunks carry `quote_kind` (`exergue` or
+`citation`) and `quote_attribution` when the quotation names its source.
 
 The tool accepts:
 
@@ -260,12 +261,16 @@ The tool accepts:
 
 Each result carries `content_node_id`, `nanoid`, `title`, `authors`,
 `original_published_date`, `video_duration_seconds`, `source_url`, `kind`,
-`chunk_index`, `heading_path`, `timecode_seconds`, `timecode_url`, `excerpt`,
-`distance`, `bm25_rank`, `vector_rank`, `rrf` and `url`.
+`chunk_index`, `heading_path`, `quote_kind`, `quote_attribution`,
+`timecode_seconds`, `timecode_url`, `excerpt`, `distance`, `bm25_rank`,
+`vector_rank`, `rrf` and `url`.
 `video_duration_seconds` is the source video length in seconds; it is null when
 the document has no video. `timecode_seconds` is the start of the passage in the
 source video, in seconds. `timecode_url` is the YouTube link at that second.
-Both are null when the passage has no timecode. The agent can use
+Both are null when the passage has no timecode. `quote_kind` is `exergue` or
+`citation` for quoted speech and null otherwise; `quote_attribution` names the
+quoted person when present. The agent must attribute those words to
+`quote_attribution`, not to the document author. The agent can use
 `content_node_id` and `chunk_index` with `readOnlySqlQuery` to read the full
 chunk.
 
@@ -318,7 +323,9 @@ the reader role and one or two fixed queries; it never accepts SQL.
   maximum `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_MAX_OUTPUT_CHARS` (200000).
 - `purpose` (required): recorded in `mcp_access_log`.
 
-The response is raw Markdown. Its first line is an HTML comment:
+The response is raw Markdown. A blockquote starts with `>`; a final paragraph
+starting with `— ` names the quoted person, not the document author. Its first
+line is an HTML comment:
 `<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false url=https://.../documents/.../ -->`.
 The header also carries `video_duration_seconds=819` when the document has a
 video source. The `url` field is present when the public origin is known. When

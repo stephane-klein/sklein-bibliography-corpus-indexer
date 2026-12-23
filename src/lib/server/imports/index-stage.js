@@ -145,6 +145,26 @@ function validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, rootS
         if (chunk.start_seconds !== undefined && (!Number.isInteger(chunk.start_seconds) || chunk.start_seconds < 0)) {
             throw new Error(`Invalid start_seconds in embeddings sidecar ${relativePath}`);
         }
+
+        if (
+            chunk.quote_kind !== undefined &&
+            chunk.quote_kind !== null &&
+            !["exergue", "citation"].includes(chunk.quote_kind)
+        ) {
+            throw new Error(`Invalid quote_kind in embeddings sidecar ${relativePath}`);
+        }
+
+        if (
+            chunk.quote_attribution !== undefined &&
+            chunk.quote_attribution !== null &&
+            (typeof chunk.quote_attribution !== "string" || !chunk.quote_attribution.trim())
+        ) {
+            throw new Error(`Invalid quote_attribution in embeddings sidecar ${relativePath}`);
+        }
+
+        if (chunk.quote_attribution !== undefined && chunk.quote_attribution !== null && chunk.quote_kind == null) {
+            throw new Error(`quote_attribution requires quote_kind in embeddings sidecar ${relativePath}`);
+        }
     }
 
     const { header, embeddings } = decodeEmbeddingsFile(binaryBuffer);
@@ -187,6 +207,8 @@ function buildChunkSyncRequest({ document, manifest, chunks, embeddings }) {
             chunk_index: chunk.chunk_index,
             heading_path: chunk.heading_path,
             start_seconds: chunk.start_seconds ?? null,
+            quote_kind: chunk.quote_kind ?? null,
+            quote_attribution: chunk.quote_attribution ?? null,
             content: chunk.text,
             content_token_count: chunk.content_token_count,
             embedding: Array.from(embeddings[index]),

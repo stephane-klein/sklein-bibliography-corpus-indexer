@@ -29,3 +29,11 @@ test("gives every chunk of a long paragraph the same start_seconds", () => {
         assert.equal(chunk.start_seconds, 3);
     }
 });
+
+test("extracts quotation metadata from blockquotes", () => {
+    const chunks = chunkMarkdown("> Il y a une nuit dans la nuit.\n>\n> — Joë BOUSQUET\n\nTexte.\n", "Titre");
+
+    assert.equal(chunks[0].quote_kind, "exergue");
+    assert.equal(chunks[0].quote_attribution, "Joë BOUSQUET");
+    assert.equal(chunks[1].quote_kind, undefined);
+});

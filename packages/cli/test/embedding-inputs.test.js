@@ -34,3 +34,16 @@ test("changes when a chunk text changes", () => {
 test("changes when the chunk order changes", () => {
     assert.notEqual(hashEmbeddingInputs(chunks), hashEmbeddingInputs([chunks[1], chunks[0]]));
 });
+
+test("prefixes a quotation input with its attribution", () => {
+    assert.equal(
+        embeddingTextOf({
+            heading_path: "Volume 1",
+            quote_kind: "exergue",
+            quote_attribution: "Joë BOUSQUET",
+            text: "> Il y a une nuit dans la nuit.",
+        }),
+        "Volume 1\n\nQuoted passage (epigraph, attributed to Joë BOUSQUET; not the document author):\n" +
+            "> Il y a une nuit dans la nuit.",
+    );
+});

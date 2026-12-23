@@ -358,12 +358,22 @@ contains the source file, content hash, tokenizer, chunk limit, splitter and
 chunk count. Each included file is one cached, tracked task; a cached sidecar
 is reused without being rewritten.
 
+The chunker recognizes standard blockquotes. A quote before the first body
+paragraph gets `quote_kind: exergue`; a later quote gets `quote_kind: citation`.
+A final paragraph starting with `— ` gives `quote_attribution`, stored without
+the dash. A quote without attribution has only `quote_kind`. Every chunk from a
+long quote keeps both fields. Ordinary chunks omit them. These optional fields
+travel through the sync API into `content_chunks.quote_kind` and
+`content_chunks.quote_attribution`.
+
 ## Embeddings stage
 
 The `embeddings` stage is handled by `src/lib/server/imports/embeddings-stage.js`.
 It reads the chunk sidecars from the `chunks` cache and groups their embedding
 inputs into batches of at most 128 texts or 200,000 characters, matching the
-CLI. Each batch calls `embedTexts` with the configured provider and document
+CLI. The input format is `heading_path_quote_text_v2`. A quote chunk receives a
+prefix naming its type, its attribution and the fact that the words are not the
+document author's own. Each batch calls `embedTexts` with the configured provider and document
 model. The batch result is cached under the stage prefix, so a retry, resume
 or break reuses completed batches without a new provider call. A cached batch
 records no new `cost_entries` row; every provider call records one row with

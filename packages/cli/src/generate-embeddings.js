@@ -13,7 +13,7 @@ import {
 import { logger } from "./logger.js";
 import { SIDECAR_SCHEMA_VERSION, writeSidecarFile } from "./sidecar.js";
 
-const EMBEDDING_INPUT_FORMAT = "heading_path_text_v1";
+const EMBEDDING_INPUT_FORMAT = "heading_path_quote_text_v2";
 const EMBEDDING_INPUT_TYPE = "document";
 const EMBEDDING_STRATEGY = "standard";
 const COST_BASIS = "list_price";
@@ -402,6 +402,26 @@ function validateSourceSidecar(document, sourcePath, relativeToContents) {
 
         if (chunk.start_seconds !== undefined && (!Number.isInteger(chunk.start_seconds) || chunk.start_seconds < 0)) {
             throw new Error(`Sidecar chunk ${index} has an invalid start_seconds: ${sourcePath}`);
+        }
+
+        if (
+            chunk.quote_kind !== undefined &&
+            chunk.quote_kind !== null &&
+            !["exergue", "citation"].includes(chunk.quote_kind)
+        ) {
+            throw new Error(`Sidecar chunk ${index} has an invalid quote_kind: ${sourcePath}`);
+        }
+
+        if (
+            chunk.quote_attribution !== undefined &&
+            chunk.quote_attribution !== null &&
+            (typeof chunk.quote_attribution !== "string" || !chunk.quote_attribution.trim())
+        ) {
+            throw new Error(`Sidecar chunk ${index} has an invalid quote_attribution: ${sourcePath}`);
+        }
+
+        if (chunk.quote_attribution !== undefined && chunk.quote_attribution !== null && chunk.quote_kind == null) {
+            throw new Error(`Sidecar chunk ${index} has quote_attribution without quote_kind: ${sourcePath}`);
         }
     }
 

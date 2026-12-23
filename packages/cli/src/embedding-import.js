@@ -61,6 +61,8 @@ export function buildChunkSyncPayload({ manifest, chunks, embeddings, sourceFile
             chunk_index: chunk.chunk_index,
             heading_path: chunk.heading_path,
             start_seconds: chunk.start_seconds ?? null,
+            quote_kind: chunk.quote_kind ?? null,
+            quote_attribution: chunk.quote_attribution ?? null,
             content: chunk.text,
             content_token_count: chunk.content_token_count,
             embedding: Array.from(embeddings[index]),
@@ -140,6 +142,28 @@ function validateSidecar(document, relativeToContents) {
 
         if (chunk.start_seconds !== undefined && (!Number.isInteger(chunk.start_seconds) || chunk.start_seconds < 0)) {
             throw new Error(`Sidecar chunk ${index} has an invalid start_seconds: ${relativeToContents}.yaml`);
+        }
+
+        if (
+            chunk.quote_kind !== undefined &&
+            chunk.quote_kind !== null &&
+            !["exergue", "citation"].includes(chunk.quote_kind)
+        ) {
+            throw new Error(`Sidecar chunk ${index} has an invalid quote_kind: ${relativeToContents}.yaml`);
+        }
+
+        if (
+            chunk.quote_attribution !== undefined &&
+            chunk.quote_attribution !== null &&
+            (typeof chunk.quote_attribution !== "string" || !chunk.quote_attribution.trim())
+        ) {
+            throw new Error(`Sidecar chunk ${index} has an invalid quote_attribution: ${relativeToContents}.yaml`);
+        }
+
+        if (chunk.quote_attribution !== undefined && chunk.quote_attribution !== null && chunk.quote_kind == null) {
+            throw new Error(
+                `Sidecar chunk ${index} has quote_attribution without quote_kind: ${relativeToContents}.yaml`,
+            );
         }
 
         if (!Number.isInteger(chunk.content_token_count) || chunk.content_token_count < 0) {

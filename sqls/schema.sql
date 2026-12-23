@@ -218,12 +218,14 @@ CREATE UNLOGGED TABLE content_chunks (
     content                   TEXT NOT NULL,
     content_token_count       INTEGER NOT NULL CHECK (content_token_count >= 0),
     start_seconds             INTEGER CHECK (start_seconds >= 0),
+    quote_kind                TEXT CHECK (quote_kind IN ('exergue', 'citation')),
+    quote_attribution         TEXT,
 
     embedding_provider        TEXT,
     embedding_model           TEXT,
     embedding_dimension       INTEGER,
     embedding_strategy        TEXT NOT NULL DEFAULT 'standard',
-    embedding_input_format    TEXT NOT NULL DEFAULT 'heading_path_text_v1',
+    embedding_input_format    TEXT NOT NULL DEFAULT 'heading_path_quote_text_v2',
     embedding_input_type      TEXT NOT NULL DEFAULT 'document',
     embedding                 vector(1024),
 
@@ -231,6 +233,9 @@ CREATE UNLOGGED TABLE content_chunks (
 
     CONSTRAINT content_chunks_node_chunk_unique
         UNIQUE (content_node_id, chunk_index),
+    CONSTRAINT content_chunks_quote_attribution_requires_kind CHECK (
+        quote_attribution IS NULL OR quote_kind IS NOT NULL
+    ),
     CONSTRAINT content_chunks_embedding_consistent CHECK (
         (embedding IS NULL
             AND embedding_provider IS NULL
@@ -246,6 +251,10 @@ CREATE UNLOGGED TABLE content_chunks (
 
 COMMENT ON COLUMN content_chunks.start_seconds IS
     'Start of the passage in the source video, in seconds; null when the chunk has no timecode.';
+COMMENT ON COLUMN content_chunks.quote_kind IS
+    'Quotation type: exergue (opening epigraph) or citation; null for ordinary text.';
+COMMENT ON COLUMN content_chunks.quote_attribution IS
+    'Attribution extracted from a quotation, without the leading em dash; null when unattributed or not a quote.';
 
 CREATE INDEX idx_content_chunks_markdown_source_file
     ON content_chunks (markdown_source_file);

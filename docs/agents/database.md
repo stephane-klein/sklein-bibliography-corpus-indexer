@@ -215,7 +215,9 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
 - `content_node_sources` — one row per source of a derived node. `role` says
   how the source participates (`primary`, `secondary`, `compared`);
   `position` orders the sources.
-- `content_chunks` — one row per paragraph, with `embedding vector(1024)`.
+- `content_chunks` — one row per paragraph, with `embedding vector(1024)`;
+  `quote_kind` (`exergue` or `citation`) and `quote_attribution` mark quoted
+  speech.
 - `content_chunks.content_node_id` references `hierarchical_content_nodes.id`.
 - `content_node_source_files` — one row per EPUB/PDF source file of a root book
   node: `node_slug`, `object_key`, `file_name`, `content_type`, `byte_size` and

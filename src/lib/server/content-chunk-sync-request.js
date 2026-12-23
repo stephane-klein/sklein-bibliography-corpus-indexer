@@ -62,6 +62,9 @@ export async function syncContentChunks(tx, { request }) {
         );
     }
 
+    const requestQuotes = request.chunks
+        .filter((chunk) => chunk.quote_kind != null)
+        .map((chunk) => [chunk.chunk_index, chunk.quote_kind, chunk.quote_attribution ?? null]);
     const [existing] = await tx`
         SELECT count(*)::int AS count,
                min(markdown_source_file_hash) AS markdown_source_file_hash,
@@ -69,7 +72,12 @@ export async function syncContentChunks(tx, { request }) {
                min(embedding_model) AS embedding_model,
                min(embedding_strategy) AS embedding_strategy,
                min(embedding_input_format) AS embedding_input_format,
-               min(embedding_input_type) AS embedding_input_type
+               min(embedding_input_type) AS embedding_input_type,
+               coalesce(
+                   jsonb_agg(jsonb_build_array(chunk_index, quote_kind, quote_attribution) ORDER BY chunk_index)
+                       FILTER (WHERE quote_kind IS NOT NULL),
+                   '[]'::jsonb
+               ) AS quote_chunks
         FROM content_chunks
         WHERE content_node_id = ${node.id}
     `;
@@ -82,7 +90,8 @@ export async function syncContentChunks(tx, { request }) {
         existing.embedding_model === request.embedding_model &&
         existing.embedding_strategy === request.embedding_strategy &&
         existing.embedding_input_format === request.embedding_input_format &&
-        existing.embedding_input_type === request.embedding_input_type
+        existing.embedding_input_type === request.embedding_input_type &&
+        JSON.stringify(existing.quote_chunks ?? []) === JSON.stringify(requestQuotes)
     ) {
         const result = {
             source_file: request.source_file,
@@ -120,6 +129,8 @@ export async function syncContentChunks(tx, { request }) {
                 content,
                 content_token_count,
                 start_seconds,
+                quote_kind,
+                quote_attribution,
                 embedding_provider,
                 embedding_model,
                 embedding_dimension,
@@ -138,6 +149,8 @@ export async function syncContentChunks(tx, { request }) {
                 ${chunk.content},
                 ${chunk.content_token_count},
                 ${chunk.start_seconds ?? null},
+                ${chunk.quote_kind ?? null},
+                ${chunk.quote_attribution ?? null},
                 ${request.embedding_provider},
                 ${request.embedding_model},
                 ${request.embedding_dimension},

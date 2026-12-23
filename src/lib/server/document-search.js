@@ -320,6 +320,8 @@ async function hybridSearch({
                    length(c.content) > ${BEST_CHUNK_CHARS} AS best_chunk_truncated,
                    c.chunk_index,
                    c.start_seconds,
+                   c.quote_kind,
+                   c.quote_attribution,
                    c.embedding <=> ${vector}::vector AS distance
               FROM content_chunks c
               JOIN hierarchical_content_nodes n ON n.id = c.content_node_id
@@ -487,6 +489,8 @@ function groupVectorRows(rows) {
                 heading_path: row.heading_path,
                 chunk_index: row.chunk_index,
                 start_seconds: row.start_seconds,
+                quote_kind: row.quote_kind,
+                quote_attribution: row.quote_attribution,
                 content: bestChunkExcerpt(row.best_chunk, row.best_chunk_truncated),
             },
             distance: Number(row.distance),

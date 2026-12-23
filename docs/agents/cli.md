@@ -66,6 +66,11 @@ Rules:
   administrator named by `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_ADMIN_EMAIL`; an
   admin token without that account makes the sync fail with a configuration
   error. An import never overwrites an existing owner or a verification.
+- `generate-sidecars` marks blockquotes with optional `quote_kind` (`exergue` or
+  `citation`) and `quote_attribution` chunk fields. Run it with `--force` on an
+  existing corpus after that rule changes. `generate-embeddings` uses input
+  format `heading_path_quote_text_v2`, and the import commands send both fields
+  to the chunk sync endpoint.
 - Do not add application code to the CLI package, and do not import
   `$lib/server/...` from it: the package is published without the application.
 - There is no build step; `files` publishes `src/` as-is.

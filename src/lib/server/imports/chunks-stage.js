@@ -7,7 +7,7 @@ import { contentHashOf, serializeSidecar, SIDECAR_SCHEMA_VERSION } from "./sidec
 import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
-const CHUNKS_CODE_VERSION = "1";
+const CHUNKS_CODE_VERSION = "2";
 
 export function buildChunkDocument(document) {
     const chunks = chunkMarkdown(document.body, document.rootTitle);

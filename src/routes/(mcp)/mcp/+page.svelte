@@ -73,6 +73,8 @@
                         heading_path:
                             "LE PRINCIPE DE CONDORCET (1/2) Une norme démocratique - Grain de philo #9 > " +
                             "Le principe de Condorcet : une norme démocratique",
+                        quote_kind: null,
+                        quote_attribution: null,
                         excerpt:
                             "Aujourd'hui, nous allons parler d'une idée qui semble cruciale en démocratie : " +
                             "le principe de Condorcet…",

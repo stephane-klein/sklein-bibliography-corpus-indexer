@@ -25,7 +25,7 @@ function payload(chunks) {
         embedding_model: "voyage-4",
         embedding_dimension: 1024,
         embedding_strategy: "standard",
-        embedding_input_format: "heading_path_text_v1",
+        embedding_input_format: "heading_path_quote_text_v2",
         embedding_input_type: "document",
         embedding_file: "video.fr.md.embeddings.bin",
         embedding_format: "float32le",
@@ -60,6 +60,33 @@ test("validates the upgrade payload", () => {
     );
     assert.equal(
         safeParse(contentChunkStartSecondsSchema, { ...request, source_file: "/absolute/video.fr.md" }).success,
+        false,
+    );
+});
+
+test("accepts optional quotation metadata on a chunk", () => {
+    assert.equal(
+        safeParse(
+            contentChunkSyncSchema,
+            payload([chunk({ quote_kind: "exergue", quote_attribution: "Joë BOUSQUET" })]),
+        ).success,
+        true,
+    );
+    assert.equal(safeParse(contentChunkSyncSchema, payload([chunk({ quote_kind: "citation" })])).success, true);
+    assert.equal(
+        safeParse(contentChunkSyncSchema, payload([chunk({ quote_kind: null, quote_attribution: null })])).success,
+        true,
+    );
+});
+
+test("rejects invalid quotation metadata", () => {
+    assert.equal(
+        safeParse(contentChunkSyncSchema, payload([chunk({ quote_attribution: "Joë BOUSQUET" })])).success,
+        false,
+    );
+    assert.equal(safeParse(contentChunkSyncSchema, payload([chunk({ quote_kind: "unknown" })])).success, false);
+    assert.equal(
+        safeParse(contentChunkSyncSchema, payload([chunk({ quote_kind: "exergue", quote_attribution: " " })])).success,
         false,
     );
 });

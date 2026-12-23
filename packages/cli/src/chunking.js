@@ -10,6 +10,36 @@ const SENTENCE_SEGMENTER = new Intl.Segmenter("fr", { granularity: "sentence" })
 // marker stays in the chunk text; start_seconds makes the same position
 // available to the page and the MCP without parsing the text again.
 const LEADING_TIMECODE = /^\s*\[((?:\d{1,3}:)?[0-5]?\d:[0-5]\d)\]\s*/u;
+const QUOTE_LINE = /^\s{0,3}>\s?/;
+const QUOTE_ATTRIBUTION = /^—\s+(.+)$/u;
+const EMPHASIS_ONLY_PARAGRAPH = /^(?:_[^_\n]+_|\*[^*\n]+\*)$/u;
+
+const isQuoteBlock = (lines) => {
+    const first = lines.find((line) => line.trim() !== "");
+    return first !== undefined && QUOTE_LINE.test(first);
+};
+
+const cleanQuoteAttribution = (value) =>
+    value
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/\[\^[^\]]+\]/g, "")
+        .replace(/[*_`]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+const quoteOf = (text, kind) => {
+    const paragraphs = text
+        .split("\n")
+        .map((line) => line.replace(QUOTE_LINE, ""))
+        .join("\n")
+        .trim()
+        .split(/\n\s*\n/)
+        .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+    const match = QUOTE_ATTRIBUTION.exec(paragraphs.at(-1) ?? "");
+
+    return { kind, attribution: match ? cleanQuoteAttribution(match[1]) || null : null };
+};
 
 export function chunkMarkdown(body, title) {
     return parseBlocks(body, title)
@@ -18,6 +48,12 @@ export function chunkMarkdown(body, title) {
             chunk_index: index,
             heading_path: chunk.headingPath,
             ...(chunk.startSeconds === null ? {} : { start_seconds: chunk.startSeconds }),
+            ...(chunk.quote
+                ? {
+                      quote_kind: chunk.quote.kind,
+                      ...(chunk.quote.attribution ? { quote_attribution: chunk.quote.attribution } : {}),
+                  }
+                : {}),
             content_token_count: chunk.tokenCount,
             text: chunk.text,
         }));
@@ -39,11 +75,29 @@ function parseBlocks(body, title) {
     let currentLines = [];
     let currentHeadingPath = title;
     let fenceMarker = null;
+    let seenBody = false;
 
     const flush = () => {
-        if (currentLines.length > 0) {
-            blocks.push({ text: currentLines.join("\n"), headingPath: currentHeadingPath });
-            currentLines = [];
+        if (currentLines.length === 0) return;
+
+        const lines = currentLines;
+        currentLines = [];
+        const text = lines.join("\n");
+        const trimmed = text.trim();
+
+        if (isQuoteBlock(lines)) {
+            blocks.push({
+                text,
+                headingPath: currentHeadingPath,
+                quote: quoteOf(text, seenBody ? "citation" : "exergue"),
+            });
+            return;
+        }
+
+        blocks.push({ text, headingPath: currentHeadingPath });
+
+        if (trimmed !== "" && !EMPHASIS_ONLY_PARAGRAPH.test(trimmed)) {
+            seenBody = true;
         }
     };
 
@@ -108,13 +162,16 @@ function splitBlock(block) {
     const startSeconds = startSecondsOf(text);
     const tokenCount = countTokens(text);
 
+    const quote = block.quote ?? null;
+
     if (tokenCount <= MAX_CHUNK_TOKENS) {
-        return [{ headingPath: block.headingPath, startSeconds, text, tokenCount }];
+        return [{ headingPath: block.headingPath, startSeconds, quote, text, tokenCount }];
     }
 
     return splitLongText(text).map((chunkText) => ({
         headingPath: block.headingPath,
         startSeconds,
+        quote,
         text: chunkText,
         tokenCount: countTokens(chunkText),
     }));

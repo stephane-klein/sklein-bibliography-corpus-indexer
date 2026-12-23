@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { embeddingTextOf } from "../../src/lib/server/imports/embedding-inputs.js";
 import { buildEmbeddingBatches, splitEmbeddingTexts } from "../../src/lib/server/imports/embeddings-stage.js";
 import { decodeEmbeddingsFile, encodeEmbeddingsFile } from "../../src/lib/server/imports/embeddings-file.js";
 
@@ -30,6 +31,30 @@ test("builds batches that keep their source chunks", () => {
     assert.equal(batches[0].texts[0], "Book > Chapter 0\n\nText 0");
 });
 
+test("prefixes a quotation with its attribution and role", () => {
+    assert.equal(
+        embeddingTextOf({
+            heading_path: "Volume 1",
+            quote_kind: "exergue",
+            quote_attribution: "Joë BOUSQUET",
+            text: "> Il y a une nuit dans la nuit.\n>\n> — Joë BOUSQUET",
+        }),
+        "Volume 1\n\nQuoted passage (epigraph, attributed to Joë BOUSQUET; not the document author):\n" +
+            "> Il y a une nuit dans la nuit.\n>\n> — Joë BOUSQUET",
+    );
+});
+
+test("labels a quotation without attribution", () => {
+    assert.equal(
+        embeddingTextOf({
+            heading_path: "Volume 1",
+            quote_kind: "citation",
+            text: "> Une citation.",
+        }),
+        "Volume 1\n\nQuoted passage (quotation, no attribution; not the document author):\n> Une citation.",
+    );
+});
+
 test("round-trips the embedding binary format", () => {
     const encoded = encodeEmbeddingsFile({
         header: {
@@ -40,7 +65,7 @@ test("round-trips the embedding binary format", () => {
             dimension: 2,
             chunk_count: 2,
             source_content_chunks_hash: `sha256:${"a".repeat(64)}`,
-            input_format: "heading_path_text_v1",
+            input_format: "heading_path_quote_text_v2",
             input_type: "document",
             strategy: "standard",
             cost: { amount_usd: 0.00012, basis: "list_price", tokens: 2, price_per_million_tokens_usd: 0.06 },
