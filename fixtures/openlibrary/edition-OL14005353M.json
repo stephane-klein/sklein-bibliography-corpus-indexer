@@ -1,0 +1,9 @@
+{
+  "key": "/books/OL14005353M",
+  "title": "Du contrat social",
+  "publishers": ["Libraire G. Bellais"],
+  "publish_places": ["Paris"],
+  "languages": [{ "key": "/languages/fre" }],
+  "publish_date": "1903",
+  "works": [{ "key": "/works/OL80609W" }]
+}

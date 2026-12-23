@@ -37,6 +37,18 @@ export function buildImportConfig({ importRecord, metadata, title, rootSlug }) {
         bibliography.language = language;
     }
 
+    const publisher = typeof metadata.publisher === "string" ? metadata.publisher.trim() : "";
+
+    if (publisher !== "") {
+        bibliography.publisher = publisher;
+    }
+
+    const isbn = typeof metadata.isbn === "string" ? metadata.isbn.trim() : "";
+
+    if (isbn !== "") {
+        bibliography.isbn = isbn;
+    }
+
     bibliography.source_kind = metadata.source_kind;
 
     return {
@@ -54,6 +66,8 @@ export function buildMetadataResult({
     authors = [],
     contributors = [],
     language = "",
+    publisher = "",
+    isbn = "",
     original_published_date = "",
     edition_date = "",
     source_kind,
@@ -62,21 +76,25 @@ export function buildMetadataResult({
     toc,
     cacheHit,
     slugConflictRootNanoid = null,
+    openlibrary = null,
 }) {
     return {
         title,
         authors,
         contributors,
         language: language || null,
+        publisher: publisher || null,
+        isbn: isbn || null,
         original_published_date: original_published_date || null,
         edition_date: edition_date || null,
         source_kind,
         title_slug: titleSlug,
         root_slug: rootSlug,
         toc_entries: countTocEntries(toc),
-        artifacts: ["config.yaml", "toc.raw.yaml"],
+        artifacts: ["config.yaml", "toc.raw.yaml", "openlibrary.json"],
         cache_hit: cacheHit,
         slug_conflict_root_nanoid: slugConflictRootNanoid,
+        openlibrary,
     };
 }
 
@@ -102,6 +120,8 @@ export function readMetadataFromConfig(config, rootNanoid) {
         authors: Array.isArray(bibliography.authors) ? bibliography.authors : [],
         contributors: Array.isArray(bibliography.contributors) ? bibliography.contributors : [],
         language: typeof bibliography.language === "string" ? bibliography.language : "",
+        publisher: typeof bibliography.publisher === "string" ? bibliography.publisher : "",
+        isbn: typeof bibliography.isbn === "string" ? bibliography.isbn : "",
         original_published_date:
             typeof bibliography.original_published_date === "string" ? bibliography.original_published_date : "",
         edition_date: typeof bibliography.edition_date === "string" ? bibliography.edition_date : "",

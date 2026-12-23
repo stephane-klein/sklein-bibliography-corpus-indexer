@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 
+import { findIsbn } from "../isbn.js";
 import { annotateToc } from "./toc.js";
 
 const parser = new XMLParser({
@@ -119,10 +120,12 @@ export function extractEpubMetadata(opf) {
         title: metadataFirst(metadata, "dc:title"),
         authors: [...new Set(metadataValues(metadata, "dc:creator"))],
         contributors: [...new Set(metadataValues(metadata, "dc:contributor"))],
+        publisher: metadataFirst(metadata, "dc:publisher"),
         language: metadataFirst(metadata, "dc:language"),
         edition_date: metadataFirst(metadata, "dc:date"),
         original_published_date: "",
         source_kind: "epub",
+        isbn: findIsbn(metadataValues(metadata, "dc:identifier")),
     };
 }
 

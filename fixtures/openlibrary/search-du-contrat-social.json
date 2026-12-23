@@ -1,0 +1,24 @@
+{
+  "numFound": 96,
+  "num_found": 96,
+  "docs": [
+    {
+      "key": "/works/OL80609W",
+      "title": "Du contrat social",
+      "author_name": ["Jean-Jacques Rousseau"],
+      "first_publish_year": 1762,
+      "language": ["chi", "urd", "kor", "spa", "eng", "fre"],
+      "editions": {
+        "numFound": 210,
+        "docs": [
+          {
+            "key": "/books/OL14005353M",
+            "title": "Du contrat social",
+            "language": ["fre"],
+            "publish_date": ["1903"]
+          }
+        ]
+      }
+    }
+  ]
+}

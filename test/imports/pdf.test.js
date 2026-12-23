@@ -21,6 +21,8 @@ test("extracts PDF metadata and raw TOC entries", async () => {
 
     assert.equal(book.metadata.title, "economy-studies-by-rethinking-economics");
     assert.deepEqual(book.metadata.authors, []);
+    assert.equal(book.metadata.publisher, "");
+    assert.equal(book.metadata.isbn, "");
     assert.equal(book.metadata.language, "nl-NL");
     assert.equal(book.metadata.edition_date, "2021-10-05");
     assert.equal(book.metadata.source_kind, "pdf");

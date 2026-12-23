@@ -93,7 +93,7 @@ uploaded there by `src/ensure-bucket.js` on every startup.
     stage options and the pipeline code version. The metadata stage includes
     `root_nanoid` in its options, so a deleted source imported again gets its
     own config and root slug.
-  - `metadata` writes `config.yaml` and `toc.raw.yaml`.
+  - `metadata` writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json`.
 - `toc_review` writes `toc.yaml`, and `batch-job.json` while a Mistral batch
   job is pending.
 - `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
@@ -157,17 +157,44 @@ handled stage.
 The `metadata` stage is handled by
 `src/lib/server/imports/metadata-stage.js`. It reads the source object from the
 imports bucket, extracts metadata and the raw TOC with the reader for the
-source type, and writes `config.yaml` and `toc.raw.yaml` to the stage cache.
-The EPUB reader (`readers/epub.js`, using `fflate` and `fast-xml-parser`) and
-the PDF reader (`readers/pdf/`, using `unpdf`, the outline or the typography
-fallback) produce the same artifact shape. The stage result lists title,
-authors, contributors, language, dates, `title_slug`, `root_slug`,
-`toc_entries`, `artifacts` and `cache_hit`. A cache hit reads the two artifacts
-without re-extracting the source. The source language is normalized to `fr` or
-`en`; regional tags such as `fr-FR` and `en-US` keep their primary subtag. Any
-other language fails the `metadata` stage before `config.yaml` is written and
-before the paid stages run. The CLI `import-books` command applies the same
-normalization before its sync request.
+source type, and writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json` to
+the stage cache. The EPUB reader (`readers/epub.js`, using `fflate` and
+`fast-xml-parser`) and the PDF reader (`readers/pdf/`, using `unpdf`, the
+outline or the typography fallback) produce the same artifact shape, including
+`publisher` and `isbn` when the source carries them. The stage result lists
+title, authors, contributors, language, publisher, ISBN, dates, `title_slug`,
+`root_slug`, `toc_entries`, `artifacts`, `cache_hit` and the Open Library
+summary. A cache hit reads the three artifacts without re-extracting the source
+or calling Open Library again.
+
+Before writing `config.yaml`, the stage looks up the book on Open Library. It
+uses the ISBN edition endpoint first and falls back to the title and author
+search endpoint. A title and author match requires the normalized title to
+equal the candidate title, at least one matching author when the source lists
+authors, and a compatible edition language. A title-only search is accepted
+only when Open Library reports one result. When no ISBN and no title are
+available, the lookup is skipped. The result is written to `openlibrary.json`
+with status `matched`, `not_found`, `skipped` or `unavailable`; a network
+failure is logged and never fails the import. The request sends the
+`User-Agent` built from `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_OPENLIBRARY_CONTACT`,
+which defaults to `contact@stephane-klein.info`.
+
+Open Library fills only missing fields. Authors and
+`original_published_date` may come from any match. When the match comes from an
+ISBN lookup, `publisher`, `edition_date` and `isbn` are also filled when absent.
+A title and author match keeps edition-specific fields (`publisher`,
+`edition_date`, `isbn`, `edition_key`) in `openlibrary.json` as suggestions but
+does not merge them into `config.yaml`, because the selected edition may not be
+the file's edition. Dates are normalized to partial ISO dates (`YYYY`, `YYYY-MM`
+or `YYYY-MM-DD`). The `publisher` and `isbn` fields written to `bibliography` in
+`config.yaml` travel in the node metadata.
+
+The source language is normalized to `fr` or `en`; regional tags such as
+`fr-FR` and `en-US` keep their primary subtag. When the source language is
+missing or unsupported, the normalized Open Library language may supply `fr` or
+`en`. Any other language fails the `metadata` stage before `config.yaml` is
+written and before the paid stages run. The CLI `import-books` command applies
+the same language normalization before its sync request.
 
 The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the

@@ -13,10 +13,12 @@ const metadata = {
     title: "A Book",
     authors: ["Jane Doe"],
     contributors: ["John Roe"],
+    publisher: "Editor",
     language: "fr",
     edition_date: "2020-01-02",
     original_published_date: "1999",
     source_kind: "epub",
+    isbn: "9780140328721",
 };
 
 test("builds the initial config and reads it back", () => {
@@ -37,6 +39,8 @@ test("builds the initial config and reads it back", () => {
     assert.deepEqual(parsed.authors, ["Jane Doe"]);
     assert.deepEqual(parsed.contributors, ["John Roe"]);
     assert.equal(parsed.language, "fr");
+    assert.equal(parsed.publisher, "Editor");
+    assert.equal(parsed.isbn, "9780140328721");
     assert.equal(parsed.original_published_date, "1999");
     assert.equal(parsed.edition_date, "2020-01-02");
 });
@@ -55,7 +59,10 @@ test("builds a metadata result with TOC count and artifacts", () => {
     assert.equal(result.title_slug, "a-book");
     assert.equal(result.root_slug, "aaaaaaaaaa-a-book");
     assert.equal(result.toc_entries, 3);
-    assert.deepEqual(result.artifacts, ["config.yaml", "toc.raw.yaml"]);
+    assert.equal(result.publisher, "Editor");
+    assert.equal(result.isbn, "9780140328721");
+    assert.equal(result.openlibrary, null);
+    assert.deepEqual(result.artifacts, ["config.yaml", "toc.raw.yaml", "openlibrary.json"]);
     assert.equal(result.cache_hit, false);
 });
 

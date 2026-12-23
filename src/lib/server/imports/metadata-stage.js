@@ -1,3 +1,5 @@
+import { logger } from "#lib/server/logger.js";
+
 import {
     buildImportStageCache,
     importObjectExists,
@@ -5,8 +7,14 @@ import {
     readImportObjectText,
     writeImportObjectText,
 } from "./cache.js";
-import { buildImportConfig, buildMetadataResult, dumpYaml, parseYaml, readMetadataFromConfig } from "./metadata.js";
 import { resolveImportLanguage } from "./language.js";
+import { buildImportConfig, buildMetadataResult, dumpYaml, parseYaml, readMetadataFromConfig } from "./metadata.js";
+import {
+    lookupOpenLibrary,
+    mergeOpenLibraryMetadata,
+    parseOpenLibrarySnapshot,
+    summarizeOpenLibraryLookup,
+} from "./open-library.js";
 import { readEpubBook } from "./readers/epub.js";
 import { readPdfBook } from "./readers/pdf/index.js";
 import { importTitleSlug } from "./slug.js";
@@ -14,32 +22,63 @@ import { findSlugConflictRootNanoid } from "./slug-conflict.js";
 
 const CONFIG_NAME = "config.yaml";
 const TOC_RAW_NAME = "toc.raw.yaml";
+const OPENLIBRARY_NAME = "openlibrary.json";
+const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+const METADATA_CODE_VERSION = "2";
 const READERS = new Map([
     ["application/epub+zip", (bytes, { fileName }) => readEpubBook(bytes, { fileName })],
     ["application/pdf", (bytes, { fileName }) => readPdfBook(bytes, { fileName })],
 ]);
 
-export async function runMetadataStage({ importRecord, checkpoint }) {
+async function lookupOpenLibraryForImport({ metadata, signal, importId }) {
+    try {
+        const lookup = await lookupOpenLibrary(metadata, { signal });
+
+        if (lookup.status === "unavailable") {
+            logger.warn({ err: lookup.error, importId }, "Open Library lookup failed");
+        }
+
+        return lookup;
+    } catch (error) {
+        logger.warn({ err: error, importId }, "Open Library lookup failed");
+
+        return {
+            status: "unavailable",
+            query: {},
+            error: error instanceof Error ? error.message : String(error),
+        };
+    }
+}
+
+export async function runMetadataStage({ importRecord, checkpoint, signal }) {
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "metadata",
         options: { root_nanoid: importRecord.root_nanoid },
+        codeVersion: METADATA_CODE_VERSION,
     });
     const configKey = `${cache.artifactPrefix}${CONFIG_NAME}`;
     const tocKey = `${cache.artifactPrefix}${TOC_RAW_NAME}`;
+    const openLibraryKey = `${cache.artifactPrefix}${OPENLIBRARY_NAME}`;
 
     await checkpoint();
 
-    const [configExists, tocExists] = await Promise.all([importObjectExists(configKey), importObjectExists(tocKey)]);
+    const [configExists, tocExists, openLibraryExists] = await Promise.all([
+        importObjectExists(configKey),
+        importObjectExists(tocKey),
+        importObjectExists(openLibraryKey),
+    ]);
     let prepared;
 
-    if (configExists && tocExists) {
-        const [configText, tocText] = await Promise.all([
+    if (configExists && tocExists && openLibraryExists) {
+        const [configText, tocText, openLibraryText] = await Promise.all([
             readImportObjectText(configKey),
             readImportObjectText(tocKey),
+            readImportObjectText(openLibraryKey),
         ]);
         const config = parseYaml(configText);
         const tocRaw = parseYaml(tocText);
+        const openLibrary = parseOpenLibrarySnapshot(openLibraryText);
 
         if (!tocRaw || !Array.isArray(tocRaw.toc)) {
             throw new Error("Cached toc.raw.yaml has no toc list");
@@ -54,7 +93,11 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
             rootSlug: parsed.rootSlug,
             toc: tocRaw.toc,
             cacheHit: true,
-            resultBase: { ...parsed, language },
+            resultBase: {
+                ...parsed,
+                language,
+                openlibrary: summarizeOpenLibraryLookup(openLibrary),
+            },
         };
     } else {
         const reader = READERS.get(importRecord.source_content_type);
@@ -71,14 +114,27 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
 
         const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
         const title = (book.metadata.title ?? "").trim() || fallbackTitle;
-        const language = resolveImportLanguage(book.metadata.language) ?? "";
+        const openLibrary = await lookupOpenLibraryForImport({
+            metadata: {
+                title: (book.metadata.title ?? "").trim(),
+                authors: book.metadata.authors ?? [],
+                language: book.metadata.language ?? "",
+                isbn: book.metadata.isbn ?? "",
+            },
+            signal,
+            importId: importRecord.id,
+        });
+        const metadata = mergeOpenLibraryMetadata({ ...book.metadata, title }, openLibrary);
         const titleSlug = importTitleSlug(title);
         const rootSlug = `${importRecord.root_nanoid}-${titleSlug}`;
-        const metadata = { ...book.metadata, title, language };
         const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
         const toc = book.toc.toc;
         const tocRaw = { title, toc };
 
+        await writeImportObjectText(openLibraryKey, JSON.stringify(openLibrary, null, 2), {
+            contentType: JSON_CONTENT_TYPE,
+        });
+        await checkpoint();
         await writeImportObjectText(configKey, dumpYaml(config));
         await checkpoint();
         await writeImportObjectText(tocKey, dumpYaml(tocRaw));
@@ -90,7 +146,12 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
             rootSlug,
             toc,
             cacheHit: false,
-            resultBase: { ...metadata, titleSlug, rootSlug },
+            resultBase: {
+                ...metadata,
+                titleSlug,
+                rootSlug,
+                openlibrary: summarizeOpenLibraryLookup(openLibrary),
+            },
         };
     }
 

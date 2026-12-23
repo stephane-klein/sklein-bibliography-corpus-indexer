@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { readEpubBook } from "../../src/lib/server/imports/readers/epub.js";
+import { extractEpubMetadata, readEpubBook } from "../../src/lib/server/imports/readers/epub.js";
 import { importTitleSlug } from "../../src/lib/server/imports/slug.js";
 
 const EPUB_PATH = fileURLToPath(
@@ -37,4 +37,19 @@ test("builds a readable title slug", () => {
     );
     assert.equal(importTitleSlug("Économie politique : principes"), "economie-politique-principes");
     assert.equal(importTitleSlug("   "), "untitled");
+});
+
+test("extracts the publisher and a valid ISBN from EPUB metadata", () => {
+    const metadata = extractEpubMetadata({
+        package: {
+            metadata: {
+                "dc:title": "Book",
+                "dc:publisher": "Example Press",
+                "dc:identifier": [{ "#text": "urn:isbn:978-0-14-032872-1" }, { "#text": "urn:uuid:1234" }],
+            },
+        },
+    });
+
+    assert.equal(metadata.publisher, "Example Press");
+    assert.equal(metadata.isbn, "9780140328721");
 });

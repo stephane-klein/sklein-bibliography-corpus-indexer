@@ -1,0 +1,25 @@
+{
+  "numFound": 1,
+  "num_found": 1,
+  "docs": [
+    {
+      "key": "/works/OL45804W",
+      "title": "Fantastic Mr Fox",
+      "author_name": ["Roald Dahl"],
+      "first_publish_year": 1970,
+      "language": ["eng"],
+      "isbn": ["9780140328721", "0140328726"],
+      "editions": {
+        "numFound": 1,
+        "docs": [
+          {
+            "key": "/books/OL7353617M",
+            "title": "Fantastic Mr. Fox",
+            "language": ["eng"],
+            "publish_date": ["October 1, 1988"]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { basename, extname } from "node:path";
 import { getDocumentProxy, getMeta } from "unpdf";
+import { findIsbn } from "../../isbn.js";
 import { annotateToc } from "../toc.js";
 import { extractTypographyToc } from "./headings.js";
 import { createArtifactFilter, extractPageLines, measureBodySize } from "./lines.js";
@@ -12,6 +13,15 @@ const firstValue = (value) => {
     if (value === undefined || value === null) return "";
 
     return String(value).replace(/\s+/g, " ").trim();
+};
+
+const allValues = (value) => {
+    if (Array.isArray(value)) return value.flatMap(allValues);
+    if (value === undefined || value === null) return [];
+
+    const text = firstValue(value);
+
+    return text === "" ? [] : [text];
 };
 
 const cleanPdfTitle = (fileName) => {
@@ -51,7 +61,14 @@ const readMetadata = async (pdf, fileName) => {
     const title = firstValue(info.Title) || firstValue(xmp["dc:title"]) || cleanPdfTitle(fileName);
     const author = firstValue(info.Author) || firstValue(xmp["dc:creator"]);
     const contributor = firstValue(info.Contributor) || firstValue(xmp["dc:contributor"]);
+    const publisher = firstValue(info.Publisher) || firstValue(xmp["dc:publisher"]);
     const language = firstValue(info.Language) || firstValue(xmp["dc:language"]);
+    const isbn = findIsbn([
+        allValues(info.ISBN),
+        allValues(xmp["dc:identifier"]),
+        allValues(xmp["prism:isbn"]),
+        allValues(xmp["prism:isbn13"]),
+    ]);
     const editionDate =
         parsePdfDate(info.CreationDate) ||
         parsePdfDate(firstValue(xmp["dcterms:created"])) ||
@@ -61,10 +78,12 @@ const readMetadata = async (pdf, fileName) => {
         title,
         authors: author ? [author] : [],
         contributors: contributor ? [contributor] : [],
+        publisher,
         language,
         edition_date: editionDate,
         original_published_date: "",
         source_kind: "pdf",
+        isbn,
     };
 };
 

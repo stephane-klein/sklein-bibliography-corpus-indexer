@@ -310,6 +310,10 @@ variable is unset or empty.
     uploaded import sources and pipeline cache. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_ACCESS_KEY` — access key. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_S3_SECRET_KEY` — secret key. No default.
+- **Open Library book metadata**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_OPENLIBRARY_CONTACT` — contact email
+    or URL included in the `User-Agent` sent to Open Library during the
+    `metadata` stage. Default `contact@stephane-klein.info`.
 - **Authentication**
   - `AUTHELIA_ISSUER`, `AUTHELIA_CLIENT_ID`, `AUTHELIA_CLIENT_SECRET` — OIDC
     settings for Authelia. No default; sign-in stays disabled when one of them is
