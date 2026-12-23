@@ -12,7 +12,7 @@
     <title>{m.admin_imports_title()} — {m.app_name()}</title>
 </svelte:head>
 
-<main class="page-medium">
+<main class="page px-5 pt-7 pb-16">
     <p class="mb-3 text-sm">
         <a
             class="text-blue-700 no-underline hover:underline focus-visible:outline-2 focus-visible:outline-blue-600"
