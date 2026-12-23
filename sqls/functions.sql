@@ -3748,6 +3748,42 @@ $$;
 COMMENT ON FUNCTION delete_scheduled_tasks_except(text[])
     IS 'Removes schedules that are no longer defined in the worker; returns the number deleted.';
 
+-- Enqueues one initial pricing.refresh job when no fetched price data exists.
+-- The seeded manual Voyage rows do not count as fetched data. The advisory
+-- transaction lock serializes concurrent worker starts, and a pending or
+-- running refresh job prevents a duplicate job.
+CREATE OR REPLACE FUNCTION enqueue_initial_pricing_refresh()
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_job_id BIGINT;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('sklein-bibliography-corpus-indexer:pricing.refresh')::bigint);
+
+    IF EXISTS (SELECT 1 FROM model_prices WHERE source <> 'manual') THEN
+        RETURN NULL;
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM jobs
+        WHERE kind = 'pricing.refresh'
+          AND state IN ('pending', 'running')
+    ) THEN
+        RETURN NULL;
+    END IF;
+
+    INSERT INTO jobs (kind, payload)
+    VALUES ('pricing.refresh', '{}'::jsonb)
+    RETURNING id INTO v_job_id;
+
+    RETURN v_job_id;
+END;
+$$;
+
+COMMENT ON FUNCTION enqueue_initial_pricing_refresh()
+    IS 'Enqueues one pending pricing.refresh job when model_prices has no fetched rows, or returns NULL when fetched prices, a pending job or a running job already exists.';
+
 CREATE OR REPLACE FUNCTION trigger_jobs_after_insert_notify()
 RETURNS trigger
 LANGUAGE plpgsql

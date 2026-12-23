@@ -148,6 +148,15 @@ A schedule that was due while no worker was running is caught up once: the first
 missed occurrence is enqueued, then the schedule advances to the next occurrence
 after the current time. Occurrences after the first missed one are skipped.
 
+At worker start, `startJobWorker` also calls
+`enqueue_initial_pricing_refresh()`. The SQL function enqueues one
+`pricing.refresh` job when `model_prices` has no row with
+`source <> 'manual'`, so the two manual Voyage rows from the migration do not
+count as fetched prices. An advisory transaction lock and the check for an
+existing pending or running `pricing.refresh` job prevent duplicates when
+several workers start together. Once a fetched price row exists, later worker
+starts do not enqueue the job again; the daily schedule owns later refreshes.
+
 ## Worker modes
 
 The web process starts no worker by default. `node build/index.js` serves pages

@@ -99,6 +99,7 @@ export async function startJobWorker(options = {}) {
     try {
         await syncSchedules();
         await requeueExpiredJobs(lockTimeoutMs);
+        await enqueueInitialPricingRefresh();
     } catch (error) {
         await listen.unlisten();
         throw error;
@@ -183,6 +184,16 @@ async function requeueExpiredJobs(lockTimeoutMs) {
     }
 
     return rows;
+}
+
+async function enqueueInitialPricingRefresh() {
+    const [row] = await sql.unsafe("SELECT enqueue_initial_pricing_refresh()::text AS id");
+
+    if (row?.id !== null && row?.id !== undefined) {
+        logger.info({ jobId: row.id }, "Enqueued initial model price refresh");
+    }
+
+    return row?.id ?? null;
 }
 
 async function runSchedulerTick() {

@@ -7,6 +7,13 @@ The paid-call ledger in `cost_entries` is exposed to administrators on
 import and user, and a paginated list of every ledger line. Amounts are in US
 dollars.
 
+The first worker start after a fresh migration enqueues a `pricing.refresh` job
+when `model_prices` has no fetched price row (`source <> 'manual'`). This fills
+the provider prices before the daily `03:30` schedule runs. The manual Voyage
+rows do not block this initial refresh. Prices are frozen on each `cost_entries`
+row when a call is recorded, so a price refresh does not change past entries
+whose amount is `NULL`.
+
 ## SQL function
 
 `get_costs_page_data(_limit, _offset)` in `sqls/functions.sql` returns one JSONB

@@ -53,6 +53,50 @@ test("seeds the Voyage prices as manual rows", { skip: !hasDatabase }, async () 
     });
 });
 
+test("enqueues one initial pricing refresh when only manual prices exist", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs WHERE kind = 'pricing.refresh'`;
+        await tx`DELETE FROM model_prices WHERE source <> 'manual'`;
+
+        const [first] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+        assert.match(first.id, /^\d+$/);
+
+        const [job] = await tx`
+            SELECT kind, payload, state
+            FROM jobs
+            WHERE id = ${first.id}::bigint
+        `;
+        assert.equal(job.kind, "pricing.refresh");
+        assert.deepEqual(job.payload, {});
+        assert.equal(job.state, "pending");
+
+        const [second] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+        assert.equal(second.id, null);
+
+        await tx`
+            UPDATE jobs
+               SET state = 'succeeded',
+                   finished_at = now()
+             WHERE id = ${first.id}::bigint
+        `;
+        await tx`
+            INSERT INTO model_prices (
+                provider,
+                model,
+                billing_basis,
+                price_per_million_input_usd,
+                price_per_million_output_usd,
+                price_per_million_cached_input_usd,
+                source
+            )
+            VALUES ('test', 'initial-refresh', 'list_price', 1, 2, null, 'models.dev')
+        `;
+
+        const [withFetchedPrice] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+        assert.equal(withFetchedPrice.id, null);
+    });
+});
+
 test("upsertModelPrices preserves manual rows and updates source rows", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const manualAttempt = await upsertModelPrices(
