@@ -458,6 +458,10 @@ and also check `locals.user.is_admin === true`.
   or serves a directory as a ZIP archive generated with `fflate` (256 MiB
   limit). For the `index` stage, paths under `books/<root_slug>` resolve to the
   published final book folder. The route requires a signed-in administrator.
+- `GET /admin/imports/<id>/artifacts/<stage>/preview/<path>` renders YAML and
+  JSON artifacts in the browser. It uses the same administrator check and
+  object-key resolution, limits the preview to 1 MiB, formats valid JSON and
+  keeps a download link. Other files and directories use the download route.
 - The detail page exposes remote forms for the admin actions: confirm a slug
   conflict, pause before a pending stage, resume, rerun from a non-disabled
   stage, and delete the book after an inline confirmation. Every form checks

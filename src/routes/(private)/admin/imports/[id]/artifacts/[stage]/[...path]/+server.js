@@ -1,14 +1,12 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { zipSync } from "fflate";
 
 import { requireUser } from "#lib/server/auth/require-user.js";
-import { resolveArtifactBaseKey } from "#lib/server/imports/artifacts.js";
+import { findImportArtifact, isArtifactNotFound, readArtifactObject } from "#lib/server/imports/artifact-files.js";
 import { listImportObjectKeys } from "#lib/server/imports/cache.js";
 import { logger } from "#lib/server/logger.js";
-import { sql } from "#lib/server/pg.js";
 import { problem } from "#lib/server/problem.js";
 import { contentDisposition } from "#lib/server/source-files.js";
-import { getS3Client, getStorageConfig, isImportsStorageConfigured } from "#lib/server/storage.js";
+import { getStorageConfig, isImportsStorageConfigured } from "#lib/server/storage.js";
 import { isImportStage } from "#lib/shared/import-stages.js";
 
 export const trailingSlash = "never";
@@ -29,10 +27,6 @@ const CONTENT_TYPES = new Map([
     [".avif", "image/avif"],
 ]);
 
-function isNotFound(error) {
-    return error?.name === "NotFound" || error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404;
-}
-
 function contentTypeOf(fileName) {
     const index = fileName.lastIndexOf(".");
 
@@ -42,13 +36,9 @@ function contentTypeOf(fileName) {
 }
 
 async function readObject({ bucket, key }) {
-    const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const { bytes } = await readArtifactObject({ bucket, key });
 
-    if (!object.Body) {
-        throw new Error(`Artifact object is empty: ${key}`);
-    }
-
-    return Buffer.from(await object.Body.transformToByteArray());
+    return bytes;
 }
 
 async function readArchiveEntries({ bucket, baseKey, keys }) {
@@ -93,27 +83,7 @@ export async function GET(event) {
         return problem(503, "Object storage is not configured", event.request.url);
     }
 
-    const [row] = await sql.unsafe(
-        `SELECT s.artifact_prefix AS artifact_prefix,
-                i.root_slug AS root_slug
-           FROM imports i
-           LEFT JOIN import_stages s
-             ON s.import_id = i.id
-            AND s.stage = $2::text
-          WHERE i.id = $1::bigint`,
-        [id, stage],
-    );
-
-    if (!row) {
-        return problem(404, "Artifact not found", event.request.url);
-    }
-
-    const resolved = resolveArtifactBaseKey({
-        stage,
-        artifactPrefix: row.artifact_prefix,
-        rootSlug: row.root_slug,
-        relativePath,
-    });
+    const resolved = await findImportArtifact({ id, stage, relativePath });
 
     if (!resolved) {
         return problem(404, "Artifact not found", event.request.url);
@@ -159,7 +129,7 @@ export async function GET(event) {
             },
         });
     } catch (error) {
-        if (isNotFound(error)) {
+        if (isArtifactNotFound(error)) {
             return problem(404, "Artifact not found", event.request.url);
         }
 

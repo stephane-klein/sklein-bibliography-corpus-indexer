@@ -6,7 +6,7 @@
     import { formatUsd } from "#lib/shared/format-usd.js";
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
-    import { importArtifactUrl } from "#lib/shared/import-artifacts.js";
+    import { importArtifactPreviewUrl, importArtifactUrl } from "#lib/shared/import-artifacts.js";
     import { confirmImport, deleteBookForm, pauseImport, rerunImport, resumeImport } from "./import.remote.js";
 
     let { document, connected, onreconnect } = $props();
@@ -104,6 +104,10 @@
 
     function artifactHref(stage, artifact) {
         return importArtifactUrl({ importId: document.import.id, stage, artifact });
+    }
+
+    function artifactPreviewHref(stage, artifact) {
+        return importArtifactPreviewUrl({ importId: document.import.id, stage, artifact });
     }
 
     function stageArtifacts(stage) {
@@ -646,11 +650,22 @@
                         </h4>
                         <ul class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                             {#each artifacts as artifact (artifact)}
-                                {#if artifactHref(stage.stage, artifact)}
+                                {@const downloadHref = artifactHref(stage.stage, artifact)}
+                                {@const previewHref = artifactPreviewHref(stage.stage, artifact)}
+                                {#if previewHref}
                                     <li>
                                         <a
                                             class="text-blue-700 underline hover:text-blue-900"
-                                            href={artifactHref(stage.stage, artifact)}
+                                            href={previewHref}
+                                        >
+                                            {m.admin_import_stage_artifact_view({ name: artifact })}
+                                        </a>
+                                    </li>
+                                {:else if downloadHref}
+                                    <li>
+                                        <a
+                                            class="text-blue-700 underline hover:text-blue-900"
+                                            href={downloadHref}
                                             download
                                         >
                                             {artifact.endsWith("/")

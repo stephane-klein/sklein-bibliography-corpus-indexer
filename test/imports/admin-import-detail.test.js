@@ -3,8 +3,13 @@ import test from "node:test";
 
 import { resolveArtifactBaseKey, validateArtifactRelativePath } from "../../src/lib/server/imports/artifacts.js";
 import { formatUsd } from "../../src/lib/shared/format-usd.js";
-import { importArtifactUrl } from "../../src/lib/shared/import-artifacts.js";
+import {
+    importArtifactPreviewKind,
+    importArtifactPreviewUrl,
+    importArtifactUrl,
+} from "../../src/lib/shared/import-artifacts.js";
 import { GET as artifactGet } from "../../src/routes/(private)/admin/imports/[id]/artifacts/[stage]/[...path]/+server.js";
+import { load as artifactPreviewLoad } from "../../src/routes/(private)/admin/imports/[id]/artifacts/[stage]/preview/[...path]/+page.server.js";
 
 test("builds authenticated artifact links from stage result names", () => {
     assert.equal(
@@ -20,6 +25,24 @@ test("builds authenticated artifact links from stage result names", () => {
         "/admin/imports/42/artifacts/index/books/abc-book",
     );
     assert.equal(importArtifactUrl({ importId: "42", stage: "index", artifact: "" }), null);
+});
+
+test("builds preview links only for YAML and JSON artifacts", () => {
+    assert.equal(importArtifactPreviewKind("config.yaml"), "yaml");
+    assert.equal(importArtifactPreviewKind("nested/openlibrary.JSON"), "json");
+    assert.equal(importArtifactPreviewKind("toc.yml"), "yaml");
+    assert.equal(importArtifactPreviewKind("markdown/"), null);
+    assert.equal(importArtifactPreviewKind("markdown/file.md"), null);
+    assert.equal(
+        importArtifactPreviewUrl({ importId: "42", stage: "metadata", artifact: "config.yaml" }),
+        "/admin/imports/42/artifacts/metadata/preview/config.yaml",
+    );
+    assert.equal(
+        importArtifactPreviewUrl({ importId: 42, stage: "toc_review", artifact: "nested/toc.json" }),
+        "/admin/imports/42/artifacts/toc_review/preview/nested/toc.json",
+    );
+    assert.equal(importArtifactPreviewUrl({ importId: "42", stage: "markdown", artifact: "markdown/" }), null);
+    assert.equal(importArtifactPreviewUrl({ importId: "42", stage: "markdown", artifact: "file.md" }), null);
 });
 
 test("validates artifact paths and resolves stage cache or final book keys", () => {
@@ -109,4 +132,24 @@ test("the artifact download route requires an administrator session", async () =
         request,
     });
     assert.equal(nonAdmin.status, 403);
+});
+
+test("the artifact preview page requires an administrator session", async () => {
+    const params = { id: "42", stage: "metadata", path: "config.yaml" };
+
+    for (const locals of [{}, { user: { id: "user-1", is_admin: false } }]) {
+        await assert.rejects(
+            () => artifactPreviewLoad({ locals, params }),
+            (error) => error?.status === 403,
+        );
+    }
+
+    await assert.rejects(
+        () =>
+            artifactPreviewLoad({
+                locals: { user: { id: "admin-1", is_admin: true } },
+                params: { ...params, path: "markdown/" },
+            }),
+        (error) => error?.status === 404,
+    );
 });
