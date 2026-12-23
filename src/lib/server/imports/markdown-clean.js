@@ -8,8 +8,11 @@ export const MARKDOWN_CLEAN_OPERATION = "markdown_clean";
 export const MAX_CLEAN_CHUNK_CHARS = 6_000;
 export const MAX_EDIT_LENGTH_DELTA = 12;
 export const MAX_REPORT_EXAMPLES = 20;
+export const MIN_CLEAN_OUTPUT_TOKENS = 8_192;
+export const MAX_CLEAN_OUTPUT_TOKENS = 65_536;
 
-const MAX_OUTPUT_TOKENS = 8_192;
+const INPUT_CHARS_PER_TOKEN = 3;
+const OUTPUT_TOKENS_PER_INPUT_TOKEN = 8;
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^\s*#{1,6}\s+/;
@@ -188,6 +191,15 @@ export function chunkParagraphs(paragraphs, maxChars = MAX_CLEAN_CHUNK_CHARS) {
     return chunks;
 }
 
+export function maxTokensForPromptChars(promptChars) {
+    const estimatedInputTokens = Math.ceil(promptChars / INPUT_CHARS_PER_TOKEN);
+
+    return Math.min(
+        MAX_CLEAN_OUTPUT_TOKENS,
+        Math.max(MIN_CLEAN_OUTPUT_TOKENS, estimatedInputTokens * OUTPUT_TOKENS_PER_INPUT_TOKEN),
+    );
+}
+
 export function buildMarkdownCleanPrompt({ bookTitle = "", author = "", sectionTitle = "", paragraphs }) {
     if (!Array.isArray(paragraphs) || paragraphs.length === 0) {
         throw new Error("paragraphs must be a non-empty array");
@@ -199,15 +211,29 @@ export function buildMarkdownCleanPrompt({ bookTitle = "", author = "", sectionT
 
       ${paragraphBlocks}
     `;
+    const messages = [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userContent },
+    ];
+    const promptChars = messages.reduce((total, message) => total + message.content.length, 0);
 
     return {
-        maxTokens: MAX_OUTPUT_TOKENS,
+        maxTokens: maxTokensForPromptChars(promptChars),
         responseFormat: MARKDOWN_CLEAN_RESPONSE_FORMAT,
-        messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: userContent },
-        ],
+        messages,
     };
+}
+
+export function isTruncatedMarkdownCleanResponse(response) {
+    return response?.finish_reason === "length" || typeof response?.text !== "string" || response.text.trim() === "";
+}
+
+export function truncatedMarkdownCleanError({ finishReason, outputTokens = 0, maxTokens }) {
+    const reason = finishReason === "length" ? "finish_reason=length" : "empty text";
+
+    return new Error(
+        `Markdown clean response is truncated or empty (${reason}, output_tokens=${outputTokens}, max_tokens=${maxTokens})`,
+    );
 }
 
 export function parseMarkdownCleanJson(text) {

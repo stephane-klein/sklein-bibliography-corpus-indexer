@@ -4,17 +4,22 @@ import test from "node:test";
 import {
     MARKDOWN_CLEAN_PROMPT_VERSION,
     MARKDOWN_CLEAN_SCHEMA_NAME,
+    MAX_CLEAN_OUTPUT_TOKENS,
     MAX_REPORT_EXAMPLES,
+    MIN_CLEAN_OUTPUT_TOKENS,
     appendReportExamples,
     applyEdits,
     buildMarkdownCleanPrompt,
     chunkParagraphs,
     extractCleanableParagraphs,
+    isTruncatedMarkdownCleanResponse,
+    maxTokensForPromptChars,
     parseMarkdownCleanEdits,
     parseMarkdownCleanJson,
     readCleanEdits,
     renderCleanedDocument,
     splitMarkdownDocument,
+    truncatedMarkdownCleanError,
 } from "../../src/lib/server/imports/markdown-clean.js";
 import { selectMarkdownSource } from "../../src/lib/server/imports/markdown-source.js";
 import { buildChatBody, buildLlmCacheKey, resolveLlmConfig } from "../../src/lib/server/llm.js";
@@ -103,7 +108,42 @@ test("builds a strict JSON schema prompt with paragraph numbers and book context
     assert.equal(prompt.responseFormat.json_schema.strict, true);
     assert.deepEqual(prompt.responseFormat.json_schema.schema.required, ["edits"]);
     assert.equal(MARKDOWN_CLEAN_PROMPT_VERSION, "markdown-clean-v1");
-    assert.ok(prompt.maxTokens >= 4096);
+    const promptChars = prompt.messages.reduce((total, message) => total + message.content.length, 0);
+    assert.equal(prompt.maxTokens, maxTokensForPromptChars(promptChars));
+    assert.ok(prompt.maxTokens >= MIN_CLEAN_OUTPUT_TOKENS);
+});
+
+test("scales the output token cap with the prompt size and bounds it", () => {
+    assert.equal(maxTokensForPromptChars(1_000), MIN_CLEAN_OUTPUT_TOKENS);
+    assert.equal(maxTokensForPromptChars(100_000), MAX_CLEAN_OUTPUT_TOKENS);
+    assert.ok(maxTokensForPromptChars(10_000) > maxTokensForPromptChars(6_000));
+
+    const small = buildMarkdownCleanPrompt({
+        bookTitle: "Book",
+        sectionTitle: "Section",
+        paragraphs: ["Short paragraph."],
+    });
+    const large = buildMarkdownCleanPrompt({
+        bookTitle: "Book",
+        sectionTitle: "Section",
+        paragraphs: ["Long paragraph. ".repeat(400)],
+    });
+
+    assert.ok(large.maxTokens > small.maxTokens);
+    assert.equal(small.maxTokens, MIN_CLEAN_OUTPUT_TOKENS);
+    assert.ok(large.maxTokens <= MAX_CLEAN_OUTPUT_TOKENS);
+});
+
+test("detects truncated or empty Mistral responses with an explicit error", () => {
+    assert.equal(isTruncatedMarkdownCleanResponse({ finish_reason: "length", text: '{"edits":[]}' }), true);
+    assert.equal(isTruncatedMarkdownCleanResponse({ finish_reason: "stop", text: "  " }), true);
+    assert.equal(isTruncatedMarkdownCleanResponse({ finish_reason: "stop", text: '{"edits":[]}' }), false);
+
+    const error = truncatedMarkdownCleanError({ finishReason: "length", outputTokens: 8192, maxTokens: 16384 });
+
+    assert.match(error.message, /finish_reason=length/);
+    assert.match(error.message, /output_tokens=8192/);
+    assert.match(error.message, /max_tokens=16384/);
 });
 
 test("parses strict JSON, fenced JSON and bare edit arrays", () => {

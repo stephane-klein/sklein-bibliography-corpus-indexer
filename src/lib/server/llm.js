@@ -204,8 +204,12 @@ export function parseChatCompletionResponse(payload) {
     };
 }
 
-export function buildLlmCacheKey({ provider, model, promptVersion, request }) {
-    const hash = createHash("sha256").update(stableStringify(request)).digest("hex");
+export function buildLlmCacheKey({ provider, model, promptVersion, request, ignoredFields = [] }) {
+    const normalizedRequest =
+        ignoredFields.length === 0
+            ? request
+            : Object.fromEntries(Object.entries(request).filter(([key]) => !ignoredFields.includes(key)));
+    const hash = createHash("sha256").update(stableStringify(normalizedRequest)).digest("hex");
 
     return {
         requestHash: `sha256:${hash}`,

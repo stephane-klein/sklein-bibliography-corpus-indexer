@@ -376,3 +376,23 @@ test("builds stable LLM cache keys that change with reasoning effort", () => {
     assert.match(first.path, /^cache\/llm\/mistral-mistral-5-nano\/toc-review-v1\/[0-9a-f]{64}\.json$/);
     assert.match(first.requestHash, /^sha256:[0-9a-f]{64}$/);
 });
+
+test("ignores selected fields in a cache key while keeping legacy keys computable", () => {
+    const options = {
+        provider: "mistral",
+        model: "mistral-5-nano",
+        promptVersion: "markdown-clean-v1",
+    };
+    const request = { model: "mistral-5-nano", messages: [{ role: "user", content: "hi" }], max_tokens: 8192 };
+    const legacy = buildLlmCacheKey({ ...options, request });
+    const semantic = buildLlmCacheKey({ ...options, request, ignoredFields: ["max_tokens"] });
+    const larger = buildLlmCacheKey({
+        ...options,
+        request: { ...request, max_tokens: 16384 },
+        ignoredFields: ["max_tokens"],
+    });
+
+    assert.equal(semantic.path, larger.path);
+    assert.notEqual(semantic.path, legacy.path);
+    assert.equal(buildLlmCacheKey({ ...options, request: { ...request, max_tokens: 8192 } }).path, legacy.path);
+});

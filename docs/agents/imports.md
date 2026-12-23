@@ -247,14 +247,24 @@ or the Markdown syntax structure changes. Rejected edits stay unchanged and
 are recorded in the report; an invalid overall LLM response fails the stage.
 Applied and rejected examples are capped in the report.
 
+The output token cap scales with the prompt size: eight tokens per estimated
+input token (three input characters per token), with a minimum of 8192 and a
+maximum of 65536 tokens. When Mistral returns `finish_reason = length` or no
+text chunk, the stage retries once with the cap doubled (up to 65536). Each
+provider call records its cost. If the second response is still truncated or
+empty, the stage fails with an explicit error showing the finish reason,
+output tokens and cap.
+
 LLM responses use the shared `cache/llm/...` cache and the same Mistral
-provider, model, `reasoning_effort` and JSON chunk parser as `toc_review`. Each
-LLM batch records one `cost_entries` row with `origin = import`,
-`operation = markdown_clean`, the import and stage ids and the `list_price`
-basis. A cached response records no new cost. The stage uses the synchronous
-Mistral API for now; batch mode for `markdown_clean` is left for iteration 8.
-Its cache key includes the `markdown` stage key, provider, model,
-`reasoning_effort` and prompt version.
+provider, model, `reasoning_effort` and JSON chunk parser as `toc_review`. The
+cache key omits `max_tokens`, so changing the output cap reuses valid cached
+responses; the stage also looks up the legacy key with `max_tokens = 8192` for
+responses cached before that change. Each provider call records one
+`cost_entries` row with `origin = import`, `operation = markdown_clean`, the
+import and stage ids and the `list_price` basis. A cached response records no
+new cost. The stage uses the synchronous Mistral API for now; batch mode for
+`markdown_clean` is left for iteration 8. Its cache key includes the `markdown`
+stage key, provider, model, `reasoning_effort` and prompt version.
 
 Each Markdown file has one parent `import_tasks` row; each LLM batch is a child
 row with its paragraph count, applied and rejected edits, tokens and cost. A

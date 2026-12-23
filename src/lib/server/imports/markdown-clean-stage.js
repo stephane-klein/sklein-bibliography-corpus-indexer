@@ -17,15 +17,18 @@ import { parseLlmCacheEntry } from "./llm-cache.js";
 import {
     MARKDOWN_CLEAN_OPERATION,
     MARKDOWN_CLEAN_PROMPT_VERSION,
+    MAX_CLEAN_OUTPUT_TOKENS,
     appendReportExamples,
     applyEdits,
     buildMarkdownCleanPrompt,
     chunkParagraphs,
     extractCleanableParagraphs,
+    isTruncatedMarkdownCleanResponse,
     parseMarkdownCleanJson,
     readCleanEdits,
     renderCleanedDocument,
     splitMarkdownDocument,
+    truncatedMarkdownCleanError,
 } from "./markdown-clean.js";
 import { markdownTitleOf } from "./markdown-files.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
@@ -37,6 +40,7 @@ const REPORT_NAME = "clean-report.yaml";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
 const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 const COST_BASIS = "list_price";
+const LEGACY_MAX_OUTPUT_TOKENS = 8_192;
 
 function roundUsd(value) {
     return Math.round(value * 1e9) / 1e9;
@@ -98,9 +102,39 @@ function buildRequest({ config, bookTitle, author, sectionTitle, paragraphs }) {
         model: config.model,
         promptVersion: MARKDOWN_CLEAN_PROMPT_VERSION,
         request: body,
+        ignoredFields: ["max_tokens"],
+    });
+    const legacyCacheKey = buildLlmCacheKey({
+        provider: config.provider,
+        model: config.model,
+        promptVersion: MARKDOWN_CLEAN_PROMPT_VERSION,
+        request: { ...body, max_tokens: LEGACY_MAX_OUTPUT_TOKENS },
     });
 
-    return { body, cacheKey };
+    return { body, cacheKey, legacyCacheKey };
+}
+
+function buildEntryUsage(calls) {
+    const usage = calls.reduce(
+        (totals, { response }) => ({
+            input_tokens: totals.input_tokens + response.usage.input_tokens,
+            output_tokens: totals.output_tokens + response.usage.output_tokens,
+            cached_input_tokens: totals.cached_input_tokens + response.usage.cached_input_tokens,
+        }),
+        { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 },
+    );
+    const priced = calls.every(({ cost }) => cost.cost_usd !== null);
+    const costUsd = priced ? calls.reduce((total, { cost }) => total + cost.cost_usd, 0) : null;
+    const lastCost = calls.at(-1).cost;
+
+    return {
+        ...usage,
+        cost_usd: costUsd === null ? null : roundUsd(costUsd),
+        cost_basis: COST_BASIS,
+        price_per_million_input_usd: lastCost.price_per_million_input_usd,
+        price_per_million_output_usd: lastCost.price_per_million_output_usd,
+        price_per_million_cached_input_usd: lastCost.price_per_million_cached_input_usd,
+    };
 }
 
 async function registerCachedTasks({
@@ -222,7 +256,11 @@ async function cleanFile({
         await checkpoint();
 
         const batchTexts = batch.map((paragraph) => paragraph.text);
-        const { body: requestBody, cacheKey } = buildRequest({
+        const {
+            body: requestBody,
+            cacheKey,
+            legacyCacheKey,
+        } = buildRequest({
             config: llmConfig,
             bookTitle,
             author,
@@ -241,7 +279,7 @@ async function cleanFile({
         });
         onTask();
 
-        let entry;
+        let entry = null;
         let cacheHit = false;
 
         if (await importObjectExists(cacheKey.path)) {
@@ -251,28 +289,75 @@ async function cleanFile({
             });
             cacheHit = true;
             stats.llm_cache_hits += 1;
-        } else {
+        } else if (legacyCacheKey.path !== cacheKey.path && (await importObjectExists(legacyCacheKey.path))) {
+            entry = parseLlmCacheEntry(await readImportObjectText(legacyCacheKey.path), {
+                config: llmConfig,
+                requestHash: legacyCacheKey.requestHash,
+            });
+            cacheHit = true;
+            stats.llm_cache_hits += 1;
+        }
+
+        if (entry === null) {
             if (llmConfig.api_key === "") {
                 throw new Error("SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY is not configured");
             }
 
-            const response = await sendChatCompletion({
-                config: llmConfig,
-                body: requestBody,
-                signal,
-            });
-            const cost = await recordLlmCost({
-                config: llmConfig,
-                usage: response.usage,
-                billingBasis: COST_BASIS,
-                attribution: {
-                    userId: importRecord.owner_user_id ?? null,
-                    origin: "import",
-                    operation: MARKDOWN_CLEAN_OPERATION,
-                    importId: importRecord.id,
-                    stageId: stageRecord.id,
-                },
-            });
+            const calls = [];
+            let response = null;
+            let callMaxTokens = requestBody.max_tokens;
+
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                const body = attempt === 0 ? requestBody : { ...requestBody, max_tokens: callMaxTokens };
+
+                response = await sendChatCompletion({
+                    config: llmConfig,
+                    body,
+                    signal,
+                });
+                const cost = await recordLlmCost({
+                    config: llmConfig,
+                    usage: response.usage,
+                    billingBasis: COST_BASIS,
+                    attribution: {
+                        userId: importRecord.owner_user_id ?? null,
+                        origin: "import",
+                        operation: MARKDOWN_CLEAN_OPERATION,
+                        importId: importRecord.id,
+                        stageId: stageRecord.id,
+                    },
+                });
+
+                calls.push({ response, cost });
+                stats.input_tokens += response.usage.input_tokens;
+                stats.output_tokens += response.usage.output_tokens;
+                stats.cached_input_tokens += response.usage.cached_input_tokens;
+                if (cost.cost_usd === null) {
+                    stats.costPriced = false;
+                } else {
+                    stats.costUsd += cost.cost_usd;
+                }
+
+                if (!isTruncatedMarkdownCleanResponse(response)) break;
+
+                if (attempt === 0) {
+                    const nextMaxTokens = Math.min(MAX_CLEAN_OUTPUT_TOKENS, callMaxTokens * 2);
+
+                    if (nextMaxTokens <= callMaxTokens) break;
+
+                    callMaxTokens = nextMaxTokens;
+                    await checkpoint();
+                }
+            }
+
+            if (isTruncatedMarkdownCleanResponse(response)) {
+                throw truncatedMarkdownCleanError({
+                    finishReason: response.finish_reason,
+                    outputTokens: response.usage.output_tokens,
+                    maxTokens: callMaxTokens,
+                });
+            }
+
             const parsedContent = parseMarkdownCleanJson(response.text);
             readCleanEdits(parsedContent);
 
@@ -285,23 +370,8 @@ async function cleanFile({
                 billing_basis: COST_BASIS,
                 finish_reason: response.finish_reason,
                 content: parsedContent,
-                usage: {
-                    ...response.usage,
-                    cost_usd: cost.cost_usd,
-                    cost_basis: cost.cost_basis,
-                    price_per_million_input_usd: cost.price_per_million_input_usd,
-                    price_per_million_output_usd: cost.price_per_million_output_usd,
-                    price_per_million_cached_input_usd: cost.price_per_million_cached_input_usd,
-                },
+                usage: buildEntryUsage(calls),
             };
-            stats.input_tokens += response.usage.input_tokens;
-            stats.output_tokens += response.usage.output_tokens;
-            stats.cached_input_tokens += response.usage.cached_input_tokens;
-            if (cost.cost_usd === null) {
-                stats.costPriced = false;
-            } else {
-                stats.costUsd += cost.cost_usd;
-            }
 
             await writeImportObjectText(cacheKey.path, JSON.stringify(entry), {
                 contentType: JSON_CONTENT_TYPE,
