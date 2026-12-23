@@ -14,6 +14,7 @@ import { validateContentChunkSyncRequest, syncContentChunks } from "#lib/server/
 import { syncContentNodes, validateContentNodeSyncRequest } from "#lib/server/content-node-sync-request.js";
 import { hashEmbeddingInputs } from "./embedding-inputs.js";
 import { decodeEmbeddingsFile } from "./embeddings-file.js";
+import { resolveImportLanguage } from "./language.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown-files.js";
 import { parseYaml } from "./metadata.js";
 import { selectMarkdownSource } from "./markdown-source.js";
@@ -25,7 +26,7 @@ import { sql } from "#lib/server/pg.js";
 const INDEX_CODE_VERSION = "1";
 const EXPECTED_DIMENSION = 1024;
 
-function toApiDocument({ node, config, bookDirName }) {
+function toApiDocument({ node, config, bookDirName, language }) {
     const bibliography = config.bibliography ?? {};
     const file = node.file;
 
@@ -39,7 +40,7 @@ function toApiDocument({ node, config, bookDirName }) {
         content: node.content,
         source_url: null,
         source_kind: bibliography.source_kind ?? null,
-        language: bibliography.language ?? "en",
+        language,
         authors: normalizeAuthors(bibliography.authors),
         original_published_date: normalizeOriginalPublishedDate(bibliography.original_published_date),
         markdown_source_file: file ? `books/${bookDirName}/markdown/${file.relativePath}` : null,
@@ -51,6 +52,7 @@ function toApiDocument({ node, config, bookDirName }) {
 
 function buildNodeSyncBody({ config, files }) {
     const rootSlug = config.slug;
+    const language = resolveImportLanguage(config.bibliography?.language) ?? "en";
     const nodes = buildBookDocuments({ config, files }).map((document) => document.node);
     const rootNodes = [
         {
@@ -63,7 +65,7 @@ function buildNodeSyncBody({ config, files }) {
             content: "",
             source_url: null,
             source_kind: config.bibliography?.source_kind ?? null,
-            language: config.bibliography?.language ?? "en",
+            language,
             authors: normalizeAuthors(config.bibliography?.authors),
             original_published_date: normalizeOriginalPublishedDate(config.bibliography?.original_published_date),
             markdown_source_file: null,
@@ -74,7 +76,7 @@ function buildNodeSyncBody({ config, files }) {
                 breadcrumb: [config.title],
             },
         },
-        ...nodes.map((node) => toApiDocument({ node, config, bookDirName: rootSlug })),
+        ...nodes.map((node) => toApiDocument({ node, config, bookDirName: rootSlug, language })),
     ];
 
     return {

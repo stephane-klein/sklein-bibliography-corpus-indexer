@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { normalizeSlug, normalizeVideoDurationSeconds, titleOf } from "../src/markdown.js";
+import { normalizeSlug, normalizeVideoDurationSeconds, resolveBookLanguage, titleOf } from "../src/markdown.js";
 
 test("titleOf prefers title, then video_title, then the heading", () => {
     assert.equal(titleOf({ title: "A", video_title: "B" }, "# C\n", "fallback"), "A");
@@ -31,4 +31,14 @@ test("normalizeSlug keeps a relative slug and rejects invalid values", () => {
     assert.equal(normalizeSlug("foo/"), null);
     assert.equal(normalizeSlug("foo/../bar"), null);
     assert.equal(normalizeSlug(42), null);
+});
+
+test("resolveBookLanguage normalizes supported tags and rejects unsupported ones", () => {
+    assert.equal(resolveBookLanguage("fr"), "fr");
+    assert.equal(resolveBookLanguage("fr-BE"), "fr");
+    assert.equal(resolveBookLanguage("fr_CA"), "fr");
+    assert.equal(resolveBookLanguage("EN-us"), "en");
+    assert.equal(resolveBookLanguage(""), null);
+    assert.equal(resolveBookLanguage(undefined), null);
+    assert.throws(() => resolveBookLanguage("nl-NL"), /Unsupported book language "nl-NL"/);
 });

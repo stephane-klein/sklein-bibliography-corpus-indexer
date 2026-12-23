@@ -102,3 +102,22 @@ export function normalizeLanguage(value, fileName) {
 
     return /\.en\.md$/.test(fileName) ? "en" : "fr";
 }
+
+// Normalizes a book's bibliography language to fr or en. Regional tags such
+// as fr-FR and en-US keep their primary subtag. A missing language returns
+// null so the caller keeps its default; any other language fails before the
+// sync request.
+export function resolveBookLanguage(value) {
+    if (typeof value !== "string" || value.trim() === "") {
+        return null;
+    }
+
+    const tag = value.trim();
+    const base = tag.toLowerCase().split(/[-_]/, 1)[0];
+
+    if (base !== "fr" && base !== "en") {
+        throw new Error(`Unsupported book language "${tag}" (supported: fr, en)`);
+    }
+
+    return base;
+}

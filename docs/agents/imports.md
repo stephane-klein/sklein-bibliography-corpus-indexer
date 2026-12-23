@@ -163,7 +163,11 @@ the PDF reader (`readers/pdf/`, using `unpdf`, the outline or the typography
 fallback) produce the same artifact shape. The stage result lists title,
 authors, contributors, language, dates, `title_slug`, `root_slug`,
 `toc_entries`, `artifacts` and `cache_hit`. A cache hit reads the two artifacts
-without re-extracting the source.
+without re-extracting the source. The source language is normalized to `fr` or
+`en`; regional tags such as `fr-FR` and `en-US` keep their primary subtag. Any
+other language fails the `metadata` stage before `config.yaml` is written and
+before the paid stages run. The CLI `import-books` command applies the same
+normalization before its sync request.
 
 The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the

@@ -7,7 +7,7 @@ import { buildBookTree } from "./book-tree.js";
 import { sourceFolderRoot, resolveTarget } from "./context.js";
 import { buildChunkSyncPayload, hasEmbeddingSidecar, readEmbeddingSidecar } from "./embedding-import.js";
 import { logger } from "./logger.js";
-import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown.js";
+import { normalizeAuthors, normalizeOriginalPublishedDate, resolveBookLanguage } from "./markdown.js";
 import { assertUniqueNanoids } from "./nanoid.js";
 import { contentHashOf } from "./sidecar.js";
 import { uploadBookSourceFiles } from "./source-files.js";
@@ -156,6 +156,7 @@ async function importBook({
     nanoidSources,
 }) {
     const { config, files, bookDirName } = await loadBook(bookDir);
+    const language = resolveBookLanguage(config.bibliography?.language);
     const nodes = buildBookTree({ config, files });
 
     assertUniqueNanoids(
@@ -175,7 +176,7 @@ async function importBook({
     }
 
     const payload = {
-        upsert: nodes.map((node) => toApiDocument({ node, config, bookDirName })),
+        upsert: nodes.map((node) => toApiDocument({ node, config, bookDirName, language })),
         dry_run: dryRun,
     };
 
@@ -264,7 +265,7 @@ async function importBookEmbeddings({ api, nodes, bookDir, bookDirName, dryRun, 
     return counts;
 }
 
-function toApiDocument({ node, config, bookDirName }) {
+function toApiDocument({ node, config, bookDirName, language }) {
     const bibliography = config.bibliography ?? {};
     const file = node.file;
 
@@ -278,7 +279,7 @@ function toApiDocument({ node, config, bookDirName }) {
         content: node.content,
         source_url: null,
         source_kind: bibliography.source_kind ?? null,
-        language: bibliography.language ?? "en",
+        language: language ?? "en",
         authors: normalizeAuthors(bibliography.authors),
         original_published_date: normalizeOriginalPublishedDate(bibliography.original_published_date),
         markdown_source_file: file ? `books/${bookDirName}/markdown/${file.relativePath}` : null,

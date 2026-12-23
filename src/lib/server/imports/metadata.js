@@ -1,5 +1,6 @@
 import * as yaml from "js-yaml";
 
+import { resolveImportLanguage } from "./language.js";
 import { importTitleSlug } from "./slug.js";
 
 export function dumpYaml(value) {
@@ -30,8 +31,10 @@ export function buildImportConfig({ importRecord, metadata, title, rootSlug }) {
         bibliography.edition_date = metadata.edition_date;
     }
 
-    if (metadata.language) {
-        bibliography.language = metadata.language;
+    const language = resolveImportLanguage(metadata.language);
+
+    if (language) {
+        bibliography.language = language;
     }
 
     bibliography.source_kind = metadata.source_kind;

@@ -6,6 +6,7 @@ import {
     writeImportObjectText,
 } from "./cache.js";
 import { buildImportConfig, buildMetadataResult, dumpYaml, parseYaml, readMetadataFromConfig } from "./metadata.js";
+import { resolveImportLanguage } from "./language.js";
 import { readEpubBook } from "./readers/epub.js";
 import { readPdfBook } from "./readers/pdf/index.js";
 import { importTitleSlug } from "./slug.js";
@@ -45,6 +46,7 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
         }
 
         const parsed = readMetadataFromConfig(config, importRecord.root_nanoid);
+        const language = resolveImportLanguage(parsed.language) ?? "";
 
         prepared = {
             title: parsed.title,
@@ -52,7 +54,7 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
             rootSlug: parsed.rootSlug,
             toc: tocRaw.toc,
             cacheHit: true,
-            resultBase: parsed,
+            resultBase: { ...parsed, language },
         };
     } else {
         const reader = READERS.get(importRecord.source_content_type);
@@ -69,9 +71,10 @@ export async function runMetadataStage({ importRecord, checkpoint }) {
 
         const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
         const title = (book.metadata.title ?? "").trim() || fallbackTitle;
+        const language = resolveImportLanguage(book.metadata.language) ?? "";
         const titleSlug = importTitleSlug(title);
         const rootSlug = `${importRecord.root_nanoid}-${titleSlug}`;
-        const metadata = { ...book.metadata, title };
+        const metadata = { ...book.metadata, title, language };
         const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
         const toc = book.toc.toc;
         const tocRaw = { title, toc };

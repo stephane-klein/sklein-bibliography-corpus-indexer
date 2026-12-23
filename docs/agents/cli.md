@@ -53,6 +53,10 @@ Rules:
   directory. The root node title comes from `config.yaml.title`. `import-books`
   builds the tree from the Markdown file paths and the `00-index.md` pages; it
   never reads `toc.yaml`, which is only input for `epub-to-markdown`.
+- `import-books` normalizes `config.yaml` bibliography language to `fr` or `en`
+  (regional tags such as `fr-FR` and `en-US` keep their primary subtag) and
+  rejects any other language before the sync request. A missing language
+  defaults to `en`.
 - `import-books` uploads the top-level `.epub` and `.pdf` files of each book
   through the admin API. It never talks to RustFS directly.
   `--skip-source-files` disables the upload. See

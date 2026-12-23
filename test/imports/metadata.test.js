@@ -58,3 +58,22 @@ test("builds a metadata result with TOC count and artifacts", () => {
     assert.deepEqual(result.artifacts, ["config.yaml", "toc.raw.yaml"]);
     assert.equal(result.cache_hit, false);
 });
+
+test("normalizes supported languages and rejects unsupported ones", () => {
+    const base = {
+        importRecord: { root_nanoid: "aaaaaaaaaa", source_file_name: "book.epub" },
+        title: "A Book",
+        rootSlug: "aaaaaaaaaa-a-book",
+    };
+    const french = buildImportConfig({ ...base, metadata: { ...metadata, language: "fr-FR" } });
+    const english = buildImportConfig({ ...base, metadata: { ...metadata, language: "en-US" } });
+    const missing = buildImportConfig({ ...base, metadata: { ...metadata, language: "" } });
+
+    assert.equal(french.bibliography.language, "fr");
+    assert.equal(english.bibliography.language, "en");
+    assert.equal(missing.bibliography.language, undefined);
+    assert.throws(
+        () => buildImportConfig({ ...base, metadata: { ...metadata, language: "nl-NL" } }),
+        /Unsupported source language "nl-NL" \(supported: fr, en\)/,
+    );
+});
