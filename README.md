@@ -1075,13 +1075,15 @@ $ mise run deploy-prod
 ```
 
 This task publishes `main`, builds and pushes the image through CI with
-`--wait`, restarts the production deployment and waits for the rollout to
-finish. It reads `PROD_NAMESPACE` and `PROD_DEPLOYMENT` from
-`mise.local.toml`:
+`--wait`, restarts the `webapp` and `worker` production deployments and waits
+for their rollouts to finish.
+
+The `worker` deployment is optional: when it does not exist, for example
+because the worker runs in the web process, the script only restarts `webapp`.
+The task reads `PROD_NAMESPACE` from `mise.local.toml`:
 
 ```toml
 PROD_NAMESPACE = "<namespace>"
-PROD_DEPLOYMENT = "<deployment>"
 ```
 
 ## Publish Helm chart

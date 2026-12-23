@@ -18,7 +18,7 @@ helm upgrade --install sklein-bibliography-corpus-indexer oci://ghcr.io/stephane
     --set seed.enabled=true
 
 echo "Waiting for rollout to complete..."
-kubectl rollout status deployment/sklein-bibliography-corpus-indexer --namespace sklein-bibliography-corpus-indexer-test --timeout=300s
+kubectl rollout status deployment/webapp --namespace sklein-bibliography-corpus-indexer-test --timeout=300s
 
 echo ""
 echo "Application is ready at:"

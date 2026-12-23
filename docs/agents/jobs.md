@@ -177,7 +177,7 @@ and HTTP requests only.
 - **Helm.** The chart sets `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE` from
   `worker.mode`, default `in-process`, so the deployed web pod also runs the
   worker. The optional `worker.deployment.enabled` value renders a separate
-  `<release>-worker` Deployment that runs `entrypoint.sh worker` with the same
+  `worker` Deployment that runs `entrypoint.sh worker` with the same
   image and environment as the web container. When it is enabled, the chart
   sets the web worker mode to an empty string. The worker pods carry
   `app.kubernetes.io/name: sklein-bibliography-corpus-indexer-worker` so the web

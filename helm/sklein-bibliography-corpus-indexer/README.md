@@ -97,7 +97,7 @@ worker:
 ```
 
 When `worker.deployment.enabled` is true, the chart renders a separate
-`<release>-worker` Deployment. It runs `/entrypoint.sh worker` with the same
+`worker` Deployment. It runs `/entrypoint.sh worker` with the same
 image and environment as the web container, so the migrations run before the
 worker starts. The chart sets the web container worker mode to an empty string
 so the web pod does not run a second worker. Worker pods use their own

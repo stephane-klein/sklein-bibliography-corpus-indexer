@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}
+  name: webapp
   labels:
     {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
 spec:
