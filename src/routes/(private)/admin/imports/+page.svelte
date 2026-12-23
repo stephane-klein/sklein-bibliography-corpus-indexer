@@ -164,7 +164,7 @@
     <title>{m.admin_imports_title()} — {m.app_name()}</title>
 </svelte:head>
 
-<main class="page-medium">
+<main class="page px-5 pt-7 pb-16">
     <h1 class="mb-6 text-xl font-bold">{m.admin_imports_title()}</h1>
 
     <section
