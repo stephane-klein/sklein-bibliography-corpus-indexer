@@ -88,6 +88,8 @@ function prepareTokens(source, options) {
     const normalized = source.replaceAll("\r\n", "\n");
     const tokens = md.parse(normalized, env);
 
+    annotateQuoteBlocks(tokens);
+
     if (resolveImage) {
         rewriteImageSources(tokens, resolveImage);
     }
@@ -110,6 +112,87 @@ function prepareTokens(source, options) {
     }
 
     return { tokens, env };
+}
+
+const QUOTE_ATTRIBUTION = /^—\s+/u;
+
+function isEmphasisOnlyInline(token) {
+    const children = token.children ?? [];
+    if (children.length < 3) return false;
+
+    const first = children[0];
+    const last = children[children.length - 1];
+
+    return (
+        (first.type === "em_open" && last.type === "em_close") ||
+        (first.type === "strong_open" && last.type === "strong_close")
+    );
+}
+
+// The converter writes standard blockquotes and ends an attributed quote with
+// a paragraph that starts with an em dash. The renderer only adds classes for
+// the shared style; the Markdown source stays CommonMark.
+function annotateQuoteBlocks(tokens) {
+    let blockquoteDepth = 0;
+    let seenBody = false;
+    let currentQuote = null;
+    let currentParagraph = null;
+
+    tokens.forEach((token, index) => {
+        if (token.type === "blockquote_open") {
+            blockquoteDepth += 1;
+
+            if (blockquoteDepth === 1) {
+                token.attrJoin("class", seenBody ? "quote" : "quote exergue");
+                currentQuote = { lastParagraph: null };
+            }
+
+            return;
+        }
+
+        if (token.type === "blockquote_close") {
+            if (blockquoteDepth === 1 && currentQuote) {
+                if (QUOTE_ATTRIBUTION.test(currentQuote.lastParagraph?.inline?.content ?? "")) {
+                    currentQuote.lastParagraph.open.attrJoin("class", "quote-source");
+                }
+                currentQuote = null;
+            }
+
+            blockquoteDepth = Math.max(0, blockquoteDepth - 1);
+            return;
+        }
+
+        if (blockquoteDepth === 1) {
+            if (token.type === "paragraph_open") {
+                currentParagraph = { open: token, inline: null };
+            } else if (token.type === "inline" && currentParagraph) {
+                currentParagraph.inline = token;
+            } else if (token.type === "paragraph_close" && currentParagraph) {
+                currentQuote.lastParagraph = currentParagraph;
+                currentParagraph = null;
+            }
+
+            return;
+        }
+
+        if (blockquoteDepth > 0) return;
+
+        if (token.type === "paragraph_open") {
+            const inline = tokens[index + 1];
+            if (inline?.type === "inline" && !isEmphasisOnlyInline(inline)) {
+                seenBody = true;
+            }
+        } else if (
+            token.type === "fence" ||
+            token.type === "code_block" ||
+            token.type === "hr" ||
+            token.type === "table_open" ||
+            token.type === "bullet_list_open" ||
+            token.type === "ordered_list_open"
+        ) {
+            seenBody = true;
+        }
+    });
 }
 
 function takeSlideCenterOption(tokens) {

@@ -1,7 +1,8 @@
 /*
- * Documentation pages: a narrow reading column, a three-step heading scale
- * and a section rule. Every rule is scoped to .doc so the rest of the
- * application keeps its utility classes.
+ * Documentation pages use .doc: a narrow reading column, a three-step heading
+ * scale and a section rule. Corpus prose shares .markdown-prose across
+ * document pages, public/collection pages and slides; its blockquote rules
+ * live at the end of this file.
  */
 
 .doc {
@@ -92,4 +93,38 @@
 
 .doc-toc a:hover {
     text-decoration: underline;
+}
+
+/* Shared corpus prose: blockquotes rendered from Markdown. */
+.markdown-prose blockquote {
+    margin: 1.5em 0;
+    padding: 0.85em 1.1em;
+    border-left: 3px solid #cbd5e1;
+    border-radius: 0 0.5rem 0.5rem 0;
+    background: #f8fafc;
+    color: #374151;
+}
+
+.markdown-prose blockquote.exergue {
+    border-left-color: #93c5fd;
+    background: #f4f8ff;
+}
+
+.markdown-prose blockquote > p:first-child {
+    margin-top: 0;
+}
+
+.markdown-prose blockquote > p:last-child {
+    margin-bottom: 0;
+}
+
+.markdown-prose blockquote > p.quote-source {
+    margin: 0.85em 0 0;
+    text-align: right;
+    font-size: 0.86em;
+    font-weight: 600;
+    line-height: 1.45;
+    letter-spacing: 0.01em;
+    color: #475569;
+    font-style: normal;
 }

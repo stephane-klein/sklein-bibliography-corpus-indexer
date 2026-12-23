@@ -762,7 +762,7 @@
             {m.documents_detail_content()}
         </h2>
         <article
-            class="markdown-body reading-measure"
+            class="markdown-body markdown-prose reading-measure"
             bind:this={articleElement}
         >
             <!-- The HTML comes from renderMarkdown, where raw HTML is escaped. -->
@@ -948,13 +948,6 @@
 
     .markdown-body :global(li) {
         margin: 0.35em 0;
-    }
-
-    .markdown-body :global(blockquote) {
-        margin: 1.5em 0;
-        padding-left: 1em;
-        border-left: 3px solid #e5e7eb;
-        color: #4b5563;
     }
 
     .markdown-body :global(hr) {

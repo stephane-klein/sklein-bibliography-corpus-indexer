@@ -17,15 +17,25 @@ const sectionAnchor = (entry) => {
 
 const sectionTitle = (entry) => entry.title.replace(/\s+/g, " ").trim();
 
-const headingLevelResolver = (entriesByAnchor, sectionDepth) => (node) => {
-    let current = node;
-    while (current?.nodeName) {
-        const id = current.getAttribute ? current.getAttribute("id") : null;
-        const entry = id ? entriesByAnchor.get(id) : null;
-        if (entry) return clampHeadingLevel(1 + (entry.depth - sectionDepth));
-        current = current.parentNode;
-    }
-    return null;
+const minimumHeadingLevel = (html) => {
+    const levels = [...html.matchAll(/<h([1-6])\b/gi)].map((match) => Number(match[1]));
+    return levels.length > 0 ? Math.min(...levels) : 1;
+};
+
+const headingLevelResolver = (entriesByAnchor, sectionDepth, html) => {
+    const minNativeLevel = minimumHeadingLevel(html);
+
+    return (node) => {
+        let current = node;
+        while (current?.nodeName) {
+            const id = current.getAttribute ? current.getAttribute("id") : null;
+            const entry = id ? entriesByAnchor.get(id) : null;
+            if (entry) return clampHeadingLevel(1 + (entry.depth - sectionDepth));
+            current = current.parentNode;
+        }
+        const nativeLevel = Number(node.nodeName.slice(1));
+        return clampHeadingLevel(2 + nativeLevel - minNativeLevel);
+    };
 };
 
 const imageResolver = (book, images) => (src) => {
@@ -108,7 +118,7 @@ export function convertBookToMarkdown({ book, config, toc, sourceFileName }) {
             section.entry.title,
         );
         const body = htmlToMarkdown(stripped.html, {
-            headingLevel: headingLevelResolver(entriesByAnchor, section.entry.depth),
+            headingLevel: headingLevelResolver(entriesByAnchor, section.entry.depth, stripped.html),
             imageResolver: resolveImage,
             maxLineLength,
             footnotes: footnoteTracker,
@@ -118,7 +128,7 @@ export function convertBookToMarkdown({ book, config, toc, sourceFileName }) {
             const content = htmlToMarkdown(definitionHtml, {
                 imageResolver: resolveImage,
                 maxLineLength: 0,
-            });
+            }).replace(/^\.\s+/, "");
 
             return `[^${label}]: ${indentContinuation(content)}`;
         });

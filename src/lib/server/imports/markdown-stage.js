@@ -13,7 +13,7 @@ import { dumpYaml, parseYaml } from "./metadata.js";
 import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
-const MARKDOWN_CODE_VERSION = "1";
+const MARKDOWN_CODE_VERSION = "2";
 const TOC_NAME = "toc.yaml";
 
 async function buildMarkdownBook(importRecord, sourceBytes, toc) {

@@ -279,6 +279,25 @@ pixels are encoded as PNG and attached to their page. Each output file is
 cached and tracked by one `import_tasks` row. A cached file is reused without
 being rewritten.
 
+### EPUB semantic conversion
+
+The EPUB converter keeps the document structure in standard Markdown. It uses
+no callout syntax, custom container or raw HTML.
+
+- Every `h1` to `h6` element becomes a Markdown heading, including when no TOC
+  anchor points to it. The shallowest native heading level in a section maps to
+  `##`, the next level to `###`, and so on.
+- For the Flammarion/Pixellence template, `p.pre-tit`, `p.niv1-int` and
+  `p.niv2-int` become headings. A page with a `pre-tit` places the numbered
+  sections one level deeper.
+- `div.div-exer` and `div.div-cita` become blockquotes. Their
+  `p.source-txt-j` paragraph becomes a final attribution line starting with
+  `— ` inside the same blockquote.
+- `div.div-stroplg` and its `p.verslg` lines become a blockquote with one verse
+  line per line and a Markdown hard line break.
+- A footnote definition drops the leading period left after removing the note
+  marker in the source.
+
 ## Markdown clean stage
 
 The `markdown_clean` stage is handled by

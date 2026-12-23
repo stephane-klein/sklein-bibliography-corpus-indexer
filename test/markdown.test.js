@@ -277,3 +277,30 @@ test("only reads the center directive from the first block", () => {
     assert.equal(slide.centered, false);
     assert.match(slide.html, /\{center\}/);
 });
+
+test("marks an opening blockquote and its attribution for the shared style", () => {
+    const html = renderMarkdown("> Il y a une nuit dans la nuit.\n>\n> — Joë BOUSQUET\n");
+
+    assert.match(html, /<blockquote class="quote exergue">/);
+    assert.match(html, /<p class="quote-source">— Joë BOUSQUET<\/p>/);
+});
+
+test("marks a blockquote after body text as a citation", () => {
+    const html = renderMarkdown("Un paragraphe.\n\n> Une citation.\n>\n> — Auteur\n");
+
+    assert.match(html, /<blockquote class="quote">/);
+    assert.match(html, /<p class="quote-source">— Auteur<\/p>/);
+});
+
+test("keeps the opening exergue after a dedication paragraph", () => {
+    const html = renderMarkdown("# Titre\n\n_Pour quelqu'un_\n\n> Une exergue.\n\nTexte.");
+
+    assert.match(html, /<blockquote class="quote exergue">/);
+});
+
+test("leaves a blockquote without a dash attribution unmarked as source", () => {
+    const html = renderMarkdown("> Une citation sans auteur.\n");
+
+    assert.match(html, /<blockquote class="quote exergue">/);
+    assert.doesNotMatch(html, /quote-source/);
+});

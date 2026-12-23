@@ -6,6 +6,59 @@ const LIST_MARKER = /^(\s*(?:[-*+]|\d+[.)])\s+)/;
 const QUOTE_MARKER = /^(\s*(?:>\s?)+)/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 
+const HEADING_CLASS_ROLES = new Map([
+    ["pre-tit", "pre-title"],
+    ["niv1-int", "level-1"],
+    ["niv2-int", "level-2"],
+]);
+const BASE_HEADING_LEVELS = new Map([
+    ["pre-title", 2],
+    ["level-1", 2],
+    ["level-2", 3],
+]);
+const QUOTE_CONTAINER_CLASSES = new Set(["div-exer", "div-cita"]);
+const QUOTE_SOURCE_CLASS = "source-txt-j";
+const QUOTE_SOURCE_MARKER = "data-quote-source";
+const VERSE_CONTAINER_CLASS = "div-stroplg";
+const VERSE_LINE_CLASS = "verslg";
+
+const classesOf = (node) => (node.getAttribute ? (node.getAttribute("class") ?? "") : "").split(/\s+/).filter(Boolean);
+const hasClass = (node, name) => classesOf(node).includes(name);
+const hasAnyClass = (node, names) => classesOf(node).some((name) => names.has(name));
+
+const semanticHeadingRole = (node) => {
+    if (node.nodeName !== "P") return null;
+    return (
+        classesOf(node)
+            .map((name) => HEADING_CLASS_ROLES.get(name))
+            .find(Boolean) ?? null
+    );
+};
+
+const semanticHeadingLevel = (role, seenPreTitle) => {
+    const base = BASE_HEADING_LEVELS.get(role) ?? 2;
+    const offset = seenPreTitle && role !== "pre-title" ? 1 : 0;
+    return Math.min(6, base + offset);
+};
+
+const headingTextOf = (content) => content.replace(/[ \t]*\n+[ \t]*/g, " ").trim();
+
+const blockquoteOf = (content) =>
+    content
+        .trim()
+        .split("\n")
+        .map((line) => (line.trim() === "" ? ">" : `> ${line}`))
+        .join("\n");
+
+const markQuoteSources = (container) => {
+    if (!container.querySelectorAll) return;
+    for (const paragraph of Array.from(container.querySelectorAll("p"))) {
+        if (hasClass(paragraph, QUOTE_SOURCE_CLASS)) {
+            paragraph.setAttribute(QUOTE_SOURCE_MARKER, "true");
+        }
+    }
+};
+
 const escapeCell = (value) =>
     value
         .replace(/\s*\n+\s*/g, " ")
@@ -95,7 +148,7 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
         service.addRule("tocHeading", {
             filter: ["h1", "h2", "h3", "h4", "h5", "h6"],
             replacement: (content, node) => {
-                const text = content.trim();
+                const text = headingTextOf(content);
                 if (!text) return "";
                 const level = headingLevel(node);
                 if (level === null || level === undefined) return `\n\n${text}\n\n`;
@@ -103,6 +156,50 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
             },
         });
     }
+
+    const semanticHeadingState = { seenPreTitle: false };
+
+    service.addRule("semanticHeading", {
+        filter: (node) => semanticHeadingRole(node) !== null,
+        replacement: (content, node) => {
+            const text = headingTextOf(content);
+            const role = semanticHeadingRole(node);
+            if (!text || role === null) return "";
+            if (role === "pre-title") semanticHeadingState.seenPreTitle = true;
+            const level = semanticHeadingLevel(role, semanticHeadingState.seenPreTitle);
+            return `\n\n${"#".repeat(level)} ${text}\n\n`;
+        },
+    });
+
+    service.addRule("semanticQuote", {
+        filter: (node) => node.nodeName === "DIV" && hasAnyClass(node, QUOTE_CONTAINER_CLASSES),
+        replacement: (_content, node) => {
+            markQuoteSources(node);
+            const content = service.turndown(node.innerHTML);
+            if (!content.trim()) return "";
+            return `\n\n${blockquoteOf(content)}\n\n`;
+        },
+    });
+
+    service.addRule("semanticQuoteSource", {
+        filter: (node) => node.nodeName === "P" && node.getAttribute?.(QUOTE_SOURCE_MARKER) === "true",
+        replacement: (content) => {
+            const text = content.trim();
+            return text ? `\n\n— ${text}\n\n` : "";
+        },
+    });
+
+    service.addRule("semanticVerse", {
+        filter: (node) => node.nodeName === "DIV" && hasClass(node, VERSE_CONTAINER_CLASS),
+        replacement: (_content, node) => {
+            const lines = Array.from(node.querySelectorAll("p"))
+                .filter((paragraph) => hasClass(paragraph, VERSE_LINE_CLASS))
+                .map((paragraph) => service.turndown(paragraph.innerHTML).trim())
+                .filter((line) => line.length > 0);
+            const text = lines.length > 0 ? lines.join("  \n") : service.turndown(node.innerHTML).trim();
+            return text ? `\n\n${text}\n\n` : "";
+        },
+    });
 
     if (footnotes) {
         service.addRule("tocFootnote", {

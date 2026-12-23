@@ -4,7 +4,7 @@
 
 <main class="page px-5 pt-7 pb-16">
     <article
-        class="page-body"
+        class="page-body markdown-prose"
         class:page-body-wide={wide}
         style:max-width={wide ? "68rem" : null}
         {lang}
@@ -116,13 +116,6 @@
 
     .page-body :global(li) {
         margin: 0.35em 0;
-    }
-
-    .page-body :global(blockquote) {
-        margin: 1.5em 0;
-        padding-left: 1em;
-        border-left: 3px solid #e5e7eb;
-        color: #4b5563;
     }
 
     .page-body :global(hr) {

@@ -449,7 +449,7 @@
         >
             {#key index}
                 <article
-                    class="slides-slide"
+                    class="slides-slide markdown-prose"
                     class:is-centered={current.centered}
                     role="group"
                     aria-roledescription="slide"
@@ -796,13 +796,6 @@
 
     .slides-slide :global(a:hover) {
         text-decoration: underline;
-    }
-
-    .slides-slide :global(blockquote) {
-        margin: 1em 0;
-        padding-left: 1em;
-        border-left: 3px solid #e5e7eb;
-        color: #4b5563;
     }
 
     .slides-slide :global(hr) {

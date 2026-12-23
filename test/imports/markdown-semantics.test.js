@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { convertBookToMarkdown } from "../../src/lib/server/imports/markdown/book.js";
+
+const page = (html) => `<!doctype html><html><body>${html}</body></html>`;
+
+const tocEntry = (title, href, index) => {
+    const section = String(index).padStart(2, "0");
+
+    return { title, slug: `${section}-section`, path: `${section}-section`, href };
+};
+
+function convertBook(pages, toc, config = { max_split_depth: 1, max_line_length: 120 }) {
+    const book = {
+        kind: "epub",
+        opfDir: "",
+        entries: {},
+        spineHrefs: Object.keys(pages),
+        endAnchor: null,
+        readText: (href) => pages[href],
+        readBytes: () => new Uint8Array(),
+    };
+
+    return convertBookToMarkdown({ book, config, toc, sourceFileName: "test.epub" });
+}
+
+function convertPage(html, title = "Chapitre") {
+    const converted = convertBook({ "chapter.xhtml": page(html) }, [tocEntry(title, "chapter.xhtml", 1)]);
+
+    return converted.files[0].content;
+}
+
+const markdownBody = (content) => content.slice(content.indexOf("# ")).replaceAll("\u00a0", " ");
+
+test("maps the Flammarion/Pixellence classes to headings, quotes and attributions", () => {
+    const content = convertPage(
+        `
+        <div class="div-part">
+          <p class="part-n">I</p>
+          <p class="part-tit">De la misère symbolique</p>
+          <div class="div-exer">
+            <p class="exer-txt-j">Il y a une nuit dans la nuit.</p>
+            <p class="source-txt-j">Joë <span class="pc">BOUSQUET</span></p>
+          </div>
+          <div class="div-dev">
+            <p class="pre-tit">A<span class="pc">VANT-PROPOS</span></p>
+            <div class="div-niv1">
+              <p class="niv1-int">1.&nbsp;Esthétique et politique</p>
+              <p class="niv1-txt-j">Un paragraphe.</p>
+              <div class="div-cita">
+                <p class="cita-txt-j">Une citation.</p>
+                <p class="source-txt-j">Gilles <span class="pc">DELEUZE</span></p>
+              </div>
+              <div class="div-cita">
+                <div class="div-stroplg">
+                  <p class="verslg">Ligne une,</p>
+                  <p class="verslg">Ligne deux.</p>
+                </div>
+                <p class="source-txt-j">(Édith Piaf.)</p>
+              </div>
+              <div class="div-niv2">
+                <p class="niv2-int">a)&nbsp;La grammatisation</p>
+                <p class="niv2-txt-j">Texte.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        `,
+        "I - De la misère symbolique",
+    );
+    const markdown = markdownBody(content);
+
+    assert.match(markdown, /^# I - De la misère symbolique$/m);
+    assert.equal((markdown.match(/De la misère symbolique/g) ?? []).length, 1);
+    assert.match(markdown, /> Il y a une nuit dans la nuit\.\n>\n> — Joë BOUSQUET/);
+    assert.match(markdown, /^## AVANT-PROPOS$/m);
+    assert.match(markdown, /^### 1\. Esthétique et politique$/m);
+    assert.match(markdown, /> Une citation\.\n>\n> — Gilles DELEUZE/);
+    assert.match(markdown, /> Ligne une, {2}\n> Ligne deux\.\n>\n> — \(Édith Piaf\.\)/);
+    assert.match(markdown, /^#### a\) La grammatisation$/m);
+});
+
+test("starts class-based section headings at level two without a pre-title", () => {
+    const content = convertPage(`
+        <div class="div-niv1">
+          <p class="niv1-int">Section</p>
+          <p class="niv1-txt-j">Texte.</p>
+          <div class="div-niv2">
+            <p class="niv2-int">Sous-section</p>
+            <p class="niv2-txt-j">Plus.</p>
+          </div>
+        </div>
+    `);
+    const markdown = markdownBody(content);
+
+    assert.match(markdown, /^## Section$/m);
+    assert.match(markdown, /^### Sous-section$/m);
+});
+
+test("keeps native heading levels between TOC anchors and the relative heading scale", () => {
+    const content = convertPage(`
+        <p>Introduction.</p>
+        <h4>Section</h4>
+        <p>Texte.</p>
+        <h5>Détail</h5>
+        <p>Fin.</p>
+    `);
+    const markdown = markdownBody(content);
+
+    assert.match(markdown, /^## Section$/m);
+    assert.match(markdown, /^### Détail$/m);
+});
+
+test("keeps multi-paragraph quotes in one blockquote and leaves citations outside quotes alone", () => {
+    const content = convertPage(`
+        <div class="div-cita">
+          <p class="cita-txt-j">Premier paragraphe.</p>
+          <p class="cita-txt-j">Second paragraphe.</p>
+          <p class="source-txt-j">Auteur</p>
+        </div>
+        <p class="source-txt-j">Hors citation</p>
+    `);
+    const markdown = markdownBody(content);
+
+    assert.match(markdown, /> Premier paragraphe\.\n>\n> Second paragraphe\.\n>\n> — Auteur/);
+    assert.match(markdown, /^Hors citation$/m);
+    assert.doesNotMatch(markdown, /— Hors citation/);
+});
+
+test("drops the residual period from footnote definitions", () => {
+    const converted = convertBook(
+        {
+            "chapter.xhtml": page(`
+                <p>Texte<a href="notes.xhtml#N1" id="ap_N1"><sup>1</sup></a>.</p>
+            `),
+            "notes.xhtml": page(`
+                <div class="div-defnotes">
+                  <div class="div-ntb">
+                    <p class="ntb-txt-j"><a href="chapter.xhtml#ap_N1" id="N1"><span class="ntb-num">1</span></a>. Une note.</p>
+                    <p class="retour"><a href="chapter.xhtml#ap_N1" id="RetN1"><span class="retournotes">▲</span> Retour au texte</a></p>
+                  </div>
+                </div>
+            `),
+        },
+        [tocEntry("Chapitre", "chapter.xhtml", 1), tocEntry("Notes", "notes.xhtml", 2)],
+    );
+    const chapter = converted.files.find((file) => file.path === "01-section.md").content;
+
+    assert.match(chapter, /Texte\[\^1\]\./);
+    assert.match(chapter, /\[\^1\]: Une note\./);
+    assert.doesNotMatch(chapter, /\[\^1\]: \./);
+});
