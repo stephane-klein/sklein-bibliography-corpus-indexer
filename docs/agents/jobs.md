@@ -7,10 +7,11 @@ another service. The queue is the `jobs` table; the cron state is the
 `scheduled_tasks` table. Both live in the application PostgreSQL schema. The
 rationale is in [ADR 012](../decisions/2026-12_012-postgresql-job-queue.md).
 
-The queue implementation is deliberately small: one worker processes one job at a
-time, and the job kinds and schedules are declared in code. For now, there is no
-REST endpoint for jobs or schedules, no dashboard, no dead-letter queue, no
-priority, and no pub/sub.
+The queue implementation is deliberately small. Each queue runs a configured
+number of worker loops in each worker process, and the job kinds, queues and
+schedules are declared in code. For now, there is no REST endpoint for jobs or
+schedules, no dashboard, no dead-letter queue, no priority within a queue, and
+no pub/sub.
 
 ## Files
 
@@ -20,19 +21,24 @@ priority, and no pub/sub.
 | [`sqls/functions.sql`](../../sqls/functions.sql)                             | SQL functions                                           |
 | [`src/lib/server/jobs/enqueue.js`](../../src/lib/server/jobs/enqueue.js)     | `enqueueJob`, the server-side enqueue function          |
 | [`src/lib/server/jobs/handlers.js`](../../src/lib/server/jobs/handlers.js)   | `JOB_HANDLERS` and the example handler                  |
+| [`src/lib/server/jobs/queues.js`](../../src/lib/server/jobs/queues.js)       | Queue definitions, kind routing and concurrency         |
 | [`src/lib/server/jobs/schedules.js`](../../src/lib/server/jobs/schedules.js) | `SCHEDULES`, the cron tasks owned by the worker         |
 | [`src/lib/server/jobs/time.js`](../../src/lib/server/jobs/time.js)           | Pure `nextScheduledRun` and `nextRetryAt` helpers       |
-| [`src/lib/server/jobs/worker.js`](../../src/lib/server/jobs/worker.js)       | Claim loop, heartbeat, recovery and scheduler           |
+| [`src/lib/server/jobs/worker.js`](../../src/lib/server/jobs/worker.js)       | Worker loops, heartbeat, recovery and scheduler         |
 | [`src/worker.js`](../../src/worker.js)                                       | Separate worker entry point                             |
 | [`test/jobs/worker.test.js`](../../test/jobs/worker.test.js)                 | Pure tests for cron and retry                           |
+| [`test/jobs/queues.test.js`](../../test/jobs/queues.test.js)                 | Pure tests for queue routing and concurrency            |
 | [`test/jobs/db.js`](../../test/jobs/db.js)                                   | Database tests for the queue functions (`pnpm test:db`) |
 
 ## Tables and states
 
 `jobs` holds one row per job. The table, its columns and the notification trigger
 are documented with `COMMENT ON` in
-[`sqls/migrations/00046_jobs.sql`](../../sqls/migrations/00046_jobs.sql) and
-[`sqls/migrations/00050_jobs_transient_payload.sql`](../../sqls/migrations/00050_jobs_transient_payload.sql).
+[`sqls/migrations/00046_jobs.sql`](../../sqls/migrations/00046_jobs.sql),
+[`sqls/migrations/00050_jobs_transient_payload.sql`](../../sqls/migrations/00050_jobs_transient_payload.sql)
+and [`sqls/migrations/00060_jobs_queue.sql`](../../sqls/migrations/00060_jobs_queue.sql).
+The `queue` column is `mail`, `import`, `pricing` or `default`, and a claim reads
+only the requested queue.
 
 The schema enforces the lock invariant: a `running` row has both `locked_at` and
 `locked_by`; every other state has both null. The worker identifier is generated
@@ -41,20 +47,21 @@ once per worker process by `createWorkerId()` in
 PID help an operator find the process, and the random suffix separates two
 workers that reuse the same PID.
 
-`scheduled_tasks` holds one row per cron schedule: `name`, `kind`, `cron`,
-`timezone`, `payload`, `next_run_at`, `last_occurrence_at`, and `created_at`.
-`next_run_at` is the compare-and-swap key for the next occurrence.
+`scheduled_tasks` holds one row per cron schedule: `name`, `kind`, `queue`,
+`cron`, `timezone`, `payload`, `next_run_at`, `last_occurrence_at`, and
+`created_at`. `next_run_at` is the compare-and-swap key for the next occurrence.
 
 ## Job lifecycle
 
 1. The server code calls `enqueueJob` with a durable `payload` and an optional
-   `transientPayload`, and inserts a row into `jobs` with `state = 'pending'`.
-   The `AFTER INSERT` trigger sends `pg_notify('jobs_ready', '')`.
-2. An idle worker is woken by the notification, or by its five-second poll, and
-   calls `claim_job`.
-3. `claim_job` selects the oldest due pending row with `FOR UPDATE SKIP LOCKED`,
-   sets `state = 'running'`, increments `attempts`, and stores `started_at`,
-   `locked_at`, and the worker identifier.
+   `transientPayload`, and inserts a row into `jobs` with `state = 'pending'` and
+   the queue mapped from its kind. The `AFTER INSERT` trigger sends
+   `pg_notify('jobs_ready', '')`.
+2. An idle worker loop is woken by the notification, or by its five-second poll,
+   and calls `claim_job` for its own queue.
+3. `claim_job` selects the oldest due pending row in that queue with
+   `FOR UPDATE SKIP LOCKED`, sets `state = 'running'`, increments `attempts`, and
+   stores `started_at`, `locked_at`, and the worker identifier.
 4. The worker sends a heartbeat every 30 seconds. `heartbeat_job` returns false
    when the claim is lost; the worker then aborts the handler.
 5. On success, `complete_job` stores the result, clears `transient_payload`, and
@@ -133,10 +140,10 @@ defines `stats.daily` at `15 0 * * *` in `Europe/Paris` to record yesterday's
 anonymous activity totals. It also defines `pricing.refresh` at `30 3 * * *` in
 `Europe/Paris` to refresh `model_prices` from models.dev and LiteLLM; its upsert
 never overwrites rows with `source = 'manual'`. At worker start, `syncSchedules`
-calls
-`register_scheduled_task` for each entry and `delete_scheduled_tasks_except` for
-the names that disappeared. The SQL function preserves `next_run_at` when the
-cron expression and the timezone did not change.
+calls `register_scheduled_task` for each entry, storing the queue mapped from
+the job kind, and `delete_scheduled_tasks_except` for the names that disappeared.
+The SQL function preserves `next_run_at` when the cron expression and the
+timezone did not change.
 
 Every 30 seconds, the scheduler reads the rows whose `next_run_at` is due, uses
 `nextScheduledRun` (croner) to compute the next occurrence, and calls
@@ -180,14 +187,31 @@ and HTTP requests only.
   The `webapp` and `preview` daemons depend on `worker`, so starting the web
   application also starts the worker.
 
-The same `startJobWorker` function is used in both modes. A worker processes one
-job at a time; concurrency comes from running more than one worker.
+### Queues and concurrency
+
+`src/lib/server/jobs/queues.js` declares the queues and their job kinds:
+
+- `mail` — `email.send`, `email.invitation`, `email.inviter_notification`;
+- `import` — `import.stage`;
+- `pricing` — `pricing.refresh`;
+- `default` — every other kind (`stats.daily`, `bm25.reindex`, `demo.wait`).
+
+`startJobWorker` starts one loop per concurrency slot for each queue. The
+`mail` queue defaults to 20 loops and the `import` queue to 10 loops; these two
+values can be changed with `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_MAIL_CONCURRENCY`
+and `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_IMPORT_CONCURRENCY`. The `pricing`
+and `default` queues stay at one loop. Each loop claims only jobs from its own
+queue. Several worker processes or pods can run in parallel; `FOR UPDATE SKIP
+LOCKED` keeps their claims disjoint. A long import therefore cannot delay a
+mail job.
 
 ### Configuration
 
 | Variable                                                      | Default | Meaning                                       |
 | :------------------------------------------------------------ | :------ | :-------------------------------------------- |
 | `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE`              | unset   | Set to `in-process` to start a worker in web  |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_MAIL_CONCURRENCY`     | 20      | Worker loops for the `mail` queue             |
+| `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_IMPORT_CONCURRENCY`   | 10      | Worker loops for the `import` queue           |
 | `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_HEARTBEAT_SECONDS`    | 30      | Heartbeat interval while a job runs           |
 | `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_LOCK_TIMEOUT_SECONDS` | 120     | Delay before a stopped heartbeat is recovered |
 | `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL`             | —       | PostgreSQL connection string                  |
@@ -214,7 +238,8 @@ enters `failed` with its last error.
 
 1. Add a handler to `JOB_HANDLERS` in `src/lib/server/jobs/handlers.js`. The
    handler receives `(payload, { job, transientPayload, signal, workerId })` and
-   returns a JSON-serializable value.
+   returns a JSON-serializable value. Add the kind to `JOB_QUEUE_BY_KIND` in
+   `src/lib/server/jobs/queues.js`; an unmapped kind uses the `default` queue.
 2. Make the handler idempotent: it can run twice after a crash.
 3. Call `enqueueJob` from the server code that owns the action: a
    `+page.server.js` action, a `+server.js` handler, or a script. There is no

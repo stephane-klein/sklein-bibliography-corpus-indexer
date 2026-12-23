@@ -1076,6 +1076,8 @@ CREATE TABLE jobs (
     id           BIGINT                   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     -- Job handler name, registered in JOB_HANDLERS.
     kind         TEXT                     NOT NULL,
+    queue        TEXT                     NOT NULL DEFAULT 'default'
+        CHECK (queue IN ('default', 'mail', 'import', 'pricing')),
     payload      JSONB                    NOT NULL DEFAULT '{}'::jsonb,
     transient_payload JSONB               NOT NULL DEFAULT '{}'::jsonb,
     state        TEXT                     NOT NULL DEFAULT 'pending',
@@ -1105,8 +1107,8 @@ CREATE TABLE jobs (
         )
 );
 
-CREATE INDEX idx_jobs_pending_run_at
-    ON jobs (run_at, id)
+CREATE INDEX idx_jobs_pending_queue_run_at
+    ON jobs (queue, run_at, id)
     WHERE state = 'pending';
 
 CREATE INDEX idx_jobs_running_locked_at
@@ -1117,6 +1119,8 @@ CREATE TABLE scheduled_tasks (
     name               TEXT                     PRIMARY KEY,
     -- Job handler name, registered in JOB_HANDLERS.
     kind               TEXT                     NOT NULL,
+    queue              TEXT                     NOT NULL DEFAULT 'default'
+        CHECK (queue IN ('default', 'mail', 'import', 'pricing')),
     cron               TEXT                     NOT NULL,
     timezone           TEXT                     NOT NULL DEFAULT 'UTC',
     payload            JSONB                    NOT NULL DEFAULT '{}'::jsonb,
@@ -1132,6 +1136,8 @@ COMMENT ON TABLE jobs IS
     'Queue of asynchronous jobs: one row per job, claimed with FOR UPDATE SKIP LOCKED.';
 COMMENT ON COLUMN jobs.kind IS
     'Job handler name, registered in JOB_HANDLERS.';
+COMMENT ON COLUMN jobs.queue IS
+    'Worker queue claimed by the matching worker loop: default, mail, import or pricing.';
 COMMENT ON COLUMN jobs.payload IS
     'JSON input passed to the handler. Kept in the job history after the job ends.';
 COMMENT ON COLUMN jobs.transient_payload IS
@@ -1158,6 +1164,8 @@ COMMENT ON COLUMN jobs.finished_at IS
     'Time the job reached succeeded or failed.';
 COMMENT ON TABLE scheduled_tasks IS
     'Cron schedules owned by the worker; next_run_at is the compare-and-swap key that prevents duplicate occurrences.';
+COMMENT ON COLUMN scheduled_tasks.queue IS
+    'Job queue used for occurrences of this schedule.';
 COMMENT ON COLUMN scheduled_tasks.next_run_at IS
     'Next occurrence to enqueue; the compare-and-swap key used by enqueue_due_scheduled_task.';
 COMMENT ON COLUMN scheduled_tasks.last_occurrence_at IS

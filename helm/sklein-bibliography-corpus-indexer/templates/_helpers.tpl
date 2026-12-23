@@ -54,6 +54,14 @@ env:
 {{- else }}
     value: {{ .Values.worker.mode | quote }}
 {{- end }}
+{{- if .Values.worker.mailConcurrency }}
+  - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_MAIL_CONCURRENCY
+    value: {{ .Values.worker.mailConcurrency | quote }}
+{{- end }}
+{{- if .Values.worker.importConcurrency }}
+  - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_IMPORT_CONCURRENCY
+    value: {{ .Values.worker.importConcurrency | quote }}
+{{- end }}
   {{- if .Values.consent.enabled }}
   - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_CONSENT_CONFIG
     value: /etc/sklein-bibliography-corpus-indexer/consent.yaml

@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { logger } from "#lib/server/logger.js";
 import { onShutdown } from "#lib/server/lifecycle.js";
 import { JOB_HANDLERS, JOB_RETRY_POLICIES } from "./handlers.js";
+import { queueForJobKind, resolveQueueConcurrencies } from "./queues.js";
 import { SCHEDULES } from "./schedules.js";
 import { nextRetryAt, nextScheduledRun } from "./time.js";
 import { sql } from "#lib/server/pg.js";
@@ -34,8 +35,9 @@ function getState() {
     return (globalThis["job-worker.state"] ??= {
         running: false,
         workerId: null,
+        queueConcurrency: null,
         stop: null,
-        current: null,
+        jobs: new Map(),
     });
 }
 
@@ -51,11 +53,11 @@ function withTimeout(promise, ms) {
 }
 
 function createWakeSignal() {
-    let resolveWait = null;
+    const waiters = new Set();
 
     return {
         notify() {
-            resolveWait?.();
+            for (const wake of [...waiters]) wake();
         },
         wait(ms, signal) {
             return new Promise((resolve) => {
@@ -63,14 +65,14 @@ function createWakeSignal() {
                 const finish = () => {
                     if (settled) return;
                     settled = true;
+                    waiters.delete(finish);
                     clearTimeout(timer);
                     signal.removeEventListener("abort", finish);
-                    resolveWait = null;
                     resolve();
                 };
                 const timer = setTimeout(finish, ms);
 
-                resolveWait = finish;
+                waiters.add(finish);
                 signal.addEventListener("abort", finish, { once: true });
 
                 if (signal.aborted) finish();
@@ -85,6 +87,8 @@ export async function startJobWorker(options = {}) {
     if (state.running) return state;
 
     const workerId = options.workerId ?? createWorkerId();
+    const queueConcurrency = options.queueConcurrency ?? resolveQueueConcurrencies();
+    const activeJobs = new Map();
     const heartbeatMs =
         options.heartbeatMs ??
         readSecondsEnv("SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_HEARTBEAT_SECONDS", DEFAULT_HEARTBEAT_MS);
@@ -112,19 +116,21 @@ export async function startJobWorker(options = {}) {
         void requeueExpiredJobs(lockTimeoutMs).catch((error) => logger.error({ error }, "Job recovery tick failed"));
     }, RECOVERY_TICK_MS);
 
-    let loopDone = null;
+    let loopsDone = null;
 
     state.running = true;
     state.workerId = workerId;
+    state.queueConcurrency = queueConcurrency;
+    state.jobs = activeJobs;
     state.stop = async ({ graceMs = SHUTDOWN_GRACE_MS } = {}) => {
         if (!state.running) return;
 
         state.running = false;
         abort.abort();
-        state.current?.abort.abort();
+        for (const active of activeJobs.values()) active.abort.abort();
         wake.notify();
 
-        await withTimeout(loopDone ?? Promise.resolve(), graceMs);
+        await withTimeout(loopsDone ?? Promise.resolve(), graceMs);
 
         clearInterval(schedulerTimer);
         clearInterval(recoveryTimer);
@@ -134,8 +140,15 @@ export async function startJobWorker(options = {}) {
 
     onShutdown(() => state.stop?.());
 
-    loopDone = runLoop({ workerId, heartbeatMs, pollMs, wake, signal: abort.signal });
-    void loopDone.catch((error) => logger.error({ error }, "Job worker loop stopped"));
+    const loops = Object.entries(queueConcurrency).flatMap(([queue, concurrency]) =>
+        Array.from({ length: concurrency }, (_, slot) =>
+            runLoop({ workerId, queue, heartbeatMs, pollMs, wake, signal: abort.signal, activeJobs }).catch((error) =>
+                logger.error({ error, queue, slot }, "Job worker loop stopped"),
+            ),
+        ),
+    );
+
+    loopsDone = Promise.all(loops);
 
     return state;
 }
@@ -158,9 +171,18 @@ async function syncSchedules() {
                     _cron => $3::text,
                     _timezone => $4::text,
                     _payload => $5::jsonb,
-                    _next_run_at => $6::timestamptz
+                    _next_run_at => $6::timestamptz,
+                    _queue => $7::text
                 )`,
-                [schedule.name, schedule.kind, schedule.cron, schedule.timezone, schedule.payload, nextRunAt],
+                [
+                    schedule.name,
+                    schedule.kind,
+                    schedule.cron,
+                    schedule.timezone,
+                    schedule.payload,
+                    nextRunAt,
+                    queueForJobKind(schedule.kind),
+                ],
             );
         }),
     );
@@ -234,35 +256,35 @@ async function runSchedulerTick() {
     );
 }
 
-async function runLoop({ workerId, heartbeatMs, pollMs, wake, signal }) {
+async function runLoop({ workerId, queue, heartbeatMs, pollMs, wake, signal, activeJobs }) {
     while (!signal.aborted) {
         try {
-            const [job] = await claimJob(workerId);
+            const [job] = await claimJob(workerId, queue);
 
             if (!job) {
                 await wake.wait(pollMs, signal);
                 continue;
             }
 
-            await runJob(job, { workerId, heartbeatMs });
+            await runJob(job, { workerId, heartbeatMs, activeJobs });
         } catch (error) {
-            logger.error({ error }, "Job worker loop failed");
+            logger.error({ error, queue }, "Job worker loop failed");
             await wake.wait(pollMs, signal);
         }
     }
 }
 
-async function claimJob(workerId) {
+async function claimJob(workerId, queue) {
     return sql.unsafe(
         `SELECT *
-         FROM claim_job(_worker_id => $1::text)`,
-        [workerId],
+         FROM claim_job(_worker_id => $1::text, _queue => $2::text)`,
+        [workerId, queue],
     );
 }
 
-async function runJob(job, { workerId, heartbeatMs }) {
-    const state = getState();
+async function runJob(job, { workerId, heartbeatMs, activeJobs }) {
     const controller = new AbortController();
+    const active = { abort: controller, jobId: job.id };
     const heartbeat = setInterval(() => {
         void heartbeatJob(job.id, workerId)
             .then((owned) => {
@@ -277,7 +299,7 @@ async function runJob(job, { workerId, heartbeatMs }) {
             });
     }, heartbeatMs);
 
-    state.current = { abort: controller, jobId: job.id };
+    activeJobs.set(job.id, active);
 
     try {
         const handler = JOB_HANDLERS[job.kind];
@@ -304,7 +326,7 @@ async function runJob(job, { workerId, heartbeatMs }) {
         logger.warn({ error, failedState, jobId: job.id }, "Job failed");
     } finally {
         clearInterval(heartbeat);
-        state.current = null;
+        if (activeJobs.get(job.id) === active) activeJobs.delete(job.id);
     }
 }
 

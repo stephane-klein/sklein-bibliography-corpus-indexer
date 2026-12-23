@@ -33,13 +33,64 @@ test("enqueueJob inserts a pending job in the given transaction", { skip: !hasDa
         assert.equal(job.attempts, 0);
 
         const [row] = await tx`
-            SELECT payload, transient_payload
+            SELECT payload, transient_payload, queue
             FROM jobs
             WHERE id = ${job.id}::bigint
         `;
 
         assert.deepEqual(row.payload, { seconds: 1 });
         assert.deepEqual(row.transient_payload, { secret: "token" });
+        assert.equal(row.queue, "default");
+    });
+});
+
+test("enqueueJob routes jobs to the queue for their kind", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+
+        const mail = await enqueueJob("email.send", {}, { db: tx, transientPayload: { to: "a@example.com" } });
+        const importJob = await enqueueJob("import.stage", {}, { db: tx });
+        const pricing = await enqueueJob("pricing.refresh", {}, { db: tx });
+        const stats = await enqueueJob("stats.daily", {}, { db: tx });
+
+        assert.equal(mail.queue, "mail");
+        assert.equal(importJob.queue, "import");
+        assert.equal(pricing.queue, "pricing");
+        assert.equal(stats.queue, "default");
+    });
+});
+
+test("claim_job returns only a job from the requested queue", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+
+        const mail = await enqueueJob("email.send", {}, { db: tx, transientPayload: { to: "a@example.com" } });
+        const importJob = await enqueueJob("import.stage", {}, { db: tx });
+        const pricing = await enqueueJob("pricing.refresh", {}, { db: tx });
+
+        const [claimedMail] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)", [
+            "test-mail-worker",
+            "mail",
+        ]);
+        assert.equal(claimedMail.id, mail.id);
+
+        const [claimedImport] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)", [
+            "test-import-worker",
+            "import",
+        ]);
+        assert.equal(claimedImport.id, importJob.id);
+
+        const [claimedPricing] = await tx.unsafe(
+            "SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)",
+            ["test-pricing-worker", "pricing"],
+        );
+        assert.equal(claimedPricing.id, pricing.id);
+
+        const [emptyMail] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)", [
+            "test-mail-worker",
+            "mail",
+        ]);
+        assert.equal(emptyMail?.id ?? null, null);
     });
 });
 
@@ -116,6 +167,53 @@ test("fail_job marks the job failed when attempts are exhausted", { skip: !hasDa
         assert.match(row.last_error, /boom/);
         assert.notEqual(row.finished_at, null);
         assert.deepEqual(row.transient_payload, {});
+    });
+});
+
+test("scheduled tasks carry their queue into jobs", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+        await tx`DELETE FROM scheduled_tasks`;
+
+        await tx.unsafe(
+            `SELECT register_scheduled_task(
+                _name => $1::text,
+                _kind => $2::text,
+                _cron => $3::text,
+                _timezone => $4::text,
+                _payload => $5::jsonb,
+                _next_run_at => $6::timestamptz,
+                _queue => $7::text
+            )`,
+            [
+                "test.pricing",
+                "pricing.refresh",
+                "30 3 * * *",
+                "Europe/Paris",
+                {},
+                new Date("2026-12-24T02:30:00Z"),
+                "pricing",
+            ],
+        );
+
+        const expected = new Date("2026-12-24T02:30:00Z");
+        const next = new Date("2026-12-25T02:30:00Z");
+        const [job] = await tx.unsafe(
+            `SELECT enqueue_due_scheduled_task(
+                _name => $1::text,
+                _expected_next_run_at => $2::timestamptz,
+                _next_run_at => $3::timestamptz
+            ) AS id`,
+            ["test.pricing", expected, next],
+        );
+
+        const [row] = await tx`
+            SELECT queue
+            FROM jobs
+            WHERE id = ${job.id}::bigint
+        `;
+
+        assert.equal(row.queue, "pricing");
     });
 });
 

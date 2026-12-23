@@ -3483,14 +3483,21 @@ COMMENT ON FUNCTION set_content_chunk_start_seconds(TEXT, JSONB)
 -- directly; the AFTER INSERT trigger wakes the workers.
 -- ─────────────────────────────────────────────────────────────────────────────
 
-CREATE OR REPLACE FUNCTION claim_job(_worker_id text)
-RETURNS SETOF jobs
+SET LOCAL client_min_messages = warning;
+DROP FUNCTION IF EXISTS claim_job(text);
+SET LOCAL client_min_messages = notice;
+
+CREATE OR REPLACE FUNCTION claim_job(
+    _worker_id text,
+    _queue text DEFAULT 'default'
+) RETURNS SETOF jobs
 LANGUAGE sql
 AS $$
     WITH next_job AS (
         SELECT id
         FROM jobs
         WHERE state = 'pending'
+          AND queue = _queue
           AND run_at <= now()
           AND attempts < max_attempts
         ORDER BY run_at, id
@@ -3508,8 +3515,8 @@ AS $$
     RETURNING jobs.*;
 $$;
 
-COMMENT ON FUNCTION claim_job(text)
-    IS 'Claims the oldest due pending job for one worker, or returns no row.';
+COMMENT ON FUNCTION claim_job(text, text)
+    IS 'Claims the oldest due pending job in one queue for one worker, or returns no row.';
 
 CREATE OR REPLACE FUNCTION complete_job(
     _id bigint,
@@ -3677,15 +3684,19 @@ AS $$
             last_occurrence_at = _expected_next_run_at
         WHERE name = _name
           AND next_run_at = _expected_next_run_at
-        RETURNING kind, payload, _expected_next_run_at AS run_at
+        RETURNING kind, queue, payload, _expected_next_run_at AS run_at
     )
-    INSERT INTO jobs (kind, payload, run_at)
-    SELECT kind, payload, run_at FROM claimed
+    INSERT INTO jobs (kind, queue, payload, run_at)
+    SELECT kind, queue, payload, run_at FROM claimed
     RETURNING id;
 $$;
 
 COMMENT ON FUNCTION enqueue_due_scheduled_task(text, timestamp with time zone, timestamp with time zone)
     IS 'Atomically advances one schedule and enqueues its occurrence; the compare-and-swap prevents duplicates.';
+
+SET LOCAL client_min_messages = warning;
+DROP FUNCTION IF EXISTS register_scheduled_task(text, text, text, text, jsonb, timestamp with time zone);
+SET LOCAL client_min_messages = notice;
 
 CREATE OR REPLACE FUNCTION register_scheduled_task(
     _name text,
@@ -3693,13 +3704,15 @@ CREATE OR REPLACE FUNCTION register_scheduled_task(
     _cron text,
     _timezone text,
     _payload jsonb,
-    _next_run_at timestamp with time zone
+    _next_run_at timestamp with time zone,
+    _queue text DEFAULT 'default'
 ) RETURNS void
 LANGUAGE sql
 AS $$
     INSERT INTO scheduled_tasks (
         name,
         kind,
+        queue,
         cron,
         timezone,
         payload,
@@ -3708,6 +3721,7 @@ AS $$
     VALUES (
         _name,
         _kind,
+        _queue,
         _cron,
         _timezone,
         _payload,
@@ -3715,6 +3729,7 @@ AS $$
     )
     ON CONFLICT (name) DO UPDATE
     SET kind = EXCLUDED.kind,
+        queue = EXCLUDED.queue,
         cron = EXCLUDED.cron,
         timezone = EXCLUDED.timezone,
         payload = EXCLUDED.payload,
@@ -3725,13 +3740,14 @@ AS $$
             ELSE scheduled_tasks.next_run_at
         END
     WHERE scheduled_tasks.kind IS DISTINCT FROM EXCLUDED.kind
+       OR scheduled_tasks.queue IS DISTINCT FROM EXCLUDED.queue
        OR scheduled_tasks.cron IS DISTINCT FROM EXCLUDED.cron
        OR scheduled_tasks.timezone IS DISTINCT FROM EXCLUDED.timezone
        OR scheduled_tasks.payload IS DISTINCT FROM EXCLUDED.payload;
 $$;
 
-COMMENT ON FUNCTION register_scheduled_task(text, text, text, text, jsonb, timestamp with time zone)
-    IS 'Upserts a schedule from the worker definition; preserves next_run_at when the expression did not change.';
+COMMENT ON FUNCTION register_scheduled_task(text, text, text, text, jsonb, timestamp with time zone, text)
+    IS 'Upserts a schedule from the worker definition, including its queue; preserves next_run_at when the expression did not change.';
 
 CREATE OR REPLACE FUNCTION delete_scheduled_tasks_except(_names text[])
 RETURNS integer
@@ -3773,8 +3789,8 @@ BEGIN
         RETURN NULL;
     END IF;
 
-    INSERT INTO jobs (kind, payload)
-    VALUES ('pricing.refresh', '{}'::jsonb)
+    INSERT INTO jobs (kind, queue, payload)
+    VALUES ('pricing.refresh', 'pricing', '{}'::jsonb)
     RETURNING id INTO v_job_id;
 
     RETURN v_job_id;

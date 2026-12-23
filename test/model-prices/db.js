@@ -62,11 +62,12 @@ test("enqueues one initial pricing refresh when only manual prices exist", { ski
         assert.match(first.id, /^\d+$/);
 
         const [job] = await tx`
-            SELECT kind, payload, state
+            SELECT kind, queue, payload, state
             FROM jobs
             WHERE id = ${first.id}::bigint
         `;
         assert.equal(job.kind, "pricing.refresh");
+        assert.equal(job.queue, "pricing");
         assert.deepEqual(job.payload, {});
         assert.equal(job.state, "pending");
 
@@ -208,12 +209,13 @@ test(
             assert.match(jobId, /^\d+$/);
 
             const [job] = await sql`
-            SELECT kind, payload, state
+            SELECT kind, queue, payload, state
             FROM jobs
             WHERE id = ${jobId}::bigint
         `;
 
             assert.equal(job.kind, "pricing.refresh");
+            assert.equal(job.queue, "pricing");
             assert.deepEqual(job.payload, {});
             assert.equal(job.state, "pending");
         } finally {

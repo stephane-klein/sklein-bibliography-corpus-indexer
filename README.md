@@ -413,6 +413,10 @@ variable is unset or empty.
 - **Jobs**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE` — set to `in-process` to
     start the job worker inside the web process. Default empty.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_MAIL_CONCURRENCY` — number of
+    concurrent worker loops for the `mail` queue. Default `20`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_IMPORT_CONCURRENCY` — number of
+    concurrent worker loops for the `import` queue. Default `10`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_HEARTBEAT_SECONDS` — heartbeat
     interval while a job runs. Default `30`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_JOB_LOCK_TIMEOUT_SECONDS` — delay before

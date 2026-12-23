@@ -37,11 +37,14 @@ consent:
   existingConfigMap: ""
 
 # Job worker. `in-process` starts the worker inside the web process. Leave
-# empty to start no worker in the web process.
+# empty to start no worker in the web process. Mail and import concurrency
+# override the defaults in src/lib/server/jobs/queues.js.
 # When deployment.enabled is true, a dedicated worker Deployment runs the
 # worker and the web container receives an empty worker mode.
 worker:
   mode: in-process
+  mailConcurrency: 20
+  importConcurrency: 10
   deployment:
     enabled: false
     replicas: 1

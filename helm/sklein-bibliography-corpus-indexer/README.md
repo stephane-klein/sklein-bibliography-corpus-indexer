@@ -74,6 +74,12 @@ container from `worker.mode`. The default `in-process` runs the PostgreSQL job
 queue worker in the web pod. Set `worker.mode` to an empty string to disable
 it.
 
+The worker processes four queues: `mail` for emails, `import` for import
+stages, `pricing` for pricing refreshes, and `default` for the remaining jobs.
+The chart passes the mail and import concurrency with `worker.mailConcurrency`
+(default `20`) and `worker.importConcurrency` (default `10`). The pricing and
+default queues stay at one loop each.
+
 To run the worker in its own pod, enable the optional worker Deployment:
 
 ```yaml
@@ -100,7 +106,7 @@ select them.
 
 The worker has no HTTP port or probes. Its
 `worker.deployment.terminationGracePeriodSeconds` defaults to 45 seconds to let
-the worker stop its current job. `worker.deployment.nodeSelector`,
+the worker stop its active jobs. `worker.deployment.nodeSelector`,
 `worker.deployment.tolerations` and `worker.deployment.affinity` control its
 scheduling. Several workers can run at once by raising
 `worker.deployment.replicas`; the PostgreSQL queue claims jobs with
