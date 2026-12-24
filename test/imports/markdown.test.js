@@ -19,15 +19,18 @@ function convertFixture() {
     const metadata = readEpubBook(bytes);
     const config = yaml.load(readFileSync(join(BOOK_DIR, "config.yaml"), "utf8"));
 
+    // The corpus files were generated before structure analysis. Keep the
+    // legacy conversion path to check that the ported algorithm still matches.
     return convertBookToMarkdown({
         book: readEpubContent(bytes),
         config,
         toc: metadata.toc.toc,
         sourceFileName: EPUB_NAME,
+        analyzeStructure: false,
     });
 }
 
-test("converts the EPUB fixture exactly like the existing corpus output", () => {
+test("keeps the legacy EPUB fixture output stable without structure analysis", () => {
     const converted = convertFixture();
     const markdownDir = join(BOOK_DIR, "markdown");
     const existingPaths = readdirSync(markdownDir, { recursive: true })

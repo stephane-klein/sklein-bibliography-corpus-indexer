@@ -4,6 +4,15 @@ import * as yaml from "js-yaml";
 import { createFootnoteTracker, collectFootnotes, footnoteRemover } from "./footnotes.js";
 import { htmlToMarkdown } from "./html-to-markdown.js";
 import { directoryPathsOf, splitIntoSections, stripLeadingTitle, stripRepeatedTitle } from "./sections.js";
+import {
+    analyzeSectionStructure,
+    collectCssTexts,
+    computeBaseline,
+    createStructureState,
+    finalizeSectionStructure,
+    parseHtmlRoot,
+} from "./structure.js";
+import { createStyleEngine } from "./styles.js";
 
 const MARKDOWN_SCHEMA_VERSION = 1;
 const DEFAULT_MAX_LINE_LENGTH = 120;
@@ -88,10 +97,16 @@ export function readMarkdownOptions(config) {
     return { maxSplitDepth, maxLineLength };
 }
 
-// Converts one in-memory book into its Markdown files and extracted images.
-// The function is synchronous and pure apart from calling the book reader, so
-// tests compare its output with the CLI corpus fixtures.
-export function convertBookToMarkdown({ book, config, toc, sourceFileName }) {
+const stripSection = (section, entriesByAnchor) =>
+    stripRepeatedTitle(
+        stripLeadingTitle(section.html, sectionAnchor(section.entry), entriesByAnchor),
+        section.entry.title,
+    ).html;
+
+// Converts the source documents into sections and prepares the DOM that the
+// converter turns into Markdown. The DOM is kept so a later step can apply
+// structure roles resolved by the LLM fallback without converting twice.
+export function prepareBookMarkdown({ book, config, toc, sourceFileName, analyzeStructure = true }) {
     const { maxSplitDepth, maxLineLength } = readMarkdownOptions(config);
     const documents = book.spineHrefs.map((href) => ({
         href,
@@ -106,23 +121,99 @@ export function convertBookToMarkdown({ book, config, toc, sourceFileName }) {
     const footnotes = collectFootnotes({ documents });
     const removeElementsFor = footnoteRemover(footnotes.removals);
     const directoryPaths = directoryPathsOf(sections);
+    const isEpub = book.kind === "epub" && analyzeStructure !== false;
+    const styleEngine = isEpub ? createStyleEngine(collectCssTexts(book, documents)) : null;
+    const structureState = createStructureState();
+    const preparedSections = sections.map((section) => {
+        const documentKey = section.entry.href.split("#")[0];
+        const strippedHtml = stripSection(section, entriesByAnchor);
+
+        return {
+            entry: section.entry,
+            documentKey,
+            strippedHtml,
+            isExcluded: removeElementsFor(documentKey),
+            root: isEpub ? parseHtmlRoot(strippedHtml) : null,
+        };
+    });
+    const baseline = isEpub
+        ? computeBaseline(
+              preparedSections.map((section) => ({ root: section.root, isExcluded: section.isExcluded })),
+              styleEngine,
+          )
+        : null;
+
+    if (isEpub) {
+        for (const section of preparedSections) {
+            analyzeSectionStructure({
+                root: section.root,
+                sectionTitle: sectionTitle(section.entry),
+                href: section.entry.href,
+                styleEngine,
+                baseline,
+                isExcluded: section.isExcluded,
+                state: structureState,
+            });
+        }
+    }
+
+    return {
+        kind: book.kind,
+        book,
+        sourceFileName,
+        toc,
+        maxLineLength,
+        directoryPaths,
+        entriesByAnchor,
+        footnotes,
+        preparedSections,
+        indexEntries,
+        styleEngine,
+        baseline,
+        structureState,
+    };
+}
+
+export function convertPreparedBook(prepared, options = {}) {
+    const {
+        kind,
+        book,
+        sourceFileName,
+        maxLineLength,
+        directoryPaths,
+        entriesByAnchor,
+        footnotes,
+        preparedSections,
+        indexEntries,
+        styleEngine,
+        baseline,
+        structureState,
+    } = prepared;
     const images = new Map();
     const files = [];
 
-    for (const section of sections) {
-        const documentKey = section.entry.href.split("#")[0];
+    if (styleEngine && !prepared.structureFinalized) {
+        for (const section of preparedSections) {
+            finalizeSectionStructure({
+                root: section.root,
+                roles: options.roles ?? null,
+                styleEngine,
+                baseline,
+                diagnostics: structureState.diagnostics,
+            });
+        }
+        prepared.structureFinalized = true;
+    }
+
+    for (const section of preparedSections) {
         const resolveImage = imageResolver(book, images);
         const footnoteTracker = createFootnoteTracker(footnotes.references);
-        const stripped = stripRepeatedTitle(
-            stripLeadingTitle(section.html, sectionAnchor(section.entry), entriesByAnchor),
-            section.entry.title,
-        );
-        const body = htmlToMarkdown(stripped.html, {
-            headingLevel: headingLevelResolver(entriesByAnchor, section.entry.depth, stripped.html),
+        const body = htmlToMarkdown(section.root ?? section.strippedHtml, {
+            headingLevel: headingLevelResolver(entriesByAnchor, section.entry.depth, section.strippedHtml),
             imageResolver: resolveImage,
             maxLineLength,
             footnotes: footnoteTracker,
-            removeElements: removeElementsFor(documentKey),
+            removeElements: section.isExcluded,
         });
         const definitions = footnoteTracker.used.map(({ label, definitionHtml }) => {
             const content = htmlToMarkdown(definitionHtml, {
@@ -154,15 +245,26 @@ export function convertBookToMarkdown({ book, config, toc, sourceFileName }) {
     }
 
     return {
-        kind: book.kind,
+        kind,
         files,
         images: [...images].map(([src, name]) => ({
             src,
             name,
             bytes: book.readBytes(src),
         })),
-        tocEntries: countTocEntries(toc),
+        tocEntries: countTocEntries(prepared.toc),
+        structure: {
+            ...structureState.diagnostics,
+            candidates: structureState.candidates.length,
+        },
     };
+}
+
+// Converts one in-memory book into its Markdown files and extracted images.
+// The deterministic conversion is synchronous and pure apart from calling the
+// book reader, so tests compare its output with the CLI corpus fixtures.
+export function convertBookToMarkdown(args) {
+    return convertPreparedBook(prepareBookMarkdown(args));
 }
 
 function countTocEntries(nodes) {

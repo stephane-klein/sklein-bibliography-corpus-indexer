@@ -359,24 +359,78 @@ pixels are encoded as PNG and attached to their page. Each output file is
 cached and tracked by one `import_tasks` row. A cached file is reused without
 being rewritten.
 
+The markdown stage runs the deterministic EPUB structure analysis described
+below. When ambiguous blocks remain, it may call the LLM fallback. The stage
+result stores the structure counts under `structure` and the fallback summary
+under `structure.llm`.
+
 ### EPUB semantic conversion
 
 The EPUB converter keeps the document structure in standard Markdown. It uses
 no callout syntax, custom container or raw HTML.
 
-- Every `h1` to `h6` element becomes a Markdown heading, including when no TOC
-  anchor points to it. The shallowest native heading level in a section maps to
+Before conversion, the stage reads the EPUB stylesheets, the `<style>` blocks
+and the inline `style` attributes. It computes the style of each block and
+finds the most common paragraph style in the book. It then compares each block
+with that baseline.
+
+- Standard `h1` to `h6` elements become headings, including when no TOC anchor
+  points to them. The shallowest native heading level in a section maps to
   `##`, the next level to `###`, and so on.
-- For the Flammarion/Pixellence template, `p.pre-tit`, `p.niv1-int` and
-  `p.niv2-int` become headings. A page with a `pre-tit` places the numbered
-  sections one level deeper.
-- `div.div-exer` and `div.div-cita` become blockquotes. Their
-  `p.source-txt-j` paragraph becomes a final attribution line starting with
-  `— ` inside the same blockquote.
-- `div.div-stroplg` and its `p.verslg` lines become a blockquote with one verse
-  line per line and a Markdown hard line break.
+- Elements whose class, id, role or `epub:type` contains a structural word such
+  as `quote`, `citation`, `cita`, `exer`, `exergue`, `epigraph`, `author` or
+  `auteur` receive the matching role. Word matching splits `div-cita` into
+  `div` and `cita`.
+- A container with large left and right margins or padding, or with indentation
+  and a smaller font, becomes a blockquote. A right-aligned smaller block also
+  becomes a blockquote. The converter ignores first-line `text-indent`,
+  centered blocks, tables, figures, notes and boxes with a background or
+  border.
+- Consecutive visually indented paragraphs become one blockquote.
+- Inside a blockquote, the last paragraph becomes an attribution line starting
+  with `— ` when it has an attribution class, starts with `— `, or has a
+  different right-aligned or smaller style.
+- A paragraph whose class contains `pre-tit` or a `pre` plus title word becomes
+  a pre-title heading. Classes with a level word such as `niv1` or `level-2`
+  become headings unless they also carry a body-text word such as `txt`. A
+  `pre-title` shifts the numbered headings one level deeper.
+- A verse container class and its verse line paragraphs become a blockquote
+  with one verse line per line and a Markdown hard line break.
 - A footnote definition drops the leading period left after removing the note
   marker in the source.
+
+### Structure LLM fallback
+
+When a block looks like a quote or a heading but the deterministic rules cannot
+decide, it becomes a candidate. Examples are a block with one small indent, a
+right-aligned block, or a short bold paragraph. The stage sends candidates to
+the configured Mistral model in batches of at most 40. Each candidate carries
+its tag, class names, text excerpt, computed style features and nearby text.
+
+The prompt `markdown-structure-v1` asks for strict JSON schema output with a
+`blocks` list. Each entry carries the candidate `id` and one role: `quote`,
+`attribution`, `pre_title`, `heading_1` to `heading_4`, or `normal`. The
+validator rejects missing, duplicate or unknown ids and invalid roles.
+
+The fallback uses the shared LLM cache under `cache/llm/`. A cached response
+makes no provider call and records no cost. A new call records one
+`cost_entries` row with `origin = import`, `operation = markdown_structure`,
+the import and stage ids and the `list_price` basis. The LLM configuration and
+prompt version are part of the markdown stage cache options.
+
+A missing API key, an invalid configuration, a network error or an invalid
+response never fails the markdown stage. The stage logs a warning and keeps all
+ambiguous blocks as ordinary paragraphs. The stage result reports the fallback
+status, cache hits, tokens and cost under `structure.llm`.
+
+### Structure diagnostics
+
+The stage result contains a `structure` object with the counts
+`semantic_quotes`, `style_quotes`, `attributions`, `semantic_headings`,
+`style_headings`, `ambiguous_quotes`, `ambiguous_headings`, `verse_blocks`,
+`llm_quotes`, `llm_headings`, `llm_normal` and `candidates`. The `llm` entry
+holds the status (`resolved`, `skipped` or `error`), the reason when skipped,
+the prompt version, cache hits, tokens and cost.
 
 ## Markdown clean stage
 

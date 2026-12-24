@@ -47,6 +47,13 @@ export function readEpubContent(bytes) {
         .map((item) => item["@_href"]);
 
     const entryPath = (href) => posix.join(opfDir, decodeURIComponent(href));
+    const manifestStylesheets = manifestItems
+        .filter((item) => item["@_media-type"] === "text/css")
+        .map((item) => entryPath(item["@_href"]));
+    const archiveStylesheets = Object.keys(entries).filter((path) => path.toLowerCase().endsWith(".css"));
+    const stylesheetPaths = [...new Set([...manifestStylesheets, ...archiveStylesheets])].filter(
+        (path) => entries[path] !== undefined,
+    );
 
     return {
         kind: "epub",
@@ -54,6 +61,7 @@ export function readEpubContent(bytes) {
         opfDir,
         entries,
         spineHrefs,
+        stylesheets: stylesheetPaths.map((path) => decoder.decode(entries[path])),
         endAnchor: null,
         readText: (href) => decoder.decode(entries[entryPath(href)]),
         readBytes: (href) => entries[entryPath(href)],
