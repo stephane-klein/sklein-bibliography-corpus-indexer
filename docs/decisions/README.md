@@ -20,3 +20,4 @@ decision month and `NNN` is a zero-padded sequence number.
 - [`2026-12_011-activity-audit.md`](./2026-12_011-activity-audit.md) — Consent-gated activity audit with visits, presence slots and daily counts
 - [`2026-12_012-postgresql-job-queue.md`](./2026-12_012-postgresql-job-queue.md) — PostgreSQL-backed job queue and cron scheduler
 - [`2026-12_013-import-pipeline.md`](./2026-12_013-import-pipeline.md) — Import pipeline in PostgreSQL and RustFS
+- [`2026-12_014-generic-job-batches.md`](./2026-12_014-generic-job-batches.md) — Generic job batches and parallel import stages

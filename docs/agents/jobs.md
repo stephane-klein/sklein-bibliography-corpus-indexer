@@ -15,20 +15,23 @@ no pub/sub.
 
 ## Files
 
-| File                                                                         | Purpose                                                 |
-| :--------------------------------------------------------------------------- | :------------------------------------------------------ |
-| [`sqls/migrations/00046_jobs.sql`](../../sqls/migrations/00046_jobs.sql)     | Tables, indexes and the `jobs` notification trigger     |
-| [`sqls/functions.sql`](../../sqls/functions.sql)                             | SQL functions                                           |
-| [`src/lib/server/jobs/enqueue.js`](../../src/lib/server/jobs/enqueue.js)     | `enqueueJob`, the server-side enqueue function          |
-| [`src/lib/server/jobs/handlers.js`](../../src/lib/server/jobs/handlers.js)   | `JOB_HANDLERS` and the example handler                  |
-| [`src/lib/server/jobs/queues.js`](../../src/lib/server/jobs/queues.js)       | Queue definitions, kind routing and concurrency         |
-| [`src/lib/server/jobs/schedules.js`](../../src/lib/server/jobs/schedules.js) | `SCHEDULES`, the cron tasks owned by the worker         |
-| [`src/lib/server/jobs/time.js`](../../src/lib/server/jobs/time.js)           | Pure `nextScheduledRun` and `nextRetryAt` helpers       |
-| [`src/lib/server/jobs/worker.js`](../../src/lib/server/jobs/worker.js)       | Worker loops, heartbeat, recovery and scheduler         |
-| [`src/worker.js`](../../src/worker.js)                                       | Separate worker entry point                             |
-| [`test/jobs/worker.test.js`](../../test/jobs/worker.test.js)                 | Pure tests for cron and retry                           |
-| [`test/jobs/queues.test.js`](../../test/jobs/queues.test.js)                 | Pure tests for queue routing and concurrency            |
-| [`test/jobs/db.js`](../../test/jobs/db.js)                                   | Database tests for the queue functions (`pnpm test:db`) |
+| File                                                                                                     | Purpose                                                 |
+| :------------------------------------------------------------------------------------------------------- | :------------------------------------------------------ |
+| [`sqls/migrations/00046_jobs.sql`](../../sqls/migrations/00046_jobs.sql)                                 | Tables, indexes and the `jobs` notification trigger     |
+| [`sqls/migrations/00062_job_batches.sql`](../../sqls/migrations/00062_job_batches.sql)                   | `job_batches`, `jobs.batch_id` and indexes              |
+| [`sqls/migrations/00063_import_stage_batches.sql`](../../sqls/migrations/00063_import_stage_batches.sql) | `import_stages.batch_id`                                |
+| [`sqls/functions.sql`](../../sqls/functions.sql)                                                         | SQL functions                                           |
+| [`src/lib/server/jobs/enqueue.js`](../../src/lib/server/jobs/enqueue.js)                                 | `enqueueJob`, the server-side enqueue function          |
+| [`src/lib/server/jobs/batches.js`](../../src/lib/server/jobs/batches.js)                                 | `loadJobBatch` and `cancelJobBatch` helpers             |
+| [`src/lib/server/jobs/handlers.js`](../../src/lib/server/jobs/handlers.js)                               | `JOB_HANDLERS` and the example handler                  |
+| [`src/lib/server/jobs/queues.js`](../../src/lib/server/jobs/queues.js)                                   | Queue definitions, kind routing and concurrency         |
+| [`src/lib/server/jobs/schedules.js`](../../src/lib/server/jobs/schedules.js)                             | `SCHEDULES`, the cron tasks owned by the worker         |
+| [`src/lib/server/jobs/time.js`](../../src/lib/server/jobs/time.js)                                       | Pure `nextScheduledRun` and `nextRetryAt` helpers       |
+| [`src/lib/server/jobs/worker.js`](../../src/lib/server/jobs/worker.js)                                   | Worker loops, heartbeat, recovery and scheduler         |
+| [`src/worker.js`](../../src/worker.js)                                                                   | Separate worker entry point                             |
+| [`test/jobs/worker.test.js`](../../test/jobs/worker.test.js)                                             | Pure tests for cron and retry                           |
+| [`test/jobs/queues.test.js`](../../test/jobs/queues.test.js)                                             | Pure tests for queue routing and concurrency            |
+| [`test/jobs/db.js`](../../test/jobs/db.js)                                                               | Database tests for the queue functions (`pnpm test:db`) |
 
 ## Tables and states
 
@@ -51,6 +54,14 @@ workers that reuse the same PID.
 `cron`, `timezone`, `payload`, `next_run_at`, `last_occurrence_at`, and
 `created_at`. `next_run_at` is the compare-and-swap key for the next occurrence.
 
+`job_batches` groups child jobs that share one finalizer job. The table stores
+an optional unique `batch_key`, the child job `kind`, `state`,
+`cancel_pending_on_failure`, the finalizer kind, queue and payload, the
+finalizer job id, a result summary, an error and timestamps. `jobs.batch_id`
+references the batch for every child job; standalone jobs and finalizers have a
+null `batch_id`. The generic design is in
+[ADR 014](../decisions/2026-12_014-generic-job-batches.md).
+
 ## Job lifecycle
 
 1. The server code calls `enqueueJob` with a durable `payload` and an optional
@@ -64,19 +75,51 @@ workers that reuse the same PID.
    stores `started_at`, `locked_at`, and the worker identifier.
 4. The worker sends a heartbeat every 30 seconds. `heartbeat_job` returns false
    when the claim is lost; the worker then aborts the handler.
-5. On success, `complete_job` stores the result, clears `transient_payload`, and
-   sets `succeeded`. On failure, `fail_job` sets `pending` with a backoff delay
-   and keeps `transient_payload` for the retry, or sets `failed` when
-   `attempts >= max_attempts` and clears `transient_payload`.
+5. On success, `complete_job` stores the result, clears `transient_payload`, sets
+   `succeeded` and settles the job batch. On failure, `fail_job` sets `pending`
+   with a backoff delay and keeps `transient_payload` for the retry, or sets
+   `failed` when `attempts >= max_attempts`, clears `transient_payload` and
+   settles the job batch.
 6. `requeue_expired_jobs` runs at worker start and every minute. It releases rows
    whose heartbeat is older than the lock timeout. When attempts are exhausted,
-   it marks the row `failed` and clears `transient_payload`.
+   it marks the row `failed`, clears `transient_payload` and settles the job
+   batch.
 
 `fail_job` receives the retry time from `nextRetryAt`: 30 seconds after the first
 failure, then 60, 120, and so on, capped at one hour.
 
 `stop_job` also clears `transient_payload` when an operator stops a job, because
-the stopped job is failed for good.
+the stopped job is failed for good; it settles the job batch too.
+
+## Job batches
+
+`enqueue_job_batch` creates one `job_batches` row and all child `jobs` in the
+same transaction. A non-null `batch_key` makes the call idempotent: a second
+call returns the existing batch without adding jobs. Each job payload is an
+object; the caller supplies the child kind, queue, finalizer kind, queue and
+payload. An empty job array enqueues the finalizer immediately.
+
+`advance_job_batch` locks the batch row after a terminal child job. While
+another child is `pending` or `running` it returns. When none remains it stores
+`{ jobs, succeeded, failed }` in `result`, creates the single finalizer job
+with the batch `batchId` added to the payload, stores `finalize_job_id` and
+moves the batch to `finalizing`. With `cancel_pending_on_failure = true`, the
+first terminal child failure also marks pending siblings `failed` with the
+message `cancelled because a batch sibling failed`; running siblings finish
+first.
+
+`settle_job_batch_after_terminal` moves a batch to `succeeded` or `failed` when
+its finalizer job succeeds or fails for good. A finalizer that succeeds while
+any child failed settles the batch as `failed`. `cancel_job_batch` stops pending
+children, marks the batch `cancelled` and does not enqueue the finalizer; a
+running child that later finishes does not change a cancelled batch.
+`get_job_batch` returns the batch with its counters, finalizer id and child jobs
+as JSONB.
+
+Batch child and finalizer jobs are ordinary job kinds with their own handler.
+They inherit retries, heartbeats and the queue. A handler must still be
+idempotent: the worker can replay a job after a crash, and the finalizer is
+created once but can be retried like any other job.
 
 ## Transient payload
 
@@ -192,7 +235,9 @@ and HTTP requests only.
 `src/lib/server/jobs/queues.js` declares the queues and their job kinds:
 
 - `mail` — `email.send`, `email.invitation`, `email.inviter_notification`;
-- `import` — `import.stage`;
+- `import` — `import.stage`, `import.markdown_clean.file`,
+  `import.markdown_clean.finalize`, `import.embeddings.batch`,
+  `import.embeddings.finalize`;
 - `pricing` — `pricing.refresh`;
 - `default` — every other kind (`stats.daily`, `bm25.reindex`, `demo.wait`).
 
@@ -226,6 +271,15 @@ An `import.stage` job runs one stage of an import. Its payload is
 `src/lib/server/imports/stage-runner.js` and dispatches to the stage handler in
 `src/lib/server/imports/`. Stage transitions are stored functions in
 `sqls/functions.sql`; see [`imports.md`](imports.md) for the pipeline.
+
+The `markdown_clean` and `embeddings` stage jobs plan their tasks and start a
+job batch instead of doing every provider call in one job. They return a
+`deferred` outcome: the stage stays `running`, the child jobs work in the
+`import` queue, and the batch finalizer completes the stage through
+`complete_import_stage_and_enqueue_next`. `markdown_clean` uses one child per Markdown file and `embeddings` one child per
+embedding batch. Their payloads carry `importId` and `stage`; `importId` lets
+the active job guards of rerun, delete and the import page cover stage jobs,
+batch children and finalizers.
 
 When the final `index` stage succeeds, its SQL completion transition inserts
 one `bm25.reindex` job with payload `{}` in the same transaction. The handler

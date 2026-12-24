@@ -16,11 +16,15 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
 - `import_stages`: seven rows per import created with it, in fixed order:
   `metadata` (1), `toc_review` (2), `markdown` (3), `markdown_clean` (4),
   `chunks` (5), `embeddings` (6), `index` (7). A disabled stage is `skipped`
-  with `result.reason = option_disabled`.
+  with `result.reason = option_disabled`. `batch_id` points to the last job
+  batch of a parallel stage; the planner also stores `cache_key` and
+  `artifact_prefix` while the stage is still `running`.
 - `import_tasks`: child tasks created by a stage for its units of work. Each
   row belongs to one `import_stages` row and carries a stable zero-based
-  position, title, state, cache key, result and dates. A rerun deletes the
-  tasks of the reset stages; deleting a stage cascades to its tasks.
+  position, title, state, cache key, result and dates. A planner writes all
+  rows as `pending` (or `succeeded` for cache hits) before creating the job
+  batch. A rerun deletes the tasks of the reset stages; deleting a stage
+  cascades to its tasks.
 - A successful `index` stage inserts a `bm25.reindex` job in the same
   transaction that marks the import `succeeded`. Each import has its own job;
   the job retries after 60 seconds when `REINDEX CONCURRENTLY` fails.
@@ -44,6 +48,16 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   except when the import starts paused before metadata.
 - `start_import_stage(_import_id, _stage)`: claims a stage for the worker and
   returns `running`, `paused`, `waiting_confirmation` or `already_completed`.
+  The stage JSON carries `batch_id`.
+- `plan_import_tasks(_stage_id, _tasks)`: inserts or updates the planned task
+  rows of one stage from an ordered JSON array. It resolves `parent_position`
+  to the parent task id and keeps an already succeeded task when the plan sends
+  it as pending again.
+- `pause_import_task(_stage_id, _position)`: marks one pending or running task
+  `paused` without failing it; an already succeeded task is left unchanged.
+- `start_import_stage_batch(...)`: locks a running stage, calls
+  `enqueue_job_batch` and stores `batch_id`, `cache_key` and `artifact_prefix`
+  on the stage in the same transaction.
 - `complete_import_stage_and_enqueue_next(...)`: marks the stage succeeded,
   stores metadata fields on `imports`, stops in `waiting_confirmation` on a
   slug conflict, or schedules the next handled pending stage in the same
@@ -72,14 +86,20 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   interrupted stage paused without failing it so resume reuses its cache.
 - `rerun_import_from_stage(_import_id, _from_stage, _handled_stages)`:
   resets the chosen stage and later non-disabled stages to pending, clears
-  their cache key, artifact prefix, result and error, keeps `cost_entries` and
-  cached artifacts, and schedules the next handled stage. Refuses an active
-  `import.stage` job and a disabled skipped stage as the start stage.
+  their cache key, artifact prefix, result and error, keeps `batch_id` as the
+  previous batch reference, keeps `cost_entries` and cached artifacts, and
+  schedules the next handled stage. Refuses any active job whose payload
+  carries the import id (stage, batch child or finalizer) and a disabled skipped
+  stage as the start stage.
 - `import_stage_position(_stage)`: returns the fixed stage order.
 
 Stage transitions ack the job `import.stage` with payload
 `{ "importId": "<id>", "stage": "<stage>" }`. The worker touches one job at a
-time.
+time. The `markdown_clean` and `embeddings` stage handlers can return a
+`deferred` outcome after starting a job batch; `runImportStage` then leaves the
+stage `running` without calling `complete_import_stage_and_enqueue_next`. The
+batch finalizer completes the stage on success or marks it failed when a child
+job failed for good.
 
 ## Cache layout
 
@@ -98,14 +118,17 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   job is pending.
 - `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
   under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
-- `markdown_clean` writes cleaned `markdown/<file>.md` files and
-  `clean-report.yaml`. Each Markdown file is a parent task and each LLM batch is
-  a child task in `import_tasks`.
+- `markdown_clean` writes cleaned `markdown/<file>.md` files,
+  `clean-report.yaml` and one per-file statistics JSON under
+  `files/<parent-position>.json`. Each Markdown file is a parent task and each
+  LLM batch is a child task in `import_tasks`.
 - `chunks` writes one `markdown/<file>.md.yaml` sidecar per included Markdown
   file. Each sidecar follows the CLI schema 2 and one `import_tasks` row tracks
   it.
 - `embeddings` writes one `markdown/<file>.md.embeddings.bin` and the completed
   sidecar with its embedding fields. One `import_tasks` row tracks each batch.
+  Each batch cache entry is stored as `batches/<cache-hash>.json` under the
+  stage prefix before the finalizer assembles the files.
 - LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
   The request hash includes the model, prompt, schema and `reasoning_effort`.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
@@ -338,12 +361,29 @@ new cost. The stage uses the synchronous Mistral API for now; batch mode for
 `markdown_clean` is left for iteration 8. Its cache key includes the `markdown`
 stage key, provider, model, `reasoning_effort` and prompt version.
 
+The `markdown_clean` stage job first plans every Markdown file and every LLM
+batch. It writes all `import_tasks` rows, stores the stage cache key and
+artifact prefix on `import_stages`, and starts a job batch with one
+`import.markdown_clean.file` job per Markdown file. The plan is reused when the
+planner is retried; completed tasks keep their state on resume.
+
+Each file job reconstructs its batch requests from the input file, uses the
+shared LLM cache, writes the cleaned file and a per-file statistics file, and
+marks its `import_tasks` parent and child rows succeeded. When it hits a break
+request at a checkpoint, it marks its tasks paused, pauses the stage and cancels
+the batch; resume starts a new batch for unfinished files. When the last file
+job is terminal, the batch enqueues one `import.markdown_clean.finalize` job.
+The finalizer aggregates the per-file statistics, writes `clean-report.yaml`,
+and completes the stage through `complete_import_stage_and_enqueue_next`. It
+marks the stage failed when a child job failed for good.
+
 Each Markdown file has one parent `import_tasks` row; each LLM batch is a child
 row with its paragraph count, applied and rejected edits, tokens and cost. A
-stage cache hit reuses the cleaned files and report without a provider call.
-The result lists the provider, model, reasoning effort, prompt version, files,
-paragraphs, batches, edits applied and rejected, LLM cache hits, `cache_hit`,
-tokens, cost and the `markdown/` and `clean-report.yaml` artifacts.
+stage cache hit reuses the cleaned files and report without a provider call and
+marks all tasks succeeded. The result lists the provider, model, reasoning
+effort, prompt version, files, paragraphs, batches, edits applied and rejected,
+LLM cache hits, `cache_hit`, tokens, cost and the `markdown/` and
+`clean-report.yaml` artifacts.
 
 ## Chunks stage
 
@@ -368,19 +408,31 @@ travel through the sync API into `content_chunks.quote_kind` and
 
 ## Embeddings stage
 
-The `embeddings` stage is handled by `src/lib/server/imports/embeddings-stage.js`.
-It reads the chunk sidecars from the `chunks` cache and groups their embedding
-inputs into batches of at most 128 texts or 200,000 characters, matching the
-CLI. The input format is `heading_path_quote_text_v2`. A quote chunk receives a
-prefix naming its type, its attribution and the fact that the words are not the
-document author's own. Each batch calls `embedTexts` with the configured provider and document
-model. The batch result is cached under the stage prefix, so a retry, resume
-or break reuses completed batches without a new provider call. A cached batch
-records no new `cost_entries` row; every provider call records one row with
-`origin = import` and the import and stage ids. The stage writes the `.embeddings.bin`
-file in CLI format version 2 and a completed sidecar with the embedding fields.
-One `import_tasks` row tracks each batch. An empty document still gets an empty
-binary file and a completed sidecar.
+The `embeddings` stage reads the chunk sidecars from the `chunks` cache and
+groups their embedding inputs into batches of at most 128 texts or 200,000
+characters, matching the CLI. The input format is `heading_path_quote_text_v2`.
+A quote chunk receives a prefix naming its type, its attribution and the fact
+that the words are not the document author's own.
+
+The stage job plans one batch per `import_tasks` row, marks tasks of already
+completed files succeeded, stores the stage cache key and artifact prefix, and
+starts a job batch with one `import.embeddings.batch` job per remaining batch.
+A child job reconstructs its texts from the chunk sidecar, reads or computes
+the batch cache JSON and updates its task. The batch result is cached under the
+stage prefix, so a retry, resume or break reuses completed batches without a
+new provider call. A cached batch records no new `cost_entries` row; every
+provider call records one row with `origin = import` and the import and stage
+ids. The last terminal child enqueues one `import.embeddings.finalize` job; the
+finalizer reads the batch caches in plan order, verifies counts, writes each
+`.embeddings.bin` file in CLI format version 2 and completed sidecar with its
+embedding fields, including empty documents, and completes the stage. A
+replayed finalizer rewrites the same files without calling the provider. A
+child break pauses its task, pauses the stage and cancels the batch; resume
+creates a new batch for unfinished tasks.
+
+One `import_tasks` row tracks each batch. Provider calls become concurrent
+between batch jobs, so the import queue concurrency per worker controls the
+provider load; a global cap across pods remains a separate concern.
 
 ## Index stage
 
