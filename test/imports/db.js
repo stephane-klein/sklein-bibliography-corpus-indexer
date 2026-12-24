@@ -1267,7 +1267,7 @@ test("completing the index stage enqueues one BM25 reindex job", { skip: !hasDat
             SELECT id::text AS id, kind, state, payload
               FROM jobs
              WHERE kind = 'bm25.reindex'
-             ORDER BY id DESC
+             ORDER BY jobs.id DESC
              LIMIT 1
         `;
         const [stage] = await tx`
