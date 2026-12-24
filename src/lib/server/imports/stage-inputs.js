@@ -8,6 +8,7 @@ export async function loadImportStage(importId, stage) {
                state,
                cache_key,
                artifact_prefix,
+               batch_id::text AS batch_id,
                result
           FROM import_stages
          WHERE import_id = ${importId}::bigint
@@ -16,6 +17,31 @@ export async function loadImportStage(importId, stage) {
 
     if (!row) {
         throw new Error(`Import ${importId} has no ${stage} stage`);
+    }
+
+    return row;
+}
+
+export async function loadImportRecord(importId) {
+    const [row] = await sql`
+        SELECT id::text AS id,
+               owner_user_id,
+               source_file_name,
+               source_content_type,
+               source_byte_size,
+               source_sha256,
+               source_object_key,
+               root_nanoid,
+               title,
+               title_slug,
+               root_slug,
+               state
+          FROM imports
+         WHERE id = ${importId}::bigint
+    `;
+
+    if (!row) {
+        throw new Error(`Import ${importId} not found`);
     }
 
     return row;

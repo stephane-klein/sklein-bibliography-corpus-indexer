@@ -1586,6 +1586,7 @@ CREATE TABLE import_stages (
     state TEXT NOT NULL DEFAULT 'pending',
     cache_key TEXT,
     artifact_prefix TEXT,
+    batch_id BIGINT REFERENCES job_batches(id) ON DELETE SET NULL,
     result JSONB NOT NULL DEFAULT '{}'::jsonb,
     error TEXT,
     started_at TIMESTAMPTZ,
@@ -1620,6 +1621,8 @@ COMMENT ON COLUMN import_stages.cache_key IS
     'Cache key of the stage: hash of the source hash, stage, options and pipeline code version.';
 COMMENT ON COLUMN import_stages.artifact_prefix IS
     'Prefix of the stage artifacts in the imports bucket cache.';
+COMMENT ON COLUMN import_stages.batch_id IS
+    'Last job batch dispatched by this stage, or NULL before the first batch and for sequential stages.';
 COMMENT ON COLUMN import_stages.result IS
     'JSONB summary returned by the stage; artifacts are listed here for the CLI and web interface.';
 COMMENT ON COLUMN import_stages.error IS

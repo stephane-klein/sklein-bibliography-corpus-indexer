@@ -5233,9 +5233,10 @@ BEGIN
         RETURN v_created || jsonb_build_object('next_stage', NULL, 'job_id', NULL);
     END IF;
 
-    INSERT INTO jobs (kind, payload)
+    INSERT INTO jobs (kind, queue, payload)
     VALUES (
         'import.stage',
+        'import',
         jsonb_build_object('importId', v_created->>'id', 'stage', 'metadata')
     )
     RETURNING id INTO v_job_id;
@@ -5372,9 +5373,10 @@ BEGIN
     )
     SELECT COALESCE(jsonb_agg(stage ORDER BY stage), '[]'::jsonb) INTO v_skipped FROM skipped;
 
-    INSERT INTO jobs (kind, payload)
+    INSERT INTO jobs (kind, queue, payload)
     VALUES (
         'import.stage',
+        'import',
         jsonb_build_object('importId', _import_id::text, 'stage', v_next.stage)
     )
     RETURNING id INTO v_job_id;
@@ -5512,6 +5514,7 @@ BEGIN
             'state', v_stage.state,
             'cache_key', v_stage.cache_key,
             'artifact_prefix', v_stage.artifact_prefix,
+            'batch_id', v_stage.batch_id::text,
             'result', v_stage.result,
             'error', v_stage.error,
             'started_at', CASE
@@ -6016,7 +6019,8 @@ COMMENT ON FUNCTION interrupt_import_stage(BIGINT, TEXT)
 -- Resets one stage and all later enabled stages to pending for a rerun and
 -- enqueues the next handled stage. Past cost_entries rows and cache artifacts
 -- are kept. Disabled skipped stages stay skipped and cannot be chosen as the
--- rerun start; an active import.stage job refuses the rerun.
+-- rerun start; any active job whose payload carries the importId refuses the
+-- rerun, including batch child and finalizer jobs.
 CREATE OR REPLACE FUNCTION rerun_import_from_stage(
     _import_id BIGINT,
     _from_stage TEXT DEFAULT 'metadata',
@@ -6042,8 +6046,7 @@ BEGIN
     IF EXISTS (
         SELECT 1
           FROM jobs j
-         WHERE j.kind = 'import.stage'
-           AND j.state IN ('pending', 'running')
+         WHERE j.state IN ('pending', 'running')
            AND j.payload->>'importId' = _import_id::text
     ) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_has_active_job');
@@ -6124,7 +6127,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION rerun_import_from_stage(BIGINT, TEXT, TEXT[])
-    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, deletes import_tasks of the reset stages, and enqueues the next handled stage from position 0. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with an active import.stage job, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
+    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, deletes import_tasks of the reset stages, and enqueues the next handled stage from position 0. Keeps batch_id as the previous batch reference. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with any active job whose payload carries the importId, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
 
 
 
@@ -6280,6 +6283,248 @@ $$;
 COMMENT ON FUNCTION finish_import_task(BIGINT, INTEGER, TEXT, TEXT, TEXT, JSONB, TEXT)
     IS 'Creates or finishes the import_tasks row for one stage position with state succeeded, failed or skipped. A failed task keeps the error truncated to 2000 characters. Returns the task as JSONB with ISO 8601 UTC dates.';
 
+-- Plans all tasks of one stage in one statement. Tasks are inserted in the
+-- order of the JSON array, so a parent_position can reference a parent inserted
+-- earlier in the same call. A task already succeeded keeps its state and
+-- result when the planner sends it again as pending, which makes a resumed
+-- stage keep completed work.
+CREATE OR REPLACE FUNCTION plan_import_tasks(
+    _stage_id BIGINT,
+    _tasks JSONB
+) RETURNS INTEGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_item RECORD;
+    v_state TEXT;
+    v_result JSONB;
+    v_parent_id BIGINT;
+    v_task import_tasks%ROWTYPE;
+    v_count INTEGER := 0;
+    v_force_pending BOOLEAN;
+BEGIN
+    IF _tasks IS NULL OR jsonb_typeof(_tasks) <> 'array' THEN
+        RAISE EXCEPTION 'Import tasks must be a JSON array';
+    END IF;
+
+    FOR v_item IN SELECT value AS task FROM jsonb_array_elements(_tasks) LOOP
+        IF jsonb_typeof(v_item.task) <> 'object' THEN
+            RAISE EXCEPTION 'Each import task must be a JSON object';
+        END IF;
+
+        v_state := COALESCE(v_item.task->>'state', 'pending');
+
+        IF v_state NOT IN ('pending', 'succeeded', 'failed', 'skipped') THEN
+            RAISE EXCEPTION 'Import task planned state must be pending, succeeded, failed or skipped, got: %', v_state;
+        END IF;
+
+        v_result := COALESCE(v_item.task->'result', '{}'::jsonb);
+        v_force_pending := COALESCE((v_item.task->>'force_pending')::boolean, false);
+
+        IF v_item.task ? 'parent_position' AND v_item.task->>'parent_position' IS NOT NULL THEN
+            SELECT id INTO v_parent_id
+              FROM import_tasks
+             WHERE stage_id = _stage_id
+               AND position = (v_item.task->>'parent_position')::int;
+
+            IF v_parent_id IS NULL THEN
+                RAISE EXCEPTION 'Import task parent position % is not planned yet', v_item.task->>'parent_position';
+            END IF;
+        ELSE
+            v_parent_id := NULL;
+        END IF;
+
+        INSERT INTO import_tasks (
+            stage_id,
+            parent_task_id,
+            position,
+            title,
+            state,
+            cache_key,
+            result,
+            started_at,
+            finished_at
+        )
+        VALUES (
+            _stage_id,
+            v_parent_id,
+            (v_item.task->>'position')::int,
+            btrim(v_item.task->>'title'),
+            v_state,
+            v_item.task->>'cache_key',
+            CASE WHEN v_state = 'succeeded' THEN v_result ELSE '{}'::jsonb END,
+            CASE WHEN v_state = 'succeeded' THEN now() ELSE NULL END,
+            CASE WHEN v_state IN ('succeeded', 'failed', 'skipped') THEN now() ELSE NULL END
+        )
+        ON CONFLICT (stage_id, position) DO UPDATE
+           SET parent_task_id = COALESCE(EXCLUDED.parent_task_id, import_tasks.parent_task_id),
+               title = EXCLUDED.title,
+               cache_key = COALESCE(EXCLUDED.cache_key, import_tasks.cache_key),
+               state = CASE
+                   WHEN import_tasks.state = 'succeeded'
+                    AND EXCLUDED.state <> 'succeeded'
+                    AND NOT v_force_pending THEN import_tasks.state
+                   ELSE EXCLUDED.state
+               END,
+               result = CASE
+                   WHEN import_tasks.state = 'succeeded'
+                    AND EXCLUDED.state <> 'succeeded'
+                    AND NOT v_force_pending THEN import_tasks.result
+                   ELSE EXCLUDED.result
+               END,
+               error = NULL,
+               started_at = CASE
+                   WHEN import_tasks.state = 'succeeded'
+                    AND EXCLUDED.state <> 'succeeded'
+                    AND NOT v_force_pending THEN import_tasks.started_at
+                   WHEN EXCLUDED.state = 'succeeded' THEN now()
+                   ELSE NULL
+               END,
+               finished_at = CASE
+                   WHEN import_tasks.state = 'succeeded'
+                    AND EXCLUDED.state <> 'succeeded'
+                    AND NOT v_force_pending THEN import_tasks.finished_at
+                   WHEN EXCLUDED.state IN ('succeeded', 'failed', 'skipped') THEN now()
+                   ELSE NULL
+               END,
+               updated_at = now()
+        RETURNING * INTO v_task;
+
+        v_count := v_count + 1;
+    END LOOP;
+
+    RETURN v_count;
+END;
+$$;
+
+COMMENT ON FUNCTION plan_import_tasks(BIGINT, JSONB)
+    IS 'Inserts or updates the planned import_tasks rows of one stage from an ordered JSON array of {position, title, cache_key, state, result, parent_position, force_pending}. Preserves an already succeeded task when the plan sends it as pending unless force_pending is true. Returns the number of planned tasks.';
+
+-- Marks one import task paused without failing it, for a break request or a
+-- pause during a running batch child. Leaves succeeded and failed rows intact.
+CREATE OR REPLACE FUNCTION pause_import_task(
+    _stage_id BIGINT,
+    _position INTEGER
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_task import_tasks%ROWTYPE;
+    v_changed BOOLEAN := false;
+BEGIN
+    UPDATE import_tasks
+       SET state = 'paused',
+           error = NULL,
+           finished_at = NULL,
+           updated_at = now()
+     WHERE stage_id = _stage_id
+       AND position = _position
+       AND state IN ('pending', 'running', 'paused')
+    RETURNING * INTO v_task;
+
+    IF FOUND THEN
+        v_changed := true;
+    ELSE
+        SELECT * INTO v_task
+          FROM import_tasks
+         WHERE stage_id = _stage_id
+           AND position = _position;
+    END IF;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'task_not_found');
+    END IF;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'id', v_task.id::text,
+        'state', v_task.state,
+        'changed', v_changed
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION pause_import_task(BIGINT, INTEGER)
+    IS 'Marks one pending or running import task paused without failing it, and returns {ok, id, state, changed}. An already succeeded or failed task is returned unchanged.';
+
+-- Creates the batch of one running import stage and records its cache key,
+-- artifact prefix and batch_id in the same transaction. The job batch itself
+-- stays generic; this wrapper only links it to the stage row.
+CREATE OR REPLACE FUNCTION start_import_stage_batch(
+    _import_id BIGINT,
+    _stage TEXT,
+    _batch_key TEXT,
+    _cache_key TEXT,
+    _artifact_prefix TEXT,
+    _job_kind TEXT,
+    _job_queue TEXT,
+    _jobs JSONB,
+    _finalize_kind TEXT,
+    _finalize_queue TEXT,
+    _finalize_payload JSONB DEFAULT '{}'::jsonb,
+    _cancel_pending_on_failure BOOLEAN DEFAULT true
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_stage import_stages%ROWTYPE;
+    v_batch JSONB;
+    v_batch_id BIGINT;
+BEGIN
+    SELECT * INTO v_stage
+      FROM import_stages
+     WHERE import_id = _import_id
+       AND stage = _stage
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'stage_not_found');
+    END IF;
+
+    IF v_stage.state <> 'running' THEN
+        RETURN jsonb_build_object(
+            'ok', false,
+            'reason', 'stage_not_running',
+            'state', v_stage.state
+        );
+    END IF;
+
+    v_batch := enqueue_job_batch(
+        _batch_key,
+        _job_kind,
+        _job_queue,
+        _jobs,
+        _finalize_kind,
+        _finalize_queue,
+        _finalize_payload,
+        _cancel_pending_on_failure
+    );
+    v_batch_id := (v_batch->>'id')::bigint;
+
+    UPDATE import_stages
+       SET cache_key = _cache_key,
+           artifact_prefix = _artifact_prefix,
+           batch_id = v_batch_id,
+           updated_at = now()
+     WHERE id = v_stage.id
+     RETURNING * INTO v_stage;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'batch', v_batch,
+        'stage', jsonb_build_object(
+            'id', v_stage.id::text,
+            'cache_key', v_stage.cache_key,
+            'artifact_prefix', v_stage.artifact_prefix,
+            'batch_id', v_stage.batch_id::text
+        )
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION start_import_stage_batch(BIGINT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, JSONB, BOOLEAN)
+    IS 'Locks one running import stage, creates its job batch and child jobs through enqueue_job_batch, and stores cache_key, artifact_prefix and batch_id on the stage in the same transaction. Returns {ok, batch, stage} or {ok:false, reason}.';
+
 -- Deletes the subtasks of one stage. Used when a stage is reset for a rerun
 -- or when a cache hit replaces a previous partial run.
 CREATE OR REPLACE FUNCTION reset_import_stage_tasks(_stage_id BIGINT)
@@ -6344,8 +6589,7 @@ BEGIN
        OR EXISTS (
            SELECT 1
              FROM jobs j
-            WHERE j.kind = 'import.stage'
-              AND j.state IN ('pending', 'running')
+            WHERE j.state IN ('pending', 'running')
               AND j.payload->>'importId' = v_import.id::text
        )
        OR EXISTS (
@@ -6402,7 +6646,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION delete_imported_book(TEXT)
-    IS 'Deletes the root content node named by _nanoid and its descendants (chunks and source links via cascade), deletes content_node_source_files rows of the root slug and marks imports.root_deleted_at. Keeps the import, import_stages, import_tasks, cache artifacts and cost entries. Refuses while an import.stage job is active, a stage is running or the import is running. Returns JSONB {ok:true, nanoid, root_slug, import_id, deleted_nodes, deleted_chunks, deleted_source_files, deleted_at} or {ok:false, reason}.';
+    IS 'Deletes the root content node named by _nanoid and its descendants (chunks and source links via cascade), deletes content_node_source_files rows of the root slug and marks imports.root_deleted_at. Keeps the import, import_stages, import_tasks, cache artifacts and cost entries. Refuses while any import job is active, a stage is running or the import is running. Returns JSONB {ok:true, nanoid, root_slug, import_id, deleted_nodes, deleted_chunks, deleted_source_files, deleted_at} or {ok:false, reason}.';
 
 -- Returns one page of imports as a JSONB document with total and imports.
 CREATE OR REPLACE FUNCTION get_imports_page_data(
@@ -6685,8 +6929,7 @@ AS $$
         'has_active_job', EXISTS (
             SELECT 1
             FROM jobs j
-            WHERE j.kind = 'import.stage'
-              AND j.state IN ('pending', 'running')
+            WHERE j.state IN ('pending', 'running')
               AND j.payload->>'importId' = i.id::text
         )
     )

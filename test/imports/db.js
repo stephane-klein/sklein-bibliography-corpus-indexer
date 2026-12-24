@@ -346,11 +346,12 @@ test("start and complete metadata schedule the next handled stage", { skip: !has
         assert.equal(importRow.state, "pending");
 
         const [job] = await tx`
-            SELECT kind, payload, state
+            SELECT kind, queue, payload, state
               FROM jobs
              WHERE id = ${completed.job_id}::bigint
         `;
         assert.equal(job.kind, "import.stage");
+        assert.equal(job.queue, "import");
         assert.deepEqual(job.payload, { importId: created.id, stage: "markdown" });
         assert.equal(job.state, "pending");
 
@@ -493,11 +494,12 @@ test("create_import_with_stages_and_first_job enqueues the metadata job", { skip
         assert.match(row.data.job_id, /^\d+$/);
 
         const [job] = await tx`
-            SELECT kind, payload, state
+            SELECT kind, queue, payload, state
               FROM jobs
              WHERE id = ${row.data.job_id}::bigint
         `;
         assert.equal(job.kind, "import.stage");
+        assert.equal(job.queue, "import");
         assert.deepEqual(job.payload, { importId: sequence.id, stage: "metadata" });
         assert.equal(job.state, "pending");
 
@@ -1532,5 +1534,327 @@ test("syncs quotation metadata and detects a changed attribution", { skip: !hasD
 
         assert.equal(resynced.unchanged, false);
         assert.deepEqual(updated, { quote_kind: "exergue", quote_attribution: "Autre auteur" });
+    });
+});
+
+test(
+    "plan_import_tasks inserts parents and children and preserves succeeded tasks",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "plan-tasks");
+            const created = await createImport(tx, { ownerUserId, sha: sourceSha("plan-tasks") });
+            const stage = await stageId(tx, created.id, "markdown_clean");
+
+            const [planned] = await tx.unsafe(
+                `SELECT plan_import_tasks(
+                _stage_id => $1::bigint,
+                _tasks => $2::jsonb
+            ) AS count`,
+                [
+                    stage,
+                    tx.json([
+                        { position: 0, title: "a.md", cache_key: "markdown/a.md", state: "pending" },
+                        {
+                            position: 1,
+                            title: "a.md [batch 1/1]",
+                            cache_key: "sha256:aaaa",
+                            parent_position: 0,
+                            state: "pending",
+                        },
+                        {
+                            position: 2,
+                            title: "b.md",
+                            cache_key: "markdown/b.md",
+                            state: "succeeded",
+                            result: { path: "b.md" },
+                        },
+                    ]),
+                ],
+            );
+
+            assert.equal(planned.count, 3);
+
+            const tasks = await tx`
+            SELECT id::text AS id, parent_task_id::text AS parent_task_id,
+                   position, title, state, cache_key, result
+              FROM import_tasks
+             WHERE stage_id = ${stage}::bigint
+             ORDER BY position
+        `;
+
+            assert.equal(tasks.length, 3);
+            assert.equal(tasks[0].state, "pending");
+            assert.equal(tasks[1].parent_task_id, tasks[0].id);
+            assert.equal(tasks[2].state, "succeeded");
+            assert.deepEqual(tasks[2].result, { path: "b.md" });
+
+            await finishTask(tx, stage, 0, "a.md", { result: { path: "a.md", cache_hit: false } });
+
+            const [replanned] = await tx.unsafe(
+                `SELECT plan_import_tasks(
+                _stage_id => $1::bigint,
+                _tasks => $2::jsonb
+            ) AS count`,
+                [
+                    stage,
+                    tx.json([
+                        { position: 0, title: "a.md", cache_key: "markdown/a.md", state: "pending" },
+                        {
+                            position: 1,
+                            title: "a.md [batch 1/1]",
+                            cache_key: "sha256:aaaa",
+                            parent_position: 0,
+                            state: "pending",
+                        },
+                    ]),
+                ],
+            );
+            assert.equal(replanned.count, 2);
+
+            const [kept] = await tx`
+            SELECT state, result
+              FROM import_tasks
+             WHERE stage_id = ${stage}::bigint
+               AND position = 0
+        `;
+            assert.equal(kept.state, "succeeded");
+            assert.deepEqual(kept.result, { path: "a.md", cache_hit: false });
+
+            await tx.unsafe(
+                `SELECT plan_import_tasks(
+                _stage_id => $1::bigint,
+                _tasks => $2::jsonb
+            )`,
+                [
+                    stage,
+                    tx.json([
+                        {
+                            position: 0,
+                            title: "a.md",
+                            cache_key: "markdown/a.md",
+                            state: "pending",
+                            force_pending: true,
+                        },
+                    ]),
+                ],
+            );
+
+            const [reset] = await tx`
+            SELECT state, result
+              FROM import_tasks
+             WHERE stage_id = ${stage}::bigint
+               AND position = 0
+        `;
+            assert.equal(reset.state, "pending");
+            assert.deepEqual(reset.result, {});
+
+            const [paused] = await tx.unsafe(
+                "SELECT pause_import_task(_stage_id => $1::bigint, _position => 1) AS data",
+                [stage],
+            );
+            assert.equal(paused.data.ok, true);
+            assert.equal(paused.data.state, "paused");
+
+            const [pausedRow] = await tx`
+            SELECT state
+              FROM import_tasks
+             WHERE stage_id = ${stage}::bigint
+               AND position = 1
+        `;
+            assert.equal(pausedRow.state, "paused");
+        });
+    },
+);
+
+test(
+    "start_import_stage_batch creates child jobs and records the stage cache and batch",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "stage-batch");
+            const created = await createImport(tx, { ownerUserId, sha: sourceSha("stage-batch") });
+            const stage = await stageId(tx, created.id, "markdown_clean");
+
+            await startStage(tx, created.id, "markdown_clean");
+            const batchKey = `import:${created.id}:markdown_clean:0`;
+
+            const [first] = await tx.unsafe(
+                `SELECT start_import_stage_batch(
+                _import_id => $1::bigint,
+                _stage => $2::text,
+                _batch_key => $3::text,
+                _cache_key => $4::text,
+                _artifact_prefix => $5::text,
+                _job_kind => $6::text,
+                _job_queue => $7::text,
+                _jobs => $8::jsonb,
+                _finalize_kind => $9::text,
+                _finalize_queue => $10::text,
+                _finalize_payload => $11::jsonb,
+                _cancel_pending_on_failure => $12::boolean
+            ) AS data`,
+                [
+                    created.id,
+                    "markdown_clean",
+                    batchKey,
+                    `sha256:${"d".repeat(64)}`,
+                    `cache/prefix/${"d".repeat(64)}/`,
+                    "import.markdown_clean.file",
+                    "import",
+                    tx.json([{ importId: String(created.id), stage: "markdown_clean", position: 0, path: "a.md" }]),
+                    "import.markdown_clean.finalize",
+                    "import",
+                    tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+                    true,
+                ],
+            );
+
+            assert.equal(first.data.ok, true);
+            assert.equal(first.data.batch.state, "running");
+            assert.equal(first.data.batch.created, true);
+            assert.equal(first.data.stage.cache_key, `sha256:${"d".repeat(64)}`);
+            assert.equal(first.data.stage.artifact_prefix, `cache/prefix/${"d".repeat(64)}/`);
+
+            const [stageRow] = await tx`
+            SELECT cache_key, artifact_prefix, batch_id::text AS batch_id
+              FROM import_stages
+             WHERE id = ${stage}::bigint
+        `;
+            assert.equal(stageRow.cache_key, `sha256:${"d".repeat(64)}`);
+            assert.equal(stageRow.artifact_prefix, `cache/prefix/${"d".repeat(64)}/`);
+            assert.equal(stageRow.batch_id, first.data.batch.id);
+
+            const jobs = await tx`
+            SELECT id::text AS id, kind, queue, batch_id::text AS batch_id, payload
+              FROM jobs
+             WHERE batch_id = ${first.data.batch.id}::bigint
+        `;
+            assert.equal(jobs.length, 1);
+            assert.equal(jobs[0].kind, "import.markdown_clean.file");
+            assert.equal(jobs[0].queue, "import");
+            assert.deepEqual(jobs[0].payload, {
+                importId: String(created.id),
+                stage: "markdown_clean",
+                position: 0,
+                path: "a.md",
+            });
+
+            const [again] = await tx.unsafe(
+                `SELECT start_import_stage_batch(
+                _import_id => $1::bigint,
+                _stage => $2::text,
+                _batch_key => $3::text,
+                _cache_key => $4::text,
+                _artifact_prefix => $5::text,
+                _job_kind => $6::text,
+                _job_queue => $7::text,
+                _jobs => $8::jsonb,
+                _finalize_kind => $9::text,
+                _finalize_queue => $10::text,
+                _finalize_payload => $11::jsonb,
+                _cancel_pending_on_failure => $12::boolean
+            ) AS data`,
+                [
+                    created.id,
+                    "markdown_clean",
+                    batchKey,
+                    `sha256:${"e".repeat(64)}`,
+                    `cache/prefix/${"e".repeat(64)}/`,
+                    "import.markdown_clean.file",
+                    "import",
+                    tx.json([]),
+                    "import.markdown_clean.finalize",
+                    "import",
+                    tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+                    true,
+                ],
+            );
+
+            assert.equal(again.data.batch.id, first.data.batch.id);
+            assert.equal(again.data.batch.created, false);
+
+            const [jobCount] = await tx`
+            SELECT count(*)::int AS n
+              FROM jobs
+             WHERE batch_id = ${first.data.batch.id}::bigint
+        `;
+            assert.equal(jobCount.n, 1);
+        });
+    },
+);
+
+test("rerun is refused while a batch child or finalizer job is active", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "rerun-batch-guard");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("rerun-batch-guard") });
+        await startStage(tx, created.id, "markdown_clean");
+
+        await tx.unsafe(
+            `SELECT start_import_stage_batch(
+                _import_id => $1::bigint,
+                _stage => $2::text,
+                _batch_key => $3::text,
+                _cache_key => $4::text,
+                _artifact_prefix => $5::text,
+                _job_kind => $6::text,
+                _job_queue => $7::text,
+                _jobs => $8::jsonb,
+                _finalize_kind => $9::text,
+                _finalize_queue => $10::text,
+                _finalize_payload => $11::jsonb
+            )`,
+            [
+                created.id,
+                "markdown_clean",
+                `import:${created.id}:markdown_clean:0`,
+                `sha256:${"1".repeat(64)}`,
+                `cache/prefix/${"1".repeat(64)}/`,
+                "import.markdown_clean.file",
+                "import",
+                tx.json([{ importId: String(created.id), stage: "markdown_clean", position: 0, path: "a.md" }]),
+                "import.markdown_clean.finalize",
+                "import",
+                tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+            ],
+        );
+
+        const refusedChild = await rerunImport(tx, created.id, "markdown_clean", ["markdown_clean"]);
+        assert.equal(refusedChild.ok, false);
+        assert.equal(refusedChild.reason, "import_has_active_job");
+
+        const [child] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)", [
+            "test-worker",
+            "import",
+        ]);
+        await tx.unsafe(
+            "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+            [child.id, "test-worker", child.attempts, tx.json({})],
+        );
+
+        const refusedFinalizer = await rerunImport(tx, created.id, "markdown_clean", ["markdown_clean"]);
+        assert.equal(refusedFinalizer.ok, false);
+        assert.equal(refusedFinalizer.reason, "import_has_active_job");
+
+        const [finalizer] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)", [
+            "test-worker",
+            "import",
+        ]);
+        assert.equal(finalizer.kind, "import.markdown_clean.finalize");
+        await tx.unsafe(
+            "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+            [finalizer.id, "test-worker", finalizer.attempts, tx.json({})],
+        );
+
+        const allowed = await rerunImport(tx, created.id, "markdown_clean", [
+            "metadata",
+            "toc_review",
+            "markdown",
+            "markdown_clean",
+            "chunks",
+            "embeddings",
+            "index",
+        ]);
+        assert.equal(allowed.ok, true);
     });
 });

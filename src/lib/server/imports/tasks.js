@@ -39,3 +39,44 @@ export async function finishImportTask({
 
     return row.data;
 }
+
+export async function planImportTasks({ stageId, tasks }) {
+    const [row] = await sql.unsafe(
+        `SELECT plan_import_tasks(
+            _stage_id => $1::bigint,
+            _tasks => $2::jsonb
+        ) AS count`,
+        [stageId, sql.json(tasks)],
+    );
+
+    return row.count;
+}
+
+export async function loadImportTasks(stageId) {
+    return await sql`
+        SELECT id::text AS id,
+               stage_id::text AS stage_id,
+               parent_task_id::text AS parent_task_id,
+               position,
+               title,
+               state,
+               cache_key,
+               result,
+               error
+          FROM import_tasks
+         WHERE stage_id = ${stageId}::bigint
+         ORDER BY position
+    `;
+}
+
+export async function pauseImportTask({ stageId, position }) {
+    const [row] = await sql.unsafe(
+        `SELECT pause_import_task(
+            _stage_id => $1::bigint,
+            _position => $2::int
+        ) AS data`,
+        [stageId, position],
+    );
+
+    return row.data;
+}
