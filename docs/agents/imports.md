@@ -234,7 +234,9 @@ source type, and writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json` to
 the stage cache. The EPUB reader (`readers/epub.js`, using `fflate` and
 `fast-xml-parser`) and the PDF reader (`readers/pdf/`, using `unpdf`, the
 outline or the typography fallback) produce the same artifact shape, including
-`publisher` and `isbn` when the source carries them. The stage result lists
+`publisher` and `isbn` when the source carries them. TOC nodes without a
+non-empty title are dropped before annotation; children of an untitled node
+move up one level. The stage result lists
 title, authors, contributors, language, publisher, ISBN, dates, `title_slug`,
 `root_slug`, `toc_entries`, `artifacts`, `cache_hit` and the Open Library
 summary. A cache hit reads the three artifacts without re-extracting the source
@@ -303,10 +305,12 @@ The `toc_review` stage is handled by
 `toc.yaml` to its own cache. The review uses the Mistral Chat Completions API
 with `mistral-5-nano` by default, strict JSON schema output and
 `reasoning_effort` (`high` by default; `low`, `high` or `max` for this model).
-The prompt lists entries in flat pre-order with ids `e0`, `e1`, and so on. The
-model can change only each entry's title and hierarchy depth. The code keeps
-the raw entry order and the original `slug`, `path` and `href` values, and
-rejects missing, duplicate, unknown or empty entries. Titles are whitespace
+The prompt lists entries in flat pre-order with ids `e0`, `e1`, and so on.
+Raw TOC entries without a title are ignored before the prompt and validation;
+children of an untitled container keep their place at the container's depth.
+The model can change only each entry's title and hierarchy depth. The code
+keeps the raw entry order and the original `slug`, `path` and `href` values,
+and rejects missing, duplicate, unknown or empty entries. Titles are whitespace
 normalized; every top-level entry gets depth 1 and a depth jump is capped at one
 level more than the previous entry.
 

@@ -24,7 +24,7 @@ const CONFIG_NAME = "config.yaml";
 const TOC_RAW_NAME = "toc.raw.yaml";
 const OPENLIBRARY_NAME = "openlibrary.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const METADATA_CODE_VERSION = "3";
+const METADATA_CODE_VERSION = "4";
 const READERS = new Map([
     ["application/epub+zip", (bytes, { fileName }) => readEpubBook(bytes, { fileName })],
     ["application/pdf", (bytes, { fileName }) => readPdfBook(bytes, { fileName })],

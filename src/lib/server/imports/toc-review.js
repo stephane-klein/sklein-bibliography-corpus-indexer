@@ -36,10 +36,16 @@ export function listTocEntries(nodes) {
         if (!Array.isArray(items)) return [];
 
         return items.flatMap((node) => {
+            const title = normalizeTitle(node?.title);
+
+            if (title === "") {
+                return walk(node?.children ?? [], depth);
+            }
+
             const id = `e${position++}`;
             const current = {
                 id,
-                title: normalizeTitle(node?.title),
+                title,
                 depth,
                 entry: node,
             };

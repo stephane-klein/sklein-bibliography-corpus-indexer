@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { annotateToc } from "../../src/lib/server/imports/readers/toc.js";
 import {
     TOC_REVIEW_PROMPT_VERSION,
     TOC_REVIEW_SCHEMA_NAME,
@@ -46,6 +47,83 @@ test("lists TOC entries in pre-order with sequential ids and depths", () => {
         ],
     );
     assert.equal(entries[0].entry.slug, "01-chapter-1");
+});
+
+test("ignores raw TOC entries without a title and hoists their children", () => {
+    const toc = [
+        {
+            title: "Part",
+            href: "part.xhtml",
+            children: [
+                {
+                    title: "   ",
+                    href: "",
+                    children: [{ title: "Chapter 1", href: "chapter-1.xhtml" }],
+                },
+                { title: "", href: "" },
+            ],
+        },
+        {
+            title: "",
+            href: "",
+            children: [{ title: "Chapter 2", href: "chapter-2.xhtml" }],
+        },
+        { title: "", href: "" },
+    ];
+
+    const entries = listTocEntries(toc);
+    assert.deepEqual(
+        entries.map(({ id, title, depth }) => ({ id, title, depth })),
+        [
+            { id: "e0", title: "Part", depth: 1 },
+            { id: "e1", title: "Chapter 1", depth: 2 },
+            { id: "e2", title: "Chapter 2", depth: 1 },
+        ],
+    );
+    assert.equal(JSON.parse(buildTocReviewPrompt({ bookTitle: "Book", toc }).messages[1].content).entries.length, 3);
+
+    const reviewed = validateTocReviewOutput(
+        {
+            entries: [
+                { id: "e0", title: "Part", depth: 1 },
+                { id: "e1", title: "Chapter 1", depth: 2 },
+                { id: "e2", title: "Chapter 2", depth: 1 },
+            ],
+        },
+        toc,
+    );
+    assert.equal(reviewed.length, 2);
+    assert.equal(reviewed[0].children[0].title, "Chapter 1");
+    assert.equal(reviewed[1].title, "Chapter 2");
+    assert.deepEqual(tocReviewStats({ rawToc: toc, reviewedToc: reviewed }), {
+        entries_raw: 3,
+        entries_reviewed: 3,
+        changed_titles: 0,
+        changed_depths: 0,
+    });
+
+    assert.deepEqual(annotateToc(toc), [
+        {
+            title: "Part",
+            slug: "1-part",
+            path: "1-part",
+            href: "part.xhtml",
+            children: [
+                {
+                    title: "Chapter 1",
+                    slug: "1-chapter-1",
+                    path: "1-part/1-chapter-1",
+                    href: "chapter-1.xhtml",
+                },
+            ],
+        },
+        {
+            title: "Chapter 2",
+            slug: "2-chapter-2",
+            path: "2-chapter-2",
+            href: "chapter-2.xhtml",
+        },
+    ]);
 });
 
 test("builds a strict JSON schema prompt without slugs or hrefs", () => {
