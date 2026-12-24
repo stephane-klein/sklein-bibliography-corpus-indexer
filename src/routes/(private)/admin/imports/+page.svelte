@@ -40,6 +40,7 @@
         paused: "admin_imports_state_paused",
         succeeded: "admin_imports_state_succeeded",
         failed: "admin_imports_state_failed",
+        cancelled: "admin_imports_state_cancelled",
     };
 
     const STAGE_KEYS = {

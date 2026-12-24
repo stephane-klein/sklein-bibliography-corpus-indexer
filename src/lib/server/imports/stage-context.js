@@ -7,6 +7,13 @@ export class ImportPauseNowError extends Error {
     }
 }
 
+export class ImportCancelledError extends Error {
+    constructor(importId, stage) {
+        super(`Import ${importId} cancelled during stage ${stage}`);
+        this.name = "ImportCancelledError";
+    }
+}
+
 export function createImportStageContext({ importId, importRecord, stageRecord, signal }) {
     return {
         importRecord,
@@ -18,12 +25,16 @@ export function createImportStageContext({ importId, importRecord, stageRecord, 
             }
 
             const [row] = await sql`
-                SELECT pause_now_requested_at IS NOT NULL AS requested
+                SELECT state, pause_now_requested_at IS NOT NULL AS pause_now_requested
                   FROM imports
                  WHERE id = ${importId}::bigint
             `;
 
-            if (row?.requested) {
+            if (row?.state === "cancelled") {
+                throw new ImportCancelledError(importId, stageRecord.stage);
+            }
+
+            if (row?.pause_now_requested) {
                 throw new ImportPauseNowError(importId, stageRecord.stage);
             }
         },

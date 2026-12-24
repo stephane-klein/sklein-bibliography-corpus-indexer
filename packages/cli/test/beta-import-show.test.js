@@ -61,6 +61,22 @@ test("shows pause requests, slug conflicts, test limits and errors", () => {
     assert.match(text, /last error: boom/);
 });
 
+test("shows cancelled imports and skipped stage reasons", () => {
+    const document = importDocument({
+        import: { state: "cancelled" },
+        stages: [
+            { stage: "metadata", position: 1, state: "skipped", result: { reason: "import_cancelled" } },
+            { stage: "toc_review", position: 2, state: "pending", result: {} },
+        ],
+        has_active_job: false,
+    });
+    const text = formatImportDocument(document);
+
+    assert.match(text, /Import #42 · cancelled · A Book/);
+    assert.match(text, /\[skipped\] metadata \(1\)/);
+    assert.equal(shouldContinueWatching(document), false);
+});
+
 test("keeps watching only an active import with an active job", () => {
     assert.equal(shouldContinueWatching(importDocument()), true);
     assert.equal(shouldContinueWatching(importDocument({ import: { state: "pending" } })), true);

@@ -5308,6 +5308,10 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
+    IF v_import.state = 'cancelled' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_cancelled', 'state', v_import.state);
+    END IF;
+
     IF v_import.pause_at_stage IS NOT NULL
        AND import_stage_position(v_import.pause_at_stage) <= _after_position THEN
         UPDATE imports
@@ -5469,7 +5473,9 @@ BEGIN
         RAISE EXCEPTION 'Import stage %/% not found', _import_id, _stage;
     END IF;
 
-    IF v_stage.state IN ('succeeded', 'skipped') OR v_import.state = 'succeeded' THEN
+    IF v_import.state = 'cancelled' THEN
+        v_status := 'cancelled';
+    ELSIF v_stage.state IN ('succeeded', 'skipped') OR v_import.state = 'succeeded' THEN
         v_status := 'already_completed';
     ELSIF v_import.state = 'waiting_confirmation' THEN
         v_status := 'waiting_confirmation';
@@ -5597,6 +5603,10 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
+    IF v_import.state = 'cancelled' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_cancelled', 'state', v_import.state);
+    END IF;
+
     SELECT * INTO v_stage
       FROM import_stages
      WHERE import_id = _import_id
@@ -5713,6 +5723,15 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
+    IF v_import.state = 'cancelled' THEN
+        RETURN jsonb_build_object(
+            'ok', false,
+            'reason', 'import_cancelled',
+            'state', v_import.state,
+            'stage', _stage
+        );
+    END IF;
+
     UPDATE import_stages
        SET state = 'failed',
            error = v_error,
@@ -5807,7 +5826,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
-    IF v_import.state IN ('succeeded', 'failed') THEN
+    IF v_import.state IN ('succeeded', 'failed', 'cancelled') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_already_finished');
     END IF;
 
@@ -5862,7 +5881,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
-    IF v_import.state IN ('succeeded', 'failed') THEN
+    IF v_import.state IN ('succeeded', 'failed', 'cancelled') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_already_finished');
     END IF;
 
@@ -5946,7 +5965,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
-    IF v_import.state IN ('succeeded', 'failed') THEN
+    IF v_import.state IN ('succeeded', 'failed', 'cancelled') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_already_finished');
     END IF;
 
@@ -6019,6 +6038,10 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
     END IF;
 
+    IF v_import.state = 'cancelled' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_cancelled', 'state', v_import.state);
+    END IF;
+
     SELECT * INTO v_stage
       FROM import_stages
      WHERE import_id = _import_id
@@ -6062,6 +6085,110 @@ $$;
 
 COMMENT ON FUNCTION pause_import_stage_now(BIGINT, TEXT)
     IS 'Marks a running (or already paused) import stage paused without marking it failed, and sets the import paused. Keeps artifacts and cache for resume. Returns JSONB {ok, state, stage, stage_state} or {ok:false, reason} for unknown, finished or non-running stages.';
+
+-- Cancels an active import permanently. Remaining pending, running and paused
+-- stages and tasks become skipped with reason import_cancelled. Active batches
+-- are cancelled and pending jobs become failed with import cancelled. Running
+-- jobs stop at their next checkpoint. Cache, costs and history stay.
+CREATE OR REPLACE FUNCTION cancel_import(_import_id BIGINT)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_now TIMESTAMPTZ := now();
+    v_cancelled_batches INTEGER := 0;
+    v_stopped_jobs INTEGER := 0;
+    v_skipped_stages INTEGER := 0;
+    v_skipped_tasks INTEGER := 0;
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.state IN ('succeeded', 'failed', 'cancelled') THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_already_finished', 'state', v_import.state);
+    END IF;
+
+    UPDATE job_batches batch
+       SET state = 'cancelled',
+           error = 'import cancelled',
+           finished_at = COALESCE(batch.finished_at, v_now),
+           updated_at = v_now
+     WHERE batch.state IN ('running', 'finalizing')
+       AND (
+           batch.id IN (
+               SELECT job.batch_id
+                 FROM jobs job
+                WHERE job.batch_id IS NOT NULL
+                  AND job.payload->>'importId' = _import_id::text
+           )
+           OR batch.finalize_job_id IN (
+               SELECT job.id
+                 FROM jobs job
+                WHERE job.payload->>'importId' = _import_id::text
+           )
+       );
+    GET DIAGNOSTICS v_cancelled_batches = ROW_COUNT;
+
+    UPDATE jobs
+       SET state = 'failed',
+           transient_payload = '{}'::jsonb,
+           last_error = 'import cancelled',
+           locked_at = NULL,
+           locked_by = NULL,
+           finished_at = v_now
+     WHERE payload->>'importId' = _import_id::text
+       AND state = 'pending';
+    GET DIAGNOSTICS v_stopped_jobs = ROW_COUNT;
+
+    UPDATE import_stages
+       SET state = 'skipped',
+           result = result || jsonb_build_object('reason', 'import_cancelled'),
+           error = NULL,
+           finished_at = COALESCE(finished_at, v_now),
+           updated_at = v_now
+     WHERE import_id = _import_id
+       AND state IN ('pending', 'running', 'paused');
+    GET DIAGNOSTICS v_skipped_stages = ROW_COUNT;
+
+    UPDATE import_tasks task
+       SET state = 'skipped',
+           result = task.result || jsonb_build_object('reason', 'import_cancelled'),
+           error = NULL,
+           finished_at = COALESCE(task.finished_at, v_now),
+           updated_at = v_now
+      FROM import_stages stage
+     WHERE task.stage_id = stage.id
+       AND stage.import_id = _import_id
+       AND task.state IN ('pending', 'running', 'paused');
+    GET DIAGNOSTICS v_skipped_tasks = ROW_COUNT;
+
+    UPDATE imports
+       SET state = 'cancelled',
+           pause_at_stage = NULL,
+           pause_now_requested_at = NULL,
+           finished_at = v_now,
+           last_error = NULL
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'state', v_import.state,
+        'cancelled_at', to_char(v_now AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'cancelled_batches', v_cancelled_batches,
+        'stopped_jobs', v_stopped_jobs,
+        'skipped_stages', v_skipped_stages,
+        'skipped_tasks', v_skipped_tasks
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION cancel_import(BIGINT)
+    IS 'Cancels an active import permanently: sets state cancelled and finished_at, clears pause fields, marks active batches cancelled, pending jobs failed with import cancelled, and pending/running/paused stages and tasks skipped with reason import_cancelled. Running jobs stop at their next checkpoint. Returns {ok:false, reason} for unknown or finished imports, or {ok:true, state, cancelled_at, cancelled_batches, stopped_jobs, skipped_stages, skipped_tasks}.';
 
 -- Resets one stage and all later enabled stages to pending for a rerun and
 -- enqueues the next handled stage. Past cost_entries rows and cache artifacts

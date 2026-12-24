@@ -42,7 +42,7 @@ import {
     loadBatchJobContext,
     readBatchJobPayload,
 } from "./batch-jobs.js";
-import { ImportPauseNowError } from "./stage-context.js";
+import { ImportCancelledError, ImportPauseNowError } from "./stage-context.js";
 import { completeImportStage, failImportStage, pauseImportStageNow } from "./stage-state.js";
 
 const MARKDOWN_CLEAN_CODE_VERSION = "1";
@@ -708,6 +708,10 @@ export async function runMarkdownCleanFileJob(payload, { job, signal } = {}) {
             signal,
         });
     } catch (error) {
+        if (error instanceof ImportCancelledError) {
+            return { status: "cancelled", reason: "import_cancelled", importId, stage, path };
+        }
+
         if (error instanceof ImportPauseNowError) {
             await handleBatchChildPauseNow({
                 stageId: stageRecord.id,
@@ -875,6 +879,10 @@ export async function runMarkdownCleanFinalizeJob(payload, { job, signal } = {})
 
         return { status: "completed", importId, stage, result: completed };
     } catch (error) {
+        if (error instanceof ImportCancelledError) {
+            return { status: "cancelled", reason: "import_cancelled", importId, stage };
+        }
+
         if (error instanceof ImportPauseNowError) {
             await pauseImportStageNow(importId, stage);
 

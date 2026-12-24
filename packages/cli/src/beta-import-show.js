@@ -7,6 +7,7 @@ const DEFAULT_WATCH_INTERVAL_MS = 1000;
 const STAGE_REASON_LABELS = {
     option_disabled: "option disabled",
     handler_not_available: "handler not available",
+    import_cancelled: "import cancelled",
 };
 
 class ImportStageError extends Error {
@@ -108,6 +109,8 @@ function importStopMessage(document) {
             return "import failed";
         case "succeeded":
             return "import succeeded";
+        case "cancelled":
+            return "import cancelled";
         default:
             return `import ${document.import.state}`;
     }

@@ -62,6 +62,7 @@ test("lists the beta subcommands and their help", async () => {
         "beta import confirm <id>",
         "beta import pause <id>",
         "beta import resume <id>",
+        "beta import cancel <id>",
         "beta import rerun <id>",
     ]) {
         assert.ok(importHelp.stdout.includes(command), `missing ${command}`);
@@ -118,6 +119,14 @@ test("dispatches beta import pause --now to the pause-now endpoint", async (t) =
 
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(server.requests, [{ method: "POST", url: "/api/v1/admin/imports/42/pause-now" }]);
+});
+
+test("dispatches beta import cancel to the cancel endpoint", async (t) => {
+    const server = await startApiServer(t, { data: { ok: true, state: "cancelled" } });
+    const result = await runCli(["beta", "import", "cancel", "42", "--url", server.url, "--token", "test-token"]);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(server.requests, [{ method: "POST", url: "/api/v1/admin/imports/42/cancel" }]);
 });
 
 test("dispatches beta pricing refresh to the model price endpoint", async (t) => {

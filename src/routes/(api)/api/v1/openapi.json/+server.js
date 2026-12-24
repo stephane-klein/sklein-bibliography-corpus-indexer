@@ -1236,11 +1236,51 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/{id}/cancel": {
+                post: {
+                    summary: "Cancel an active import permanently (admin)",
+                    description:
+                        "Sets state cancelled and finished_at, clears pause fields, cancels active batches, marks pending jobs failed and marks pending, running or paused stages and tasks skipped with reason import_cancelled. Running jobs stop at their next checkpoint. Cache, costs and history stay.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    responses: {
+                        200: {
+                            description: "Import cancelled",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    state: { type: "string" },
+                                                    cancelled_at: { type: "string", format: "date-time" },
+                                                    cancelled_batches: { type: "integer" },
+                                                    stopped_jobs: { type: "integer" },
+                                                    skipped_stages: { type: "integer" },
+                                                    skipped_tasks: { type: "integer" },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                    },
+                },
+            },
             "/api/v1/admin/imports/{id}/rerun": {
                 post: {
                     summary: "Reset an import from a stage and enqueue it again (admin)",
                     description:
-                        "Resets the chosen stage and later non-disabled stages to pending, clears results and errors, keeps cost_entries and cache artifacts, and schedules the next handled stage. Refused when an import.stage job is active or the chosen stage is disabled.",
+                        "Resets the chosen stage and later non-disabled stages to pending, clears results and errors, keeps cost_entries and cache artifacts, and schedules the next handled stage. Refused when an import.stage job is active or the chosen stage is disabled. A cancelled import can be restarted with a rerun once its running jobs have stopped.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     requestBody: {
@@ -1770,7 +1810,15 @@ export function GET() {
                         root_slug: { type: "string", nullable: true },
                         state: {
                             type: "string",
-                            enum: ["pending", "running", "waiting_confirmation", "paused", "succeeded", "failed"],
+                            enum: [
+                                "pending",
+                                "running",
+                                "waiting_confirmation",
+                                "paused",
+                                "succeeded",
+                                "failed",
+                                "cancelled",
+                            ],
                         },
                         pause_at_stage: { type: "string", nullable: true },
                         toc_review_enabled: { type: "boolean" },

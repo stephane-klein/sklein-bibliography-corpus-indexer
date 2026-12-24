@@ -4,6 +4,7 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
 import { runBetaBookDelete } from "./beta-book-delete.js";
+import { runBetaImportCancel } from "./beta-import-cancel.js";
 import { runBetaImportPauseNow } from "./beta-import-pause-now.js";
 import { runBetaImportPause } from "./beta-import-pause.js";
 import { runBetaImportConfirm } from "./beta-import-confirm.js";
@@ -225,6 +226,18 @@ const betaImportCommands = (yargs) =>
             () => {},
             handle((argv) =>
                 runBetaImportResume({
+                    id: argv.id,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "cancel <id>",
+            "Cancel an active import permanently",
+            () => {},
+            handle((argv) =>
+                runBetaImportCancel({
                     id: argv.id,
                     url: argv.url,
                     token: argv.token,

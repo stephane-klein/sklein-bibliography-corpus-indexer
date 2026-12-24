@@ -35,6 +35,17 @@ export async function runPauseImportNow({ importId }) {
     return row.data;
 }
 
+export async function runCancelImport({ importId }) {
+    const [row] = await sql.unsafe(
+        `SELECT cancel_import(
+            _import_id => $1::bigint
+        ) AS data`,
+        [importId],
+    );
+
+    return row.data;
+}
+
 export async function runResumeImportStage({ importId, handledStages }) {
     const [row] = await sql.unsafe(
         `SELECT resume_import_stage(

@@ -1513,7 +1513,9 @@ CREATE TABLE imports (
         CHECK (source_content_type IN ('application/epub+zip', 'application/pdf')),
     CONSTRAINT imports_root_nanoid_check CHECK (root_nanoid ~ '^[0-9a-z]{10}$'),
     CONSTRAINT imports_state_check
-        CHECK (state IN ('pending', 'running', 'waiting_confirmation', 'paused', 'succeeded', 'failed')),
+        CHECK (state IN (
+            'pending', 'running', 'waiting_confirmation', 'paused', 'succeeded', 'failed', 'cancelled'
+        )),
     CONSTRAINT imports_pause_at_stage_check
         CHECK (pause_at_stage IS NULL OR pause_at_stage IN (
             'metadata', 'toc_review', 'markdown', 'markdown_clean', 'chunks', 'embeddings', 'index'
@@ -1558,7 +1560,7 @@ COMMENT ON COLUMN imports.title_slug IS
 COMMENT ON COLUMN imports.root_slug IS
     'Final root node slug: <root_nanoid>-<title_slug>.';
 COMMENT ON COLUMN imports.state IS
-    'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict awaits admin confirmation; paused: stopped before a stage or by a pause now request; succeeded: all stages succeeded or skipped; failed: a stage failed.';
+    'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict awaits admin confirmation; paused: stopped before a stage or by a pause now request; succeeded: all stages succeeded or skipped; failed: a stage failed; cancelled: an administrator cancelled the import.';
 COMMENT ON COLUMN imports.pause_at_stage IS
     'Stage before which the pipeline will stop; NULL when no pause was requested.';
 COMMENT ON COLUMN imports.toc_review_enabled IS
@@ -1588,7 +1590,7 @@ COMMENT ON COLUMN imports.created_at IS
 COMMENT ON COLUMN imports.started_at IS
     'When the first stage started for this import.';
 COMMENT ON COLUMN imports.finished_at IS
-    'When the import reached succeeded or failed.';
+    'When the import reached succeeded, failed or cancelled.';
 
 CREATE TABLE import_stages (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

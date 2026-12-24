@@ -6,7 +6,7 @@ import { runMarkdownCleanStage } from "./markdown-clean-stage.js";
 import { runMarkdownStage } from "./markdown-stage.js";
 import { runMetadataStage } from "./metadata-stage.js";
 import { runTocReviewStage } from "./toc-review-stage.js";
-import { ImportPauseNowError, createImportStageContext } from "./stage-context.js";
+import { ImportCancelledError, ImportPauseNowError, createImportStageContext } from "./stage-context.js";
 import { completeImportStage, failImportStage, pauseImportStageNow, startImportStage } from "./stage-state.js";
 
 const STAGE_HANDLERS = {
@@ -80,6 +80,10 @@ export async function runImportStage(payload, { signal } = {}) {
 
         return { status: "completed", importId, stage, result: completed };
     } catch (error) {
+        if (error instanceof ImportCancelledError) {
+            return { status: "cancelled", reason: "import_cancelled", importId, stage };
+        }
+
         if (error instanceof ImportPauseNowError) {
             const result = await pauseImportStageNow(importId, stage);
 

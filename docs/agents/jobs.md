@@ -279,7 +279,8 @@ job batch instead of doing every provider call in one job. They return a
 `complete_import_stage_and_enqueue_next`. `markdown_clean` uses one child per Markdown file and `embeddings` one child per
 embedding batch. Their payloads carry `importId` and `stage`; `importId` lets
 the active job guards of rerun, delete and the import page cover stage jobs,
-batch children and finalizers.
+batch children and finalizers. `cancel_import` cancels active batches and
+pending jobs; running jobs stop at their next checkpoint.
 
 When the final `index` stage succeeds, its SQL completion transition inserts
 one `bm25.reindex` job with payload `{}` in the same transaction. The handler

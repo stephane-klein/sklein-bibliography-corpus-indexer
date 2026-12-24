@@ -180,6 +180,17 @@ async function pauseImportNow(tx, importId) {
     return row.data;
 }
 
+async function cancelImport(tx, importId) {
+    const [row] = await tx.unsafe(
+        `SELECT cancel_import(
+            _import_id => $1::bigint
+        ) AS data`,
+        [importId],
+    );
+
+    return row.data;
+}
+
 async function pauseStageNow(tx, importId, stage) {
     const [row] = await tx.unsafe(
         `SELECT pause_import_stage_now(
@@ -905,6 +916,194 @@ test("pause now is refused while waiting for slug confirmation", { skip: !hasDat
         const requested = await pauseImportNow(tx, created.id);
         assert.equal(requested.ok, false);
         assert.equal(requested.reason, "import_waiting_confirmation");
+    });
+});
+
+test("cancel_import cancels active stages, tasks and pending jobs permanently", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "cancel-import");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("cancel-import"),
+        });
+        await startStage(tx, created.id, "metadata");
+        const metadataStage = await stageId(tx, created.id, "metadata");
+        await beginTask(tx, metadataStage, 0, "metadata");
+        await tx`
+            INSERT INTO jobs (kind, queue, payload)
+            VALUES (
+                'import.stage',
+                'import',
+                ${tx.json({ importId: created.id, stage: "metadata" })}
+            )
+        `;
+
+        const cancelled = await cancelImport(tx, created.id);
+        assert.equal(cancelled.ok, true);
+        assert.equal(cancelled.state, "cancelled");
+        assert.match(cancelled.cancelled_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+        assert.equal(cancelled.cancelled_batches, 0);
+        assert.equal(cancelled.stopped_jobs, 1);
+        assert.equal(cancelled.skipped_stages, 7);
+        assert.equal(cancelled.skipped_tasks, 1);
+
+        const [row] = await tx`
+            SELECT state, finished_at, pause_at_stage, pause_now_requested_at, last_error
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(row.state, "cancelled");
+        assert.notEqual(row.finished_at, null);
+        assert.equal(row.pause_at_stage, null);
+        assert.equal(row.pause_now_requested_at, null);
+        assert.equal(row.last_error, null);
+
+        const stages = await tx`
+            SELECT state, result
+              FROM import_stages
+             WHERE import_id = ${created.id}::bigint
+             ORDER BY position
+        `;
+        assert.equal(stages.length, 7);
+        for (const stage of stages) {
+            assert.equal(stage.state, "skipped");
+            assert.equal(stage.result.reason, "import_cancelled");
+        }
+
+        const [task] = await tx`
+            SELECT state, result
+              FROM import_tasks
+             WHERE stage_id = ${metadataStage}::bigint
+               AND position = 0
+        `;
+        assert.equal(task.state, "skipped");
+        assert.equal(task.result.reason, "import_cancelled");
+
+        const [job] = await tx`
+            SELECT state, last_error
+              FROM jobs
+             WHERE payload->>'importId' = ${created.id}::text
+               AND kind = 'import.stage'
+             ORDER BY id DESC
+             LIMIT 1
+        `;
+        assert.equal(job.state, "failed");
+        assert.equal(job.last_error, "import cancelled");
+
+        const again = await cancelImport(tx, created.id);
+        assert.equal(again.ok, false);
+        assert.equal(again.reason, "import_already_finished");
+
+        const started = await startStage(tx, created.id, "metadata");
+        assert.equal(started.status, "cancelled");
+
+        const resumed = await resumeImport(tx, created.id, ["metadata"]);
+        assert.equal(resumed.ok, false);
+        assert.equal(resumed.reason, "import_already_finished");
+
+        const [failed] = await tx.unsafe(
+            `SELECT fail_import_stage(
+                _import_id => $1::bigint,
+                _stage => $2::text,
+                _error => $3::text
+            ) AS data`,
+            [created.id, "metadata", "late failure"],
+        );
+        assert.equal(failed.data.ok, false);
+        assert.equal(failed.data.reason, "import_cancelled");
+
+        const [stillCancelled] = await tx`
+            SELECT state FROM imports WHERE id = ${created.id}::bigint
+        `;
+        assert.equal(stillCancelled.state, "cancelled");
+
+        const rerun = await rerunImport(tx, created.id, "metadata", [
+            "metadata",
+            "toc_review",
+            "markdown",
+            "markdown_clean",
+            "chunks",
+            "embeddings",
+            "index",
+        ]);
+        assert.equal(rerun.ok, true);
+        assert.equal(rerun.state, "pending");
+    });
+});
+
+test("cancel_import cancels active batches and their pending jobs", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "cancel-batch");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("cancel-batch"),
+        });
+        await startStage(tx, created.id, "markdown_clean");
+        const [batch] = await tx.unsafe(
+            `SELECT start_import_stage_batch(
+                _import_id => $1::bigint,
+                _stage => $2::text,
+                _batch_key => $3::text,
+                _cache_key => $4::text,
+                _artifact_prefix => $5::text,
+                _job_kind => $6::text,
+                _job_queue => $7::text,
+                _jobs => $8::jsonb,
+                _finalize_kind => $9::text,
+                _finalize_queue => $10::text,
+                _finalize_payload => $11::jsonb
+            ) AS data`,
+            [
+                created.id,
+                "markdown_clean",
+                `import:${created.id}:markdown_clean:0`,
+                `sha256:${"9".repeat(64)}`,
+                `cache/prefix/${"9".repeat(64)}/`,
+                "import.markdown_clean.file",
+                "import",
+                tx.json([
+                    { importId: String(created.id), stage: "markdown_clean", position: 0, path: "a.md" },
+                    { importId: String(created.id), stage: "markdown_clean", position: 1, path: "b.md" },
+                ]),
+                "import.markdown_clean.finalize",
+                "import",
+                tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+            ],
+        );
+
+        const cancelled = await cancelImport(tx, created.id);
+        assert.equal(cancelled.ok, true);
+        assert.equal(cancelled.cancelled_batches, 1);
+        assert.equal(cancelled.stopped_jobs, 2);
+
+        const [batchRow] = await tx`
+            SELECT state, error
+              FROM job_batches
+             WHERE id = ${batch.data.batch.id}::bigint
+        `;
+        assert.equal(batchRow.state, "cancelled");
+        assert.equal(batchRow.error, "import cancelled");
+
+        const jobs = await tx`
+            SELECT state, last_error
+              FROM jobs
+             WHERE batch_id = ${batch.data.batch.id}::bigint
+             ORDER BY id
+        `;
+        assert.equal(jobs.length, 2);
+        for (const job of jobs) {
+            assert.equal(job.state, "failed");
+            assert.equal(job.last_error, "import cancelled");
+        }
+
+        const [stage] = await tx`
+            SELECT state, result
+              FROM import_stages
+             WHERE import_id = ${created.id}::bigint
+               AND stage = 'markdown_clean'
+        `;
+        assert.equal(stage.state, "skipped");
+        assert.equal(stage.result.reason, "import_cancelled");
     });
 });
 

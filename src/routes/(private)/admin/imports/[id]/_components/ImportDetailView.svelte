@@ -8,6 +8,7 @@
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactPreviewUrl, importArtifactUrl } from "#lib/shared/import-artifacts.js";
     import {
+        cancelImport,
         confirmImport,
         deleteBookForm,
         pauseImport,
@@ -27,6 +28,9 @@
     let confirmingDelete = $state(false);
     let deleteTriggerButton = $state(null);
     let deleteConfirmButton = $state(null);
+    let confirmingCancel = $state(false);
+    let cancelTriggerButton = $state(null);
+    let cancelConfirmButton = $state(null);
     const locale = $derived(getLocale());
     const dateTimeFormatter = $derived(new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }));
     const integerFormatter = $derived(new Intl.NumberFormat(locale));
@@ -38,6 +42,7 @@
         paused: "admin_imports_state_paused",
         succeeded: "admin_imports_state_succeeded",
         failed: "admin_imports_state_failed",
+        cancelled: "admin_imports_state_cancelled",
         skipped: "admin_imports_state_skipped",
     };
 
@@ -163,6 +168,22 @@
         confirmingDelete = false;
         await tick();
         deleteTriggerButton?.focus();
+    }
+
+    function canCancelImport() {
+        return ["pending", "running", "paused", "waiting_confirmation"].includes(importRecord.state);
+    }
+
+    async function askCancelConfirm() {
+        confirmingCancel = true;
+        await tick();
+        cancelConfirmButton?.focus();
+    }
+
+    async function cancelCancelConfirm() {
+        confirmingCancel = false;
+        await tick();
+        cancelTriggerButton?.focus();
     }
 </script>
 
@@ -462,7 +483,7 @@
             </div>
         {/if}
 
-        {#if pauseableStages.length > 0 && importRecord.state !== "succeeded" && importRecord.state !== "failed"}
+        {#if pauseableStages.length > 0 && importRecord.state !== "succeeded" && importRecord.state !== "failed" && importRecord.state !== "cancelled"}
             <div>
                 <form
                     {...pauseImport}
@@ -540,6 +561,62 @@
             </div>
         {/if}
 
+        {#if canCancelImport()}
+            <div class="border-t border-gray-200 pt-3">
+                <h3 class="text-sm font-bold text-red-800">{m.admin_import_action_cancel_import_title()}</h3>
+                <p class="mt-1 text-xs text-gray-600">{m.admin_import_action_cancel_import_hint()}</p>
+
+                {#if !confirmingCancel}
+                    <button
+                        class="mt-2 cursor-pointer rounded-sm border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="button"
+                        bind:this={cancelTriggerButton}
+                        disabled={cancelImport.pending > 0}
+                        onclick={askCancelConfirm}
+                    >
+                        {cancelImport.pending > 0
+                            ? m.admin_import_action_pending()
+                            : m.admin_import_action_cancel_import()}
+                    </button>
+                {:else}
+                    <div
+                        class="mt-2 rounded-sm border border-red-200 bg-red-50 px-3 py-2.5"
+                        role="alertdialog"
+                        aria-labelledby="cancel-import-confirm-title"
+                    >
+                        <p
+                            id="cancel-import-confirm-title"
+                            class="text-xs font-semibold text-red-900"
+                        >
+                            {m.admin_import_action_cancel_import_confirm()}
+                        </p>
+                        <div class="mt-2 flex flex-wrap items-center gap-2">
+                            <form {...cancelImport}>
+                                <input {...cancelImport.fields.id.as("hidden", importRecord.id)} />
+                                <button
+                                    class="cursor-pointer rounded-sm bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    type="submit"
+                                    bind:this={cancelConfirmButton}
+                                    disabled={cancelImport.pending > 0}
+                                >
+                                    {cancelImport.pending > 0
+                                        ? m.admin_import_action_pending()
+                                        : m.admin_import_action_cancel_import_confirm_button()}
+                                </button>
+                            </form>
+                            <button
+                                class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                type="button"
+                                onclick={cancelCancelConfirm}
+                            >
+                                {m.admin_import_action_cancel()}
+                            </button>
+                        </div>
+                    </div>
+                {/if}
+            </div>
+        {/if}
+
         {#if document.has_book && importRecord.root_nanoid && !importRecord.root_deleted_at}
             <div class="border-t border-gray-200 pt-3">
                 <h3 class="text-sm font-bold text-red-800">{m.admin_import_action_delete_title()}</h3>
@@ -602,6 +679,7 @@
                 : "",
         )}
         {@render actionFeedback(pauseNowImport.result, m.admin_import_action_pause_now_success())}
+        {@render actionFeedback(cancelImport.result, m.admin_import_action_cancel_import_success())}
         {@render actionFeedback(resumeImport.result, m.admin_import_action_resume_success())}
         {@render actionFeedback(
             rerunImport.result,

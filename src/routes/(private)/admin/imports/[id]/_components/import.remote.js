@@ -5,6 +5,7 @@ import { form, getRequestEvent, query } from "$app/server";
 import { sql } from "#lib/server/pg.js";
 import { requireAdminSession } from "#lib/server/imports/remote-session.js";
 import {
+    runCancelImport,
     runConfirmImportSlug,
     runPauseImportBeforeStage,
     runPauseImportNow,
@@ -98,6 +99,17 @@ export const pauseNowImport = form(importIdFormSchema, async ({ id }) => {
         pause_now_requested: data.pause_now_requested === true,
         requested_at: data.requested_at ?? null,
     };
+});
+
+export const cancelImport = form(importIdFormSchema, async ({ id }) => {
+    requireAdminSession();
+
+    const data = await runCancelImport({ importId: id });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "cancel", state: data.state };
 });
 
 export const resumeImport = form(importIdFormSchema, async ({ id }) => {
