@@ -169,9 +169,9 @@ async function resumeImport(tx, importId, handledStages) {
     return row.data;
 }
 
-async function requestBreak(tx, importId) {
+async function pauseImportNow(tx, importId) {
     const [row] = await tx.unsafe(
-        `SELECT request_import_break(
+        `SELECT request_import_pause_now(
             _import_id => $1::bigint
         ) AS data`,
         [importId],
@@ -180,9 +180,9 @@ async function requestBreak(tx, importId) {
     return row.data;
 }
 
-async function interruptStage(tx, importId, stage) {
+async function pauseStageNow(tx, importId, stage) {
     const [row] = await tx.unsafe(
-        `SELECT interrupt_import_stage(
+        `SELECT pause_import_stage_now(
             _import_id => $1::bigint,
             _stage => $2::text
         ) AS data`,
@@ -775,42 +775,42 @@ test("resume starts an import that was created paused before metadata", { skip: 
     });
 });
 
-test("break pauses a running stage and resume restarts it", { skip: !hasDatabase }, async () => {
+test("pause now pauses a running stage and resume restarts it", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
-        const ownerUserId = await createUser(tx, "break");
+        const ownerUserId = await createUser(tx, "pause-now");
         const created = await createImport(tx, {
             ownerUserId,
-            sha: sourceSha("break"),
+            sha: sourceSha("pause-now"),
         });
 
         await startStage(tx, created.id, "metadata");
 
-        const requested = await requestBreak(tx, created.id);
+        const requested = await pauseImportNow(tx, created.id);
         assert.equal(requested.ok, true);
         assert.equal(requested.state, "running");
-        assert.equal(requested.break_requested, true);
+        assert.equal(requested.pause_now_requested, true);
         assert.equal(requested.has_running_stage, true);
 
         const [importBeforeInterrupt] = await tx`
-            SELECT state, break_requested_at
+            SELECT state, pause_now_requested_at
               FROM imports
              WHERE id = ${created.id}::bigint
         `;
         assert.equal(importBeforeInterrupt.state, "running");
-        assert.notEqual(importBeforeInterrupt.break_requested_at, null);
+        assert.notEqual(importBeforeInterrupt.pause_now_requested_at, null);
 
-        const interrupted = await interruptStage(tx, created.id, "metadata");
+        const interrupted = await pauseStageNow(tx, created.id, "metadata");
         assert.equal(interrupted.ok, true);
         assert.equal(interrupted.state, "paused");
         assert.equal(interrupted.stage_state, "paused");
 
         const [pausedImport] = await tx`
-            SELECT state, break_requested_at
+            SELECT state, pause_now_requested_at
               FROM imports
              WHERE id = ${created.id}::bigint
         `;
         assert.equal(pausedImport.state, "paused");
-        assert.notEqual(pausedImport.break_requested_at, null);
+        assert.notEqual(pausedImport.pause_now_requested_at, null);
 
         const interruptedStages = await stageRows(tx, created.id);
         assert.equal(interruptedStages[0].state, "paused");
@@ -823,12 +823,12 @@ test("break pauses a running stage and resume restarts it", { skip: !hasDatabase
         assert.match(resumed.job_id, /^\d+$/);
 
         const [resumedImport] = await tx`
-            SELECT state, break_requested_at
+            SELECT state, pause_now_requested_at
               FROM imports
              WHERE id = ${created.id}::bigint
         `;
         assert.equal(resumedImport.state, "pending");
-        assert.equal(resumedImport.break_requested_at, null);
+        assert.equal(resumedImport.pause_now_requested_at, null);
 
         const resumedStages = await stageRows(tx, created.id);
         assert.equal(resumedStages[0].state, "pending");
@@ -838,15 +838,15 @@ test("break pauses a running stage and resume restarts it", { skip: !hasDatabase
     });
 });
 
-test("break pauses immediately when no stage is running", { skip: !hasDatabase }, async () => {
+test("pause now pauses immediately when no stage is running", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
-        const ownerUserId = await createUser(tx, "break-pending");
+        const ownerUserId = await createUser(tx, "pause-now-pending");
         const created = await createImport(tx, {
             ownerUserId,
-            sha: sourceSha("break-pending"),
+            sha: sourceSha("pause-now-pending"),
         });
 
-        const requested = await requestBreak(tx, created.id);
+        const requested = await pauseImportNow(tx, created.id);
         assert.equal(requested.ok, true);
         assert.equal(requested.state, "paused");
         assert.equal(requested.has_running_stage, false);
@@ -859,38 +859,38 @@ test("break pauses immediately when no stage is running", { skip: !hasDatabase }
     });
 });
 
-test("resume cancels a break request while the stage still runs", { skip: !hasDatabase }, async () => {
+test("resume cancels a pause now request while the stage still runs", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
-        const ownerUserId = await createUser(tx, "cancel-break");
+        const ownerUserId = await createUser(tx, "cancel-pause-now");
         const created = await createImport(tx, {
             ownerUserId,
-            sha: sourceSha("cancel-break"),
+            sha: sourceSha("cancel-pause-now"),
         });
 
         await startStage(tx, created.id, "metadata");
-        await requestBreak(tx, created.id);
+        await pauseImportNow(tx, created.id);
 
         const cancelled = await resumeImport(tx, created.id, ["metadata"]);
         assert.equal(cancelled.ok, true);
-        assert.equal(cancelled.cleared_break, true);
+        assert.equal(cancelled.cleared_pause_now, true);
         assert.equal(cancelled.state, "running");
 
         const [row] = await tx`
-            SELECT state, break_requested_at
+            SELECT state, pause_now_requested_at
               FROM imports
              WHERE id = ${created.id}::bigint
         `;
         assert.equal(row.state, "running");
-        assert.equal(row.break_requested_at, null);
+        assert.equal(row.pause_now_requested_at, null);
     });
 });
 
-test("break is refused while waiting for slug confirmation", { skip: !hasDatabase }, async () => {
+test("pause now is refused while waiting for slug confirmation", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
-        const ownerUserId = await createUser(tx, "break-conflict");
+        const ownerUserId = await createUser(tx, "pause-now-conflict");
         const created = await createImport(tx, {
             ownerUserId,
-            sha: sourceSha("break-conflict"),
+            sha: sourceSha("pause-now-conflict"),
         });
 
         await startStage(tx, created.id, "metadata");
@@ -902,7 +902,7 @@ test("break is refused while waiting for slug confirmation", { skip: !hasDatabas
             conflict: "bbbbbbbbbb",
         });
 
-        const requested = await requestBreak(tx, created.id);
+        const requested = await pauseImportNow(tx, created.id);
         assert.equal(requested.ok, false);
         assert.equal(requested.reason, "import_waiting_confirmation");
     });

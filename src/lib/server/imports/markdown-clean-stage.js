@@ -37,13 +37,13 @@ import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask, loadImportTasks, planImportTasks } from "./tasks.js";
 import { buildImportStageBatchKey, startImportStageBatch } from "./stage-batch.js";
 import {
-    handleBatchChildBreak,
+    handleBatchChildPauseNow,
     handleBatchFinalizerError,
     loadBatchJobContext,
     readBatchJobPayload,
 } from "./batch-jobs.js";
-import { ImportBreakError } from "./stage-context.js";
-import { completeImportStage, failImportStage, interruptImportStage } from "./stage-state.js";
+import { ImportPauseNowError } from "./stage-context.js";
+import { completeImportStage, failImportStage, pauseImportStageNow } from "./stage-state.js";
 
 const MARKDOWN_CLEAN_CODE_VERSION = "1";
 const REPORT_NAME = "clean-report.yaml";
@@ -708,8 +708,8 @@ export async function runMarkdownCleanFileJob(payload, { job, signal } = {}) {
             signal,
         });
     } catch (error) {
-        if (error instanceof ImportBreakError) {
-            await handleBatchChildBreak({
+        if (error instanceof ImportPauseNowError) {
+            await handleBatchChildPauseNow({
                 stageId: stageRecord.id,
                 positions: [parentTask.position, ...batchTasks.map((task) => task.position)],
                 importId,
@@ -717,7 +717,7 @@ export async function runMarkdownCleanFileJob(payload, { job, signal } = {}) {
                 batchId: job?.batch_id ? String(job.batch_id) : null,
             });
 
-            return { status: "paused", reason: "break_requested", importId, stage, path };
+            return { status: "paused", reason: "pause_now_requested", importId, stage, path };
         }
 
         const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
@@ -875,10 +875,10 @@ export async function runMarkdownCleanFinalizeJob(payload, { job, signal } = {})
 
         return { status: "completed", importId, stage, result: completed };
     } catch (error) {
-        if (error instanceof ImportBreakError) {
-            await interruptImportStage(importId, stage);
+        if (error instanceof ImportPauseNowError) {
+            await pauseImportStageNow(importId, stage);
 
-            return { status: "paused", reason: "break_requested", importId, stage };
+            return { status: "paused", reason: "pause_now_requested", importId, stage };
         }
 
         await handleBatchFinalizerError(error, { importId, stage, job });

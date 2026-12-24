@@ -1173,7 +1173,7 @@ export function GET() {
                 post: {
                     summary: "Resume a paused import or cancel a pause request (admin)",
                     description:
-                        "Clears pause_at_stage and break_requested_at. A paused import resets an interrupted stage and schedules the next handled stage; a running import only cancels the pending pause request.",
+                        "Clears pause_at_stage and pause_now_requested_at. A paused import resets an interrupted stage and schedules the next handled stage; a running import only cancels the pending pause request.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     responses: {
@@ -1198,16 +1198,16 @@ export function GET() {
                     },
                 },
             },
-            "/api/v1/admin/imports/{id}/break": {
+            "/api/v1/admin/imports/{id}/pause-now": {
                 post: {
-                    summary: "Break a running import at its next checkpoint (admin)",
+                    summary: "Pause an import at its next checkpoint (admin)",
                     description:
-                        "Sets break_requested_at. A running stage stops at the next worker checkpoint and becomes paused without failing; when no stage is running the import pauses immediately. Resume restarts the interrupted stage with the cache.",
+                        "Sets pause_now_requested_at. A running stage stops at the next worker checkpoint and becomes paused without failing; when no stage is running the import pauses immediately. Resume restarts the interrupted stage with the cache.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     responses: {
                         200: {
-                            description: "Break requested",
+                            description: "Pause now requested",
                             content: {
                                 "application/json": {
                                     schema: {
@@ -1218,7 +1218,7 @@ export function GET() {
                                                 properties: {
                                                     ok: { type: "boolean" },
                                                     state: { type: "string" },
-                                                    break_requested: { type: "boolean" },
+                                                    pause_now_requested: { type: "boolean" },
                                                     has_running_stage: { type: "boolean" },
                                                     requested_at: { type: "string", format: "date-time" },
                                                 },
@@ -1857,7 +1857,7 @@ export function GET() {
                                 root_slug: { type: "string", nullable: true },
                                 state: { type: "string" },
                                 pause_at_stage: { type: "string", nullable: true },
-                                break_requested_at: { type: "string", format: "date-time", nullable: true },
+                                pause_now_requested_at: { type: "string", format: "date-time", nullable: true },
                                 toc_review_enabled: { type: "boolean" },
                                 markdown_clean_enabled: { type: "boolean" },
                                 llm_batch_enabled: { type: "boolean" },

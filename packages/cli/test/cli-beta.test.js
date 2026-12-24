@@ -62,7 +62,6 @@ test("lists the beta subcommands and their help", async () => {
         "beta import confirm <id>",
         "beta import pause <id>",
         "beta import resume <id>",
-        "beta import break <id>",
         "beta import rerun <id>",
     ]) {
         assert.ok(importHelp.stdout.includes(command), `missing ${command}`);
@@ -73,6 +72,12 @@ test("lists the beta subcommands and their help", async () => {
     for (const option of ["--test-mode", "--max-documents", "--max-chunks-per-document"]) {
         assert.ok(createHelp.stdout.includes(option), `missing ${option}`);
     }
+
+    const pauseHelp = await runCli(["beta", "import", "pause", "--help"]);
+
+    assert.equal(pauseHelp.code, 0);
+    assert.ok(pauseHelp.stdout.includes("--at"));
+    assert.ok(pauseHelp.stdout.includes("--now"));
 });
 
 test("dispatches beta import list to the imports endpoint", async (t) => {
@@ -93,6 +98,26 @@ test("dispatches beta import list to the imports endpoint", async (t) => {
 
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(server.requests, [{ method: "GET", url: "/api/v1/admin/imports?page_size=10&offset=5" }]);
+});
+
+test("dispatches beta import pause --now to the pause-now endpoint", async (t) => {
+    const server = await startApiServer(t, {
+        data: { ok: true, state: "running", pause_now_requested: true },
+    });
+    const result = await runCli([
+        "beta",
+        "import",
+        "pause",
+        "42",
+        "--now",
+        "--url",
+        server.url,
+        "--token",
+        "test-token",
+    ]);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(server.requests, [{ method: "POST", url: "/api/v1/admin/imports/42/pause-now" }]);
 });
 
 test("dispatches beta pricing refresh to the model price endpoint", async (t) => {

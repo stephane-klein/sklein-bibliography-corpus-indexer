@@ -12,9 +12,9 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
 
 - `imports`: one uploaded source file. It stores the source metadata and object
   key, `root_nanoid`, readable and final slugs, state, stage options, pause and
-  break requests, slug conflict confirmation and dates. `requested_at` is the
+  pause now requests, slug conflict confirmation and dates. `requested_at` is the
   time the latest request was received, including upload; a rerun sets it to
-  `now()`. Pause, break, resume and retries keep it unchanged. The displayed
+  `now()`. Pause, pause now, resume and retries keep it unchanged. The displayed
   total duration runs from `requested_at` to `finished_at`, or to the current
   time while the import is unfinished; it counts upload, queue time, pauses,
   retries and waiting for confirmation. `max_documents` and
@@ -88,13 +88,13 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   `pause_at_stage` when the target stage is still pending; a running or
   finished stage is refused. The pipeline stops before that stage.
 - `resume_import_stage(_import_id, _handled_stages)`: clears `pause_at_stage`
-  and `break_requested_at`; a paused import resets a break-paused stage to
-  pending and schedules the next handled stage. On a running import it cancels
-  a pending pause or break request.
-- `request_import_break(_import_id)`: sets `break_requested_at`; pauses
+  and `pause_now_requested_at`; a paused import resets a pause-now-paused stage
+  to pending and schedules the next handled stage. On a running import it
+  cancels a pending scheduled pause or pause now request.
+- `request_import_pause_now(_import_id)`: sets `pause_now_requested_at`; pauses
   immediately when no stage is running, otherwise the running stage stops at
-  its next checkpoint. `interrupt_import_stage(_import_id, _stage)` marks the
-  interrupted stage paused without failing it so resume reuses its cache.
+  its next checkpoint. `pause_import_stage_now(_import_id, _stage)` marks the
+  paused stage without failing it so resume reuses its cache.
 - `rerun_import_from_stage(_import_id, _from_stage, _handled_stages)`:
   resets the chosen stage and later non-disabled stages to pending, clears
   their cache key, artifact prefix, result and error, sets `requested_at` to
@@ -185,8 +185,8 @@ stage prefix forces the stage to run again.
 - `POST /api/v1/admin/imports/<id>/confirm` confirms a readable slug conflict
   and continues the pipeline.
 - `POST /api/v1/admin/imports/<id>/pause` with `{ stage }` requests a pause
-  before a stage that has not started; `/resume` clears the request or resumes
-  a paused import; `/break` stops a running stage at its next checkpoint;
+  before a stage that has not started; `/pause-now` pauses the running stage at
+  its next checkpoint; `/resume` clears the request or resumes a paused import;
   `/rerun` with `{ from_stage }` resets from a stage and enqueues it again.
 - `DELETE /api/v1/admin/imports/books/<nanoid>` deletes one imported book by
   its root nanoid. `src/lib/server/imports/delete-book.js` deletes the final
@@ -197,8 +197,8 @@ stage prefix forces the stage to run again.
   returns `409`. The admin detail page delete form calls the same module.
 - CLI commands: `beta import create <file>`, `beta import list`,
   `beta import show <id> [--watch]`, `beta import confirm <id>`,
-  `beta import pause <id> --at <stage>`, `beta import resume <id>`,
-  `beta import break <id>`, `beta import rerun <id> [--from <stage>]`,
+  `beta import pause <id> --at <stage>`, `beta import pause <id> --now`,
+  `beta import resume <id>`, `beta import rerun <id> [--from <stage>]`,
   `beta book delete <nanoid>`.
 
 ## Slug conflict
@@ -404,9 +404,9 @@ planner is retried; completed tasks keep their state on resume.
 
 Each file job reconstructs its batch requests from the input file, uses the
 shared LLM cache, writes the cleaned file and a per-file statistics file, and
-marks its `import_tasks` parent and child rows succeeded. When it hits a break
-request at a checkpoint, it marks its tasks paused, pauses the stage and cancels
-the batch; resume starts a new batch for unfinished files. When the last file
+marks its `import_tasks` parent and child rows succeeded. When it hits a pause
+now request at a checkpoint, it marks its tasks paused, pauses the stage and
+cancels the batch; resume starts a new batch for unfinished files. When the last file
 job is terminal, the batch enqueues one `import.markdown_clean.finalize` job.
 The finalizer aggregates the per-file statistics, writes `clean-report.yaml`,
 and completes the stage through `complete_import_stage_and_enqueue_next`. It
@@ -454,7 +454,7 @@ completed files succeeded, stores the stage cache key and artifact prefix, and
 starts a job batch with one `import.embeddings.batch` job per remaining batch.
 A child job reconstructs its texts from the chunk sidecar, reads or computes
 the batch cache JSON and updates its task. The batch result is cached under the
-stage prefix, so a retry, resume or break reuses completed batches without a
+stage prefix, so a retry, resume or pause now reuses completed batches without a
 new provider call. A cached batch records no new `cost_entries` row; every
 provider call records one row with `origin = import` and the import and stage
 ids. The last terminal child enqueues one `import.embeddings.finalize` job; the
@@ -462,7 +462,7 @@ finalizer reads the batch caches in plan order, verifies counts, writes each
 `.embeddings.bin` file in CLI format version 2 and completed sidecar with its
 embedding fields, including empty documents, and completes the stage. A
 replayed finalizer rewrites the same files without calling the provider. A
-child break pauses its task, pauses the stage and cancels the batch; resume
+child pause now pauses its task, pauses the stage and cancels the batch; resume
 creates a new batch for unfinished tasks.
 
 One `import_tasks` row tracks each batch. Provider calls become concurrent
@@ -556,12 +556,15 @@ and also check `locals.user.is_admin === true`.
   object-key resolution, limits the preview to 1 MiB, formats valid JSON and
   keeps a download link. Other files and directories use the download route.
 - The detail page exposes remote forms for the admin actions: confirm a slug
-  conflict, pause before a pending stage, resume, rerun from a non-disabled
-  stage, and delete the book after an inline confirmation. Every form checks
-  the admin session, validates its arguments with Valibot and calls the shared
-  server action functions. A successful action reconnects the live detail
-  query. Deleting calls the same `deleteImportedBook` module as the admin API
-  route and redirects to the imports list.
+  conflict, pause before a pending stage, pause now for a pending or running
+  import, resume, rerun from a non-disabled stage, and delete the book after an
+  inline confirmation. The pause now form requests a pause of the running stage
+  at its next checkpoint; the button hides while the request is pending and the
+  page shows "Pause now requested". Every form checks the admin session,
+  validates its arguments with Valibot and calls the shared server action
+  functions. A successful action reconnects the live detail query. Deleting
+  calls the same `deleteImportedBook` module as the admin API route and
+  redirects to the imports list.
 - The admin nav shows the Imports link only in the admin area; non-admin users
   do not see it and receive `403` from the admin routes and remote functions.
 

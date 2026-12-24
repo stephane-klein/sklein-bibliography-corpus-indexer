@@ -34,7 +34,7 @@ place from the previous iterations.
   calling an external subprocess or publishing a server package. The CLI
   remains the driver: it streams files and calls the admin REST API.
 - An import can stop before a chosen stage (`pause`), stop a running stage at
-  its next safe checkpoint (`break`), resume and rerun from any stage. A
+  its next safe checkpoint (`pause now`), resume and rerun from any stage. A
   readable title slug conflict stops after the metadata stage in
   `waiting_confirmation` until the admin confirms it.
 - The owner of an uploaded import is the configured admin account of the admin

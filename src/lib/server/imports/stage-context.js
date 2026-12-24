@@ -1,9 +1,9 @@
 import { sql } from "#lib/server/pg.js";
 
-export class ImportBreakError extends Error {
+export class ImportPauseNowError extends Error {
     constructor(importId, stage) {
-        super(`Break requested for import ${importId} stage ${stage}`);
-        this.name = "ImportBreakError";
+        super(`Pause now requested for import ${importId} stage ${stage}`);
+        this.name = "ImportPauseNowError";
     }
 }
 
@@ -18,13 +18,13 @@ export function createImportStageContext({ importId, importRecord, stageRecord, 
             }
 
             const [row] = await sql`
-                SELECT break_requested_at IS NOT NULL AS requested
+                SELECT pause_now_requested_at IS NOT NULL AS requested
                   FROM imports
                  WHERE id = ${importId}::bigint
             `;
 
             if (row?.requested) {
-                throw new ImportBreakError(importId, stageRecord.stage);
+                throw new ImportPauseNowError(importId, stageRecord.stage);
             }
         },
     };

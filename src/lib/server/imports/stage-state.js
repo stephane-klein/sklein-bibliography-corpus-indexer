@@ -57,9 +57,9 @@ export async function failImportStage(importId, stage, error) {
     );
 }
 
-export async function interruptImportStage(importId, stage) {
+export async function pauseImportStageNow(importId, stage) {
     const [row] = await sql.unsafe(
-        `SELECT interrupt_import_stage(
+        `SELECT pause_import_stage_now(
             _import_id => $1::bigint,
             _stage => $2::text
         ) AS data`,

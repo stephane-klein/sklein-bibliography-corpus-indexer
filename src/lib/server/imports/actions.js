@@ -24,6 +24,17 @@ export async function runPauseImportBeforeStage({ importId, stage }) {
     return row.data;
 }
 
+export async function runPauseImportNow({ importId }) {
+    const [row] = await sql.unsafe(
+        `SELECT request_import_pause_now(
+            _import_id => $1::bigint
+        ) AS data`,
+        [importId],
+    );
+
+    return row.data;
+}
+
 export async function runResumeImportStage({ importId, handledStages }) {
     const [row] = await sql.unsafe(
         `SELECT resume_import_stage(

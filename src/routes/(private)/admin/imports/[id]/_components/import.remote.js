@@ -7,6 +7,7 @@ import { requireAdminSession } from "#lib/server/imports/remote-session.js";
 import {
     runConfirmImportSlug,
     runPauseImportBeforeStage,
+    runPauseImportNow,
     runRerunImportFromStage,
     runResumeImportStage,
 } from "#lib/server/imports/actions.js";
@@ -80,6 +81,23 @@ export const pauseImport = form(pauseFormSchema, async ({ id, stage }) => {
 
     void getImport(id).reconnect();
     return { ok: true, action: "pause", state: data.state, stage: data.pause_at_stage ?? stage };
+});
+
+export const pauseNowImport = form(importIdFormSchema, async ({ id }) => {
+    requireAdminSession();
+
+    const data = await runPauseImportNow({ importId: id });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return {
+        ok: true,
+        action: "pause-now",
+        state: data.state,
+        pause_now_requested: data.pause_now_requested === true,
+        requested_at: data.requested_at ?? null,
+    };
 });
 
 export const resumeImport = form(importIdFormSchema, async ({ id }) => {

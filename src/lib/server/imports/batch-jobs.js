@@ -2,7 +2,7 @@ import { cancelJobBatch } from "#lib/server/jobs/batches.js";
 import { loadImportRecord, loadImportStage } from "./stage-inputs.js";
 import { createImportStageContext } from "./stage-context.js";
 import { pauseImportTask } from "./tasks.js";
-import { failImportStage, interruptImportStage } from "./stage-state.js";
+import { failImportStage, pauseImportStageNow } from "./stage-state.js";
 
 export function readBatchJobPayload(payload, { expectedStage, requirePath = false, requirePosition = false } = {}) {
     const importId = String(payload?.importId ?? "");
@@ -64,7 +64,7 @@ export async function loadBatchJobContext({ importId, stage, signal }) {
     return createImportStageContext({ importId, importRecord, stageRecord, signal });
 }
 
-export async function handleBatchChildBreak({ stageId, positions, importId, stage, batchId }) {
+export async function handleBatchChildPauseNow({ stageId, positions, importId, stage, batchId }) {
     for (const position of positions) {
         await pauseImportTask({ stageId, position });
     }
@@ -73,7 +73,7 @@ export async function handleBatchChildBreak({ stageId, positions, importId, stag
         await cancelJobBatch(batchId);
     }
 
-    await interruptImportStage(importId, stage);
+    await pauseImportStageNow(importId, stage);
 }
 
 export async function handleBatchFinalizerError(error, { importId, stage, job }) {

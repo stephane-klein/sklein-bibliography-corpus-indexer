@@ -233,7 +233,7 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
   updates source rows and never overwrites `manual` rows.
 - `imports` — one uploaded EPUB or PDF book source and its pipeline state:
   owner, source metadata and object key, root nanoid and slug, stage options,
-  pause, break and confirmation fields.
+  pause, pause now and confirmation fields.
 - `import_stages` — seven rows per import (positions 1 to 7): state, cache key,
   artifact prefix, result JSONB and dates. Disabled stages are `skipped`.
 - `cost_entries` — append-only ledger of paid provider calls, with frozen

@@ -7,7 +7,14 @@
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactPreviewUrl, importArtifactUrl } from "#lib/shared/import-artifacts.js";
-    import { confirmImport, deleteBookForm, pauseImport, rerunImport, resumeImport } from "./import.remote.js";
+    import {
+        confirmImport,
+        deleteBookForm,
+        pauseImport,
+        pauseNowImport,
+        rerunImport,
+        resumeImport,
+    } from "./import.remote.js";
 
     let { document, connected, onreconnect } = $props();
 
@@ -406,6 +413,14 @@
             {m.admin_import_action_active_job_hint()}
         </p>
     {/if}
+    {#if importRecord.pause_now_requested_at}
+        <p
+            class="mt-1 text-xs font-medium text-amber-800"
+            role="status"
+        >
+            {m.admin_import_action_pause_now_requested()}
+        </p>
+    {/if}
 
     <div class="mt-3 flex flex-col gap-4">
         {#if importRecord.state === "waiting_confirmation"}
@@ -423,6 +438,27 @@
                         {confirmImport.pending > 0 ? m.admin_import_action_pending() : m.admin_import_action_confirm()}
                     </button>
                 </form>
+            </div>
+        {/if}
+
+        {#if (importRecord.state === "pending" || importRecord.state === "running") && !importRecord.pause_now_requested_at}
+            <div>
+                <form
+                    {...pauseNowImport}
+                    class="flex flex-wrap items-center gap-2"
+                >
+                    <input {...pauseNowImport.fields.id.as("hidden", importRecord.id)} />
+                    <button
+                        class="cursor-pointer rounded-sm border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="submit"
+                        disabled={pauseNowImport.pending > 0}
+                    >
+                        {pauseNowImport.pending > 0
+                            ? m.admin_import_action_pending()
+                            : m.admin_import_action_pause_now()}
+                    </button>
+                </form>
+                <p class="mt-1 text-xs text-gray-600">{m.admin_import_action_pause_now_hint()}</p>
             </div>
         {/if}
 
@@ -456,7 +492,7 @@
             </div>
         {/if}
 
-        {#if importRecord.state === "paused" || importRecord.pause_at_stage || importRecord.break_requested_at}
+        {#if importRecord.state === "paused" || importRecord.pause_at_stage || importRecord.pause_now_requested_at}
             <div>
                 <form
                     {...resumeImport}
@@ -565,6 +601,7 @@
                 ? m.admin_import_action_pause_success({ stage: stageLabel(pauseImport.result.stage) })
                 : "",
         )}
+        {@render actionFeedback(pauseNowImport.result, m.admin_import_action_pause_now_success())}
         {@render actionFeedback(resumeImport.result, m.admin_import_action_resume_success())}
         {@render actionFeedback(
             rerunImport.result,

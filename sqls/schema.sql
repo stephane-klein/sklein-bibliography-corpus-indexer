@@ -1497,7 +1497,7 @@ CREATE TABLE imports (
     llm_batch_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     max_documents INT,
     max_chunks_per_document INT,
-    break_requested_at TIMESTAMPTZ,
+    pause_now_requested_at TIMESTAMPTZ,
     slug_conflict_root_nanoid TEXT,
     slug_confirmed_at TIMESTAMPTZ,
     root_deleted_at TIMESTAMPTZ,
@@ -1558,7 +1558,7 @@ COMMENT ON COLUMN imports.title_slug IS
 COMMENT ON COLUMN imports.root_slug IS
     'Final root node slug: <root_nanoid>-<title_slug>.';
 COMMENT ON COLUMN imports.state IS
-    'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict awaits admin confirmation; paused: stopped before a stage or interrupted by break; succeeded: all stages succeeded or skipped; failed: a stage failed.';
+    'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict awaits admin confirmation; paused: stopped before a stage or by a pause now request; succeeded: all stages succeeded or skipped; failed: a stage failed.';
 COMMENT ON COLUMN imports.pause_at_stage IS
     'Stage before which the pipeline will stop; NULL when no pause was requested.';
 COMMENT ON COLUMN imports.toc_review_enabled IS
@@ -1571,8 +1571,8 @@ COMMENT ON COLUMN imports.max_documents IS
     'Maximum number of Markdown content documents kept by the markdown stage for an administrator test import; NULL keeps every document. Parent 00-index.md pages required by the book tree are kept.';
 COMMENT ON COLUMN imports.max_chunks_per_document IS
     'Maximum number of chunks per document written by the chunks stage for an administrator test import; NULL keeps every chunk.';
-COMMENT ON COLUMN imports.break_requested_at IS
-    'When set, a running stage stops at its next checkpoint and the import becomes paused; cleared by resume.';
+COMMENT ON COLUMN imports.pause_now_requested_at IS
+    'When set, the worker pauses the running stage at its next checkpoint and the import becomes paused; cleared by resume.';
 COMMENT ON COLUMN imports.slug_conflict_root_nanoid IS
     'Root nanoid of another active book with the same readable title slug and a different source fingerprint.';
 COMMENT ON COLUMN imports.slug_confirmed_at IS
@@ -1628,7 +1628,7 @@ COMMENT ON COLUMN import_stages.stage IS
 COMMENT ON COLUMN import_stages.position IS
     'Stage order from 1 (metadata) to 7 (index).';
 COMMENT ON COLUMN import_stages.state IS
-    'pending: not started; running: executing; paused: interrupted by break; succeeded: finished; failed: failed; skipped: disabled or without a handler.';
+    'pending: not started; running: executing; paused: paused by a scheduled pause or pause now request; succeeded: finished; failed: failed; skipped: disabled or without a handler.';
 COMMENT ON COLUMN import_stages.cache_key IS
     'Cache key of the stage: hash of the source hash, stage, options and pipeline code version.';
 COMMENT ON COLUMN import_stages.artifact_prefix IS

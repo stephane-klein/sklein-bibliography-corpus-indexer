@@ -4,11 +4,11 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
 import { runBetaBookDelete } from "./beta-book-delete.js";
-import { runBetaImportBreak } from "./beta-import-break.js";
+import { runBetaImportPauseNow } from "./beta-import-pause-now.js";
+import { runBetaImportPause } from "./beta-import-pause.js";
 import { runBetaImportConfirm } from "./beta-import-confirm.js";
 import { runBetaImportCreate } from "./beta-import-create.js";
 import { runBetaImportList } from "./beta-import-list.js";
-import { runBetaImportPause } from "./beta-import-pause.js";
 import { runBetaImportResume } from "./beta-import-resume.js";
 import { runBetaImportRerun } from "./beta-import-rerun.js";
 import { runBetaImportShow } from "./beta-import-show.js";
@@ -184,21 +184,39 @@ const betaImportCommands = (yargs) =>
         )
         .command(
             "pause <id>",
-            "Request a pause before a stage that has not started",
+            "Pause before a stage or pause the running stage now",
             (yargs) =>
-                yargs.option("at", {
-                    describe: "Stage before which to pause",
-                    type: "string",
-                    choices: IMPORT_STAGES,
-                    demandOption: true,
-                }),
+                yargs
+                    .option("at", {
+                        describe: "Stage before which to pause",
+                        type: "string",
+                        choices: IMPORT_STAGES,
+                    })
+                    .option("now", {
+                        describe: "Pause the running stage at its next checkpoint",
+                        type: "boolean",
+                        default: false,
+                    })
+                    .check((argv) => {
+                        if (Boolean(argv.at) === Boolean(argv.now)) {
+                            throw new Error("Choose either --at <stage> or --now");
+                        }
+
+                        return true;
+                    }),
             handle((argv) =>
-                runBetaImportPause({
-                    id: argv.id,
-                    stage: argv.at,
-                    url: argv.url,
-                    token: argv.token,
-                }),
+                argv.now
+                    ? runBetaImportPauseNow({
+                          id: argv.id,
+                          url: argv.url,
+                          token: argv.token,
+                      })
+                    : runBetaImportPause({
+                          id: argv.id,
+                          stage: argv.at,
+                          url: argv.url,
+                          token: argv.token,
+                      }),
             ),
         )
         .command(
@@ -207,18 +225,6 @@ const betaImportCommands = (yargs) =>
             () => {},
             handle((argv) =>
                 runBetaImportResume({
-                    id: argv.id,
-                    url: argv.url,
-                    token: argv.token,
-                }),
-            ),
-        )
-        .command(
-            "break <id>",
-            "Stop the running stage at its next checkpoint",
-            () => {},
-            handle((argv) =>
-                runBetaImportBreak({
                     id: argv.id,
                     url: argv.url,
                     token: argv.token,

@@ -185,9 +185,10 @@ mark the remaining stages as skipped with the stop reason.
 `beta import confirm <id>` confirms a readable slug conflict and continues the
 import.
 `beta import pause <id> --at <stage>` requests a pause before a stage that has
-not started; `beta import resume <id>` cancels the request or resumes a paused
-import. `beta import break <id>` requests an immediate stop of a running stage
-at its next checkpoint; `resume` restarts the interrupted stage with the cache.
+not started; `beta import pause <id> --now` requests an immediate pause of the
+running stage at its next checkpoint; `beta import resume <id>` cancels the
+request or resumes a paused import. `resume` restarts the interrupted stage
+with the cache.
 `beta import rerun <id> [--from <stage>]` resets the chosen stage (default
 `metadata`) and later stages to pending and enqueues the next handled stage;
 past costs and cache artifacts stay. `beta book delete <nanoid>` deletes an

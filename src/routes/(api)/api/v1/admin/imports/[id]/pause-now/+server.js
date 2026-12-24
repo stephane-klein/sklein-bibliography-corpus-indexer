@@ -14,7 +14,7 @@ export async function POST(event) {
     }
 
     const [row] = await sql.unsafe(
-        `SELECT request_import_break(
+        `SELECT request_import_pause_now(
             _import_id => $1::bigint
         ) AS data`,
         [id],
@@ -25,7 +25,7 @@ export async function POST(event) {
     return Response.json({
         data: row.data,
         _links: {
-            self: { href: `/api/v1/admin/imports/${id}/break` },
+            self: { href: `/api/v1/admin/imports/${id}/pause-now` },
             import: { href: `/api/v1/admin/imports/${id}` },
         },
     });

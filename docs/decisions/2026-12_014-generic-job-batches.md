@@ -59,7 +59,7 @@ batch children and finalizers.
   the stage succeeded. The stage stays `running` until the finalizer calls
   `complete_import_stage_and_enqueue_next`.
 - `import_stages.batch_id` records the last batch of a stage. A retried planner
-  reuses an active batch. A pause or break cancels the batch and leaves
+  reuses an active batch. A pause or pause now cancels the batch and leaves
   unfinished tasks; resume creates a new batch for unfinished tasks, reusing
   completed tasks and provider caches. A rerun deletes tasks, keeps the previous
   batch id as history, and starts a new batch key.

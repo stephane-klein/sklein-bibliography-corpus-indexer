@@ -5434,10 +5434,10 @@ COMMENT ON FUNCTION schedule_next_import_stage(BIGINT, SMALLINT, TEXT[])
     IS 'Selects the next pending handled import stage after a position and inserts its import.stage job in the same transaction. Pending stages without a handler between the current and next handled stage become skipped with reason handler_not_available. Without a later handled stage, remaining stages stay pending and the import stays pending with no job. A pause_at_stage at or before the next handled stage pauses the import. Returns a JSONB summary with ok, state, next_stage, job_id and skipped_stages.';
 
 -- Starts one import stage for the worker. Returns status running with the
--- import and stage JSONB documents, paused when a pause or break request stops
--- the job before it starts, waiting_confirmation, or already_completed for a
--- stage that already finished. A failed stage can be claimed again by a job
--- retry; errors are cleared.
+-- import and stage JSONB documents, paused when a scheduled pause or a pause
+-- now request stops the job before it starts, waiting_confirmation, or
+-- already_completed for a stage that already finished. A failed stage can be
+-- claimed again by a job retry; errors are cleared.
 CREATE OR REPLACE FUNCTION start_import_stage(
     _import_id BIGINT,
     _stage TEXT
@@ -5475,7 +5475,7 @@ BEGIN
         v_status := 'waiting_confirmation';
     ELSIF v_import.state = 'paused'
        OR v_import.pause_at_stage = _stage
-       OR v_import.break_requested_at IS NOT NULL THEN
+       OR v_import.pause_now_requested_at IS NOT NULL THEN
         IF v_import.state <> 'paused' THEN
             UPDATE imports
                SET state = 'paused',
@@ -5522,9 +5522,9 @@ BEGIN
             'root_slug', v_import.root_slug,
             'state', v_import.state,
             'pause_at_stage', v_import.pause_at_stage,
-            'break_requested_at', CASE
-                WHEN v_import.break_requested_at IS NULL THEN NULL
-                ELSE to_char(v_import.break_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            'pause_now_requested_at', CASE
+                WHEN v_import.pause_now_requested_at IS NULL THEN NULL
+                ELSE to_char(v_import.pause_now_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
             END,
             'toc_review_enabled', v_import.toc_review_enabled,
             'markdown_clean_enabled', v_import.markdown_clean_enabled,
@@ -5565,7 +5565,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION start_import_stage(BIGINT, TEXT)
-    IS 'Marks one import stage running and the import running, returning JSONB {status, import, stage}. Returns status already_completed when the stage already succeeded or was skipped, paused when the import is paused or a pause/break stops it before start, and waiting_confirmation for a slug conflict. A failed stage can be retried and clears its error.';
+    IS 'Marks one import stage running and the import running, returning JSONB {status, import, stage}. Returns status already_completed when the stage already succeeded or was skipped, paused when the import is paused or a pause stops it before start, and waiting_confirmation for a slug conflict. A failed stage can be retried and clears its error.';
 
 -- Marks one stage succeeded, records its cache artifacts and result, applies
 -- metadata fields when the stage is metadata, stops at a slug conflict, and
@@ -5841,8 +5841,9 @@ $$;
 COMMENT ON FUNCTION pause_import_before_stage(BIGINT, TEXT)
     IS 'Stores imports.pause_at_stage for a stage whose import_stages row is still pending. Refuses unknown imports, finished imports and a stage already running, paused, succeeded, failed or skipped. Returns JSONB {ok, state, pause_at_stage} or {ok:false, reason}. The import state changes to paused when the pipeline reaches the target stage.';
 
--- Resumes a paused import or cancels a pending pause request. A stage paused by
--- break is reset to pending, so the same stage runs again and reuses its cache.
+-- Resumes a paused import or cancels a pending pause request. A stage paused
+-- by a pause now request is reset to pending, so the same stage runs again and
+-- reuses its cache.
 CREATE OR REPLACE FUNCTION resume_import_stage(
     _import_id BIGINT,
     _handled_stages TEXT[] DEFAULT NULL
@@ -5853,7 +5854,7 @@ DECLARE
     v_import imports%ROWTYPE;
     v_scheduled JSONB;
     v_had_pause BOOLEAN;
-    v_had_break BOOLEAN;
+    v_had_pause_now BOOLEAN;
 BEGIN
     SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
 
@@ -5870,13 +5871,13 @@ BEGIN
     END IF;
 
     IF v_import.state <> 'paused' THEN
-        IF v_import.pause_at_stage IS NOT NULL OR v_import.break_requested_at IS NOT NULL THEN
+        IF v_import.pause_at_stage IS NOT NULL OR v_import.pause_now_requested_at IS NOT NULL THEN
             v_had_pause := v_import.pause_at_stage IS NOT NULL;
-            v_had_break := v_import.break_requested_at IS NOT NULL;
+            v_had_pause_now := v_import.pause_now_requested_at IS NOT NULL;
 
             UPDATE imports
                SET pause_at_stage = NULL,
-                   break_requested_at = NULL
+                   pause_now_requested_at = NULL
              WHERE id = _import_id
              RETURNING * INTO v_import;
 
@@ -5885,7 +5886,7 @@ BEGIN
                 'state', v_import.state,
                 'pause_at_stage', NULL,
                 'cleared_pause', v_had_pause,
-                'cleared_break', v_had_break,
+                'cleared_pause_now', v_had_pause_now,
                 'next_stage', NULL,
                 'job_id', NULL
             );
@@ -5906,7 +5907,7 @@ BEGIN
     UPDATE imports
        SET state = 'pending',
            pause_at_stage = NULL,
-           break_requested_at = NULL,
+           pause_now_requested_at = NULL,
            finished_at = NULL,
            last_error = NULL
      WHERE id = _import_id
@@ -5919,13 +5920,19 @@ END;
 $$;
 
 COMMENT ON FUNCTION resume_import_stage(BIGINT, TEXT[])
-    IS 'Clears pause_at_stage and break_requested_at. A paused import resets any paused stage to pending, sets the import pending and calls schedule_next_import_stage from position 0 with the handled stages, enqueueing the next handled job. On a running or pending import it only cancels a pending pause_at_stage or break request. Returns JSONB {ok:false, reason} for finished, waiting_confirmation or non-paused imports without a pending request.';
+    IS 'Clears pause_at_stage and pause_now_requested_at. A paused import resets any paused stage to pending, sets the import pending and calls schedule_next_import_stage from position 0 with the handled stages, enqueueing the next handled job. On a running or pending import it only cancels a pending pause_at_stage or pause now request. Returns JSONB {ok:false, reason} for finished, waiting_confirmation or non-paused imports without a pending request.';
 
--- Requests an immediate stop at the next stage checkpoint. When a stage is
--- running, the worker checks imports.break_requested_at at its checkpoints and
--- calls interrupt_import_stage. When no stage is running, the import pauses
+-- Requests an immediate pause at the next stage checkpoint. When a stage is
+-- running, the worker checks imports.pause_now_requested_at at its checkpoints
+-- and calls pause_import_stage_now. When no stage is running, the import pauses
 -- immediately and a queued job performs no work.
-CREATE OR REPLACE FUNCTION request_import_break(_import_id BIGINT)
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS request_import_break(BIGINT);
+
+SET LOCAL client_min_messages = notice;
+
+CREATE OR REPLACE FUNCTION request_import_pause_now(_import_id BIGINT)
 RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
@@ -5951,11 +5958,11 @@ BEGIN
         RETURN jsonb_build_object(
             'ok', true,
             'state', 'paused',
-            'break_requested', v_import.break_requested_at IS NOT NULL,
+            'pause_now_requested', v_import.pause_now_requested_at IS NOT NULL,
             'has_running_stage', false,
             'requested_at', CASE
-                WHEN v_import.break_requested_at IS NULL THEN NULL
-                ELSE to_char(v_import.break_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                WHEN v_import.pause_now_requested_at IS NULL THEN NULL
+                ELSE to_char(v_import.pause_now_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
             END
         );
     END IF;
@@ -5968,7 +5975,7 @@ BEGIN
     ) INTO v_has_running_stage;
 
     UPDATE imports
-       SET break_requested_at = COALESCE(break_requested_at, now()),
+       SET pause_now_requested_at = COALESCE(pause_now_requested_at, now()),
            state = CASE WHEN v_has_running_stage THEN 'running' ELSE 'paused' END,
            finished_at = CASE WHEN v_has_running_stage THEN finished_at ELSE NULL END,
            last_error = NULL
@@ -5978,19 +5985,25 @@ BEGIN
     RETURN jsonb_build_object(
         'ok', true,
         'state', v_import.state,
-        'break_requested', true,
+        'pause_now_requested', true,
         'has_running_stage', v_has_running_stage,
-        'requested_at', to_char(v_import.break_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        'requested_at', to_char(v_import.pause_now_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
     );
 END;
 $$;
 
-COMMENT ON FUNCTION request_import_break(BIGINT)
-    IS 'Sets imports.break_requested_at for an active import. When a stage is running the import stays running until the worker reaches a checkpoint; otherwise the import becomes paused immediately. Refuses finished and waiting_confirmation imports. Returns JSONB {ok, state, break_requested, has_running_stage, requested_at}.';
+COMMENT ON FUNCTION request_import_pause_now(BIGINT)
+    IS 'Sets imports.pause_now_requested_at for an active import. When a stage is running the import stays running until the worker reaches a checkpoint; otherwise the import becomes paused immediately. Refuses finished and waiting_confirmation imports. Returns JSONB {ok, state, pause_now_requested, has_running_stage, requested_at}.';
 
--- Marks a running stage paused after the worker observes a break request. The
--- stage keeps its cache and can run again from resume.
-CREATE OR REPLACE FUNCTION interrupt_import_stage(
+-- Marks a running stage paused after the worker observes a pause now request.
+-- The stage keeps its cache and can run again from resume.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS interrupt_import_stage(BIGINT, TEXT);
+
+SET LOCAL client_min_messages = notice;
+
+CREATE OR REPLACE FUNCTION pause_import_stage_now(
     _import_id BIGINT,
     _stage TEXT
 ) RETURNS JSONB
@@ -6047,7 +6060,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION interrupt_import_stage(BIGINT, TEXT)
+COMMENT ON FUNCTION pause_import_stage_now(BIGINT, TEXT)
     IS 'Marks a running (or already paused) import stage paused without marking it failed, and sets the import paused. Keeps artifacts and cache for resume. Returns JSONB {ok, state, stage, stage_state} or {ok:false, reason} for unknown, finished or non-running stages.';
 
 -- Resets one stage and all later enabled stages to pending for a rerun and
@@ -6133,7 +6146,7 @@ BEGIN
                    THEN pause_at_stage
                    ELSE NULL
                END,
-               break_requested_at = NULL,
+               pause_now_requested_at = NULL,
                last_error = NULL,
                requested_at = now(),
                finished_at = NULL
@@ -6148,7 +6161,7 @@ BEGIN
                    THEN pause_at_stage
                    ELSE NULL
                END,
-               break_requested_at = NULL,
+               pause_now_requested_at = NULL,
                last_error = NULL,
                requested_at = now(),
                finished_at = NULL
@@ -6436,7 +6449,7 @@ $$;
 COMMENT ON FUNCTION plan_import_tasks(BIGINT, JSONB)
     IS 'Inserts or updates the planned import_tasks rows of one stage from an ordered JSON array of {position, title, cache_key, state, result, parent_position, force_pending}. Preserves an already succeeded task when the plan sends it as pending unless force_pending is true. Returns the number of planned tasks.';
 
--- Marks one import task paused without failing it, for a break request or a
+-- Marks one import task paused without failing it, for a pause now request or a
 -- pause during a running batch child. Leaves succeeded and failed rows intact.
 CREATE OR REPLACE FUNCTION pause_import_task(
     _stage_id BIGINT,
@@ -6862,9 +6875,9 @@ AS $$
             'root_slug', i.root_slug,
             'state', i.state,
             'pause_at_stage', i.pause_at_stage,
-            'break_requested_at', CASE
-                WHEN i.break_requested_at IS NULL THEN NULL
-                ELSE to_char(i.break_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            'pause_now_requested_at', CASE
+                WHEN i.pause_now_requested_at IS NULL THEN NULL
+                ELSE to_char(i.pause_now_requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
             END,
             'toc_review_enabled', i.toc_review_enabled,
             'markdown_clean_enabled', i.markdown_clean_enabled,
