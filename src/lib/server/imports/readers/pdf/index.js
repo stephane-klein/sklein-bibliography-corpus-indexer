@@ -1,5 +1,6 @@
 import { basename, extname } from "node:path";
 import { getDocumentProxy, getMeta } from "unpdf";
+import { formatAuthorName } from "../../author-name.js";
 import { findIsbn } from "../../isbn.js";
 import { annotateToc } from "../toc.js";
 import { extractTypographyToc } from "./headings.js";
@@ -54,10 +55,7 @@ const parsePdfDate = (value) => {
     return text;
 };
 
-const readMetadata = async (pdf, fileName) => {
-    const meta = await getMeta(pdf).catch(() => null);
-    const info = meta?.info ?? {};
-    const xmp = meta?.metadata?.getAll?.() ?? {};
+export function extractPdfMetadata({ info = {}, xmp = {}, fileName = "" } = {}) {
     const title = firstValue(info.Title) || firstValue(xmp["dc:title"]) || cleanPdfTitle(fileName);
     const author = firstValue(info.Author) || firstValue(xmp["dc:creator"]);
     const contributor = firstValue(info.Contributor) || firstValue(xmp["dc:contributor"]);
@@ -76,7 +74,7 @@ const readMetadata = async (pdf, fileName) => {
 
     return {
         title,
-        authors: author ? [author] : [],
+        authors: author ? [formatAuthorName(author)] : [],
         contributors: contributor ? [contributor] : [],
         publisher,
         language,
@@ -85,6 +83,14 @@ const readMetadata = async (pdf, fileName) => {
         source_kind: "pdf",
         isbn,
     };
+}
+
+const readMetadata = async (pdf, fileName) => {
+    const meta = await getMeta(pdf).catch(() => null);
+    const info = meta?.info ?? {};
+    const xmp = meta?.metadata?.getAll?.() ?? {};
+
+    return extractPdfMetadata({ info, xmp, fileName });
 };
 
 export const readPdfPages = async (pdf) => {

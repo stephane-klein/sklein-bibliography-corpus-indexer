@@ -276,6 +276,9 @@ the `User-Agent` built from
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_OPENLIBRARY_CONTACT`, which defaults to
 `contact@stephane-klein.info`.
 
+Author names are written in first name then last name order. The readers, the
+Open Library merge and `normalizeAuthors` turn `Doe, Jane` into `Jane Doe`.
+
 Open Library fills only missing fields. Authors and
 `original_published_date` may come from any match. When the match comes from an
 ISBN lookup, `publisher`, `edition_date` and `isbn` are also filled when absent.

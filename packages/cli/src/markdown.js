@@ -57,12 +57,29 @@ export function normalizeSourceUrl(value) {
     return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+// This function is a copy of `formatAuthorName` from
+// `src/lib/server/imports/author-name.js` in the application repository. The
+// package is published alone, so it cannot import the application copy.
+function formatAuthorName(value) {
+    const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+    const comma = text.indexOf(",");
+
+    if (comma === -1) return text;
+
+    const last = text.slice(0, comma).trim();
+    const rest = text.slice(comma + 1).trim();
+
+    if (last === "" || rest === "") return text;
+
+    return `${rest} ${last}`;
+}
+
 export function normalizeAuthors(value) {
     if (Array.isArray(value)) {
-        return value.filter((author) => typeof author === "string" && author.trim()).map((author) => author.trim());
+        return value.filter((author) => typeof author === "string" && author.trim()).map(formatAuthorName);
     }
 
-    return typeof value === "string" && value.trim() ? [value.trim()] : [];
+    return typeof value === "string" && value.trim() ? [formatAuthorName(value)] : [];
 }
 
 export function normalizeOriginalPublishedDate(value) {

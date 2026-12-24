@@ -1,5 +1,6 @@
 import { buildChatBody, recordLlmCost, resolveLlmConfig, sendChatCompletion } from "#lib/server/llm.js";
 
+import { formatAuthorName } from "./author-name.js";
 import { findIsbn } from "./isbn.js";
 import { resolveImportLanguage, resolveImportLanguageWithFallback } from "./language.js";
 
@@ -142,22 +143,8 @@ export function normalizeOpenLibraryText(value) {
         .trim();
 }
 
-function displayAuthorName(value) {
-    const text = cleanString(value);
-    const comma = text.indexOf(",");
-
-    if (comma === -1) return text;
-
-    const last = text.slice(0, comma).trim();
-    const rest = text.slice(comma + 1).trim();
-
-    if (last === "" || rest === "") return text;
-
-    return `${rest} ${last}`;
-}
-
 export function normalizeOpenLibraryAuthor(value) {
-    return normalizeOpenLibraryText(displayAuthorName(value));
+    return normalizeOpenLibraryText(formatAuthorName(value));
 }
 
 // Strips a subtitle after a colon and a volume suffix after a comma so that
@@ -797,7 +784,7 @@ export async function lookupOpenLibrary(metadata, options = {}) {
     const isbn = findIsbn(metadata?.isbn ?? "");
     const title = cleanString(metadata?.title);
     const authors = uniqueStrings(metadata?.authors);
-    const queryAuthors = authors.map(displayAuthorName).filter((author) => author !== "");
+    const queryAuthors = authors.map(formatAuthorName).filter((author) => author !== "");
     const sourceLanguage = supportedLanguage(metadata?.language);
     const query = {
         ...(isbn ? { isbn } : {}),
@@ -995,11 +982,11 @@ export async function lookupOpenLibrary(metadata, options = {}) {
 export function mergeOpenLibraryMetadata(metadata, lookup) {
     const match = lookup?.status === "matched" ? (lookup.match ?? null) : null;
     const matchedByIsbn = lookup?.matched_by === "isbn";
-    const authors = uniqueStrings(metadata?.authors);
+    const authors = uniqueStrings(metadata?.authors).map(formatAuthorName);
     const publisher = firstString(metadata?.publisher);
     const merged = {
         ...metadata,
-        authors: authors.length > 0 ? authors : uniqueStrings(match?.authors),
+        authors: authors.length > 0 ? authors : uniqueStrings(match?.authors).map(formatAuthorName),
         publisher: publisher !== "" ? publisher : matchedByIsbn ? (match?.publisher ?? "") : "",
         language: resolveImportLanguageWithFallback(metadata?.language, match?.language ?? null),
     };

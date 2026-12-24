@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 
+import { formatAuthorName } from "../author-name.js";
 import { findIsbn } from "../isbn.js";
 import { annotateToc } from "./toc.js";
 
@@ -118,7 +119,7 @@ export function extractEpubMetadata(opf) {
 
     return {
         title: metadataFirst(metadata, "dc:title"),
-        authors: [...new Set(metadataValues(metadata, "dc:creator"))],
+        authors: [...new Set(metadataValues(metadata, "dc:creator").map(formatAuthorName))],
         contributors: [...new Set(metadataValues(metadata, "dc:contributor"))],
         publisher: metadataFirst(metadata, "dc:publisher"),
         language: metadataFirst(metadata, "dc:language"),

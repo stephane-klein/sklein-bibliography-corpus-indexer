@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { convertBookToMarkdown } from "../../src/lib/server/imports/markdown/book.js";
 import { readPdfContent } from "../../src/lib/server/imports/readers/pdf/content.js";
-import { readPdfBook } from "../../src/lib/server/imports/readers/pdf/index.js";
+import { extractPdfMetadata, readPdfBook } from "../../src/lib/server/imports/readers/pdf/index.js";
 
 const PDF_PATH = fileURLToPath(
     new URL(
@@ -31,6 +31,16 @@ test("extracts PDF metadata and raw TOC entries", async () => {
     assert.equal(typeof book.toc.toc[0].title, "string");
     assert.match(book.toc.toc[0].slug, /^\d+-/);
     assert.match(book.toc.toc[0].href, /^book\.xhtml#/);
+});
+
+test("extracts PDF authors in first name then last name order", () => {
+    const fromInfo = extractPdfMetadata({ info: { Title: "Book", Author: "Doe, Jane" } });
+    const fromXmp = extractPdfMetadata({ xmp: { "dc:title": "Book", "dc:creator": "Doe, Jane" } });
+    const naturalOrder = extractPdfMetadata({ info: { Title: "Book", Author: "Jane Doe" } });
+
+    assert.deepEqual(fromInfo.authors, ["Jane Doe"]);
+    assert.deepEqual(fromXmp.authors, ["Jane Doe"]);
+    assert.deepEqual(naturalOrder.authors, ["Jane Doe"]);
 });
 
 test("falls back to the file name when the PDF has no title", async () => {

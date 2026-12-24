@@ -39,6 +39,19 @@ test("builds a readable title slug", () => {
     assert.equal(importTitleSlug("   "), "untitled");
 });
 
+test("extracts EPUB authors in first name then last name order", () => {
+    const metadata = extractEpubMetadata({
+        package: {
+            metadata: {
+                "dc:title": "Book",
+                "dc:creator": [{ "#text": "Doe, Jane" }, { "#text": "Jane Roe" }],
+            },
+        },
+    });
+
+    assert.deepEqual(metadata.authors, ["Jane Doe", "Jane Roe"]);
+});
+
 test("extracts the publisher and a valid ISBN from EPUB metadata", () => {
     const metadata = extractEpubMetadata({
         package: {

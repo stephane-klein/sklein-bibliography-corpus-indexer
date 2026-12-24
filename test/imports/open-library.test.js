@@ -654,6 +654,15 @@ test("merges Open Library fields only into missing local metadata", () => {
     );
 });
 
+test("formats inverted author names when merging Open Library metadata", () => {
+    const match = { status: "matched", match: { authors: ["Doe, Jane"] } };
+    const fromMatch = mergeOpenLibraryMetadata({ authors: [] }, match);
+    const fromLocal = mergeOpenLibraryMetadata({ authors: ["Roe, Jane"] }, match);
+
+    assert.deepEqual(fromMatch.authors, ["Jane Doe"]);
+    assert.deepEqual(fromLocal.authors, ["Jane Roe"]);
+});
+
 test("merges title and author matches only for work-level fields", () => {
     const lookup = {
         status: "matched",

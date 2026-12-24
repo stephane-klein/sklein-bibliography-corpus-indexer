@@ -1,5 +1,7 @@
 import * as yaml from "js-yaml";
 
+import { formatAuthorName } from "./author-name.js";
+
 export function parseMarkdown(text) {
     const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
 
@@ -25,10 +27,10 @@ export function markdownTitleOf(frontmatter, body, fallback) {
 
 export function normalizeAuthors(value) {
     if (Array.isArray(value)) {
-        return value.filter((author) => typeof author === "string" && author.trim()).map((author) => author.trim());
+        return value.filter((author) => typeof author === "string" && author.trim()).map(formatAuthorName);
     }
 
-    return typeof value === "string" && value.trim() ? [value.trim()] : [];
+    return typeof value === "string" && value.trim() ? [formatAuthorName(value)] : [];
 }
 
 export function normalizeOriginalPublishedDate(value) {

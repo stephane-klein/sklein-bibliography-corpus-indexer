@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { normalizeSlug, normalizeVideoDurationSeconds, resolveBookLanguage, titleOf } from "../src/markdown.js";
+import {
+    normalizeAuthors,
+    normalizeSlug,
+    normalizeVideoDurationSeconds,
+    resolveBookLanguage,
+    titleOf,
+} from "../src/markdown.js";
 
 test("titleOf prefers title, then video_title, then the heading", () => {
     assert.equal(titleOf({ title: "A", video_title: "B" }, "# C\n", "fallback"), "A");
     assert.equal(titleOf({ video_title: "B" }, "# C\n", "fallback"), "B");
     assert.equal(titleOf({}, "# C\n", "fallback"), "C");
     assert.equal(titleOf({}, "body", "fallback"), "fallback");
+});
+
+test("normalizeAuthors formats inverted names and keeps natural order", () => {
+    assert.deepEqual(normalizeAuthors(["Doe, Jane", "Jane Roe"]), ["Jane Doe", "Jane Roe"]);
+    assert.deepEqual(normalizeAuthors("Doe, Jane"), ["Jane Doe"]);
+    assert.deepEqual(normalizeAuthors(["", "Jane Doe"]), ["Jane Doe"]);
 });
 
 test("normalizeVideoDurationSeconds keeps a positive integer and rejects invalid values", () => {
