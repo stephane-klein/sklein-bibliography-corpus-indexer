@@ -52,6 +52,15 @@ auto = ["stop"]
 
 [daemons.worker]
 run = "fnox exec -- pnpm worker"
+# Restart the separate worker when its source files change so development tests
+# do not keep running the previous code. Active jobs stop through SIGTERM and
+# are retried by the queue.
+watch = [
+    "src/worker.js",
+    "src/lib/server/**/*.js",
+    "src/lib/shared/**/*.js",
+]
+watch_mode = "auto"
 stop_signal = { signal = "SIGTERM", timeout = "30s" }
 depends = ["migrate"]
 auto = ["stop"]

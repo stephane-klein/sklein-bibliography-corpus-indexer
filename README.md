@@ -446,7 +446,8 @@ For a separate worker, run `pnpm worker` in development or `entrypoint.sh worker
 in production. The Helm chart can run it in a dedicated optional Deployment with
 `worker.deployment.enabled=true`; see the
 [chart README](helm/sklein-bibliography-corpus-indexer/README.md#job-worker). In
-development, `pitchfork start worker` starts the same daemon.
+development, `pitchfork start worker` starts the same daemon. Pitchfork watches
+the worker source files and restarts it when they change.
 
 Handlers are declared in `src/lib/server/jobs/handlers.js` and cron schedules in
 `src/lib/server/jobs/schedules.js`. The `stats.daily` schedule records yesterday's

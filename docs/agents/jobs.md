@@ -228,7 +228,10 @@ and HTTP requests only.
 - **Development.** `pnpm worker` runs the separate entry point, and
   `pitchfork.toml` declares a `worker` daemon that depends on `migrate`.
   The `webapp` and `preview` daemons depend on `worker`, so starting the web
-  application also starts the worker.
+  application also starts the worker. The worker daemon watches
+  `src/worker.js`, `src/lib/server/**/*.js` and `src/lib/shared/**/*.js`; Pitchfork
+  restarts it after a source change with a one-second debounce. A running job is
+  interrupted by `SIGTERM` and retried by the queue.
 
 ### Queues and concurrency
 
