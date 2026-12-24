@@ -18,6 +18,8 @@
         normalizeDocumentsPageSizePreference,
     } from "#lib/shared/documents-page-size.js";
     import Svelecte from "svelecte";
+    import DocumentsSelectionBar from "./_components/DocumentsSelectionBar.svelte";
+    import SelectionCheckbox from "./_components/SelectionCheckbox.svelte";
 
     let { data } = $props();
 
@@ -33,6 +35,42 @@
     let verification = $state(untrack(() => data.verification));
     let semantic = $state(untrack(() => data.semantic));
     let authors = $state(untrack(() => [...data.authors]));
+
+    // The checkbox selection covers the documents shown on this page. Every
+    // change replaces the Set; the effect below drops the documents that
+    // leave the page after a navigation or a new search.
+    let selectedNanoids = $state(new Set());
+
+    const selectedDocuments = $derived(
+        (data.documents ?? []).filter((document) => selectedNanoids.has(document.nanoid)),
+    );
+    const hasSelection = $derived(selectedDocuments.length > 0);
+    const allPageSelected = $derived(
+        (data.documents?.length ?? 0) > 0 && selectedDocuments.length === data.documents.length,
+    );
+    const somePageSelected = $derived(hasSelection && !allPageSelected);
+
+    $effect(() => {
+        const visibleNanoids = new Set((data.documents ?? []).map((document) => document.nanoid));
+
+        if ([...selectedNanoids].some((nanoid) => !visibleNanoids.has(nanoid))) {
+            selectedNanoids = new Set([...selectedNanoids].filter((nanoid) => visibleNanoids.has(nanoid)));
+        }
+    });
+
+    function toggleDocument(nanoid) {
+        selectedNanoids = selectedNanoids.has(nanoid)
+            ? new Set([...selectedNanoids].filter((id) => id !== nanoid))
+            : new Set([...selectedNanoids, nanoid]);
+    }
+
+    function toggleAllDocuments(checked) {
+        selectedNanoids = checked ? new Set((data.documents ?? []).map((document) => document.nanoid)) : new Set();
+    }
+
+    function clearSelection() {
+        selectedNanoids = new Set();
+    }
 
     // The stored choice decides whether the fit runs. It is read from
     // localStorage after mount because the server cannot see it.
@@ -1140,6 +1178,21 @@
                     class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-[13px]"
                 >
                     <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <label class="flex cursor-pointer items-center gap-1.5 text-[13px] text-gray-700">
+                            <SelectionCheckbox
+                                checked={allPageSelected}
+                                indeterminate={somePageSelected}
+                                label={m.documents_selection_select_all_aria({ count: data.documents.length })}
+                                onchange={toggleAllDocuments}
+                            />
+                            {m.documents_selection_select_all()}
+                        </label>
+                        <span
+                            class="text-gray-300"
+                            aria-hidden="true"
+                        >
+                            ·
+                        </span>
                         <h2 class="text-[13px] font-normal text-gray-500">
                             {m.documents_count({ count: data.total })}
                             {#if data.filtered}
@@ -1206,82 +1259,104 @@
                     </div>
                 </div>
 
+                {#if hasSelection}
+                    <DocumentsSelectionBar
+                        documents={selectedDocuments}
+                        onClear={clearSelection}
+                    />
+                {/if}
+
                 <ol
                     class="list-none m-0 p-0"
                     bind:this={listElement}
                     bind:clientHeight={listHeight}
                 >
                     {#each data.documents as document (document.nanoid)}
-                        <li class="px-3 py-3.5 border-b border-gray-200 hover:bg-gray-50 last:border-0">
-                            <p
-                                class="text-sm font-semibold leading-snug mb-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1"
-                            >
-                                {@render documentTitleLink(document)}
-                                {@render verificationDot(document.verification_state)}
-                            </p>
-                            <div class="text-xs text-gray-500">
-                                {#if document.derivative_kind}
-                                    <span class={documentTypeClass(document)}>{documentTypeLabel(document)}</span>
+                        <li
+                            class="flex gap-2.5 px-3 py-3.5 border-b border-gray-200 last:border-0 {selectedNanoids.has(
+                                document.nanoid,
+                            )
+                                ? 'bg-blue-50'
+                                : 'hover:bg-gray-50'}"
+                        >
+                            <div class="pt-0.5">
+                                <SelectionCheckbox
+                                    checked={selectedNanoids.has(document.nanoid)}
+                                    label={m.documents_selection_select_document({ title: document.title })}
+                                    onchange={() => toggleDocument(document.nanoid)}
+                                />
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p
+                                    class="text-sm font-semibold leading-snug mb-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1"
+                                >
+                                    {@render documentTitleLink(document)}
+                                    {@render verificationDot(document.verification_state)}
+                                </p>
+                                <div class="text-xs text-gray-500">
+                                    {#if document.derivative_kind}
+                                        <span class={documentTypeClass(document)}>{documentTypeLabel(document)}</span>
+                                        <span class="text-gray-400 px-1">·</span>
+                                    {/if}
+                                    {#each document.authors as author, index (index)}
+                                        {index > 0 ? ", " : ""}{@render authorLink(author)}
+                                    {/each}
+                                    {#if document.authors.length > 0}<span class="text-gray-400 px-1">·</span>{/if}
+                                    {document.original_published_date ?? "—"}
                                     <span class="text-gray-400 px-1">·</span>
-                                {/if}
-                                {#each document.authors as author, index (index)}
-                                    {index > 0 ? ", " : ""}{@render authorLink(author)}
-                                {/each}
-                                {#if document.authors.length > 0}<span class="text-gray-400 px-1">·</span>{/if}
-                                {document.original_published_date ?? "—"}
-                                <span class="text-gray-400 px-1">·</span>
-                                {#if document.source_url}
-                                    <a
-                                        href={document.source_url}
-                                        class="text-blue-600 no-underline hover:underline"
-                                    >
-                                        {m.documents_source_link()}
-                                    </a>
-                                {:else if document.source_kind === "epub"}
-                                    <span
-                                        class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                    >
-                                        {m.documents_source_epub()}
-                                    </span>
-                                {:else if document.source_kind === "pdf"}
-                                    <span
-                                        class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
-                                    >
-                                        {m.documents_source_pdf()}
-                                    </span>
+                                    {#if document.source_url}
+                                        <a
+                                            href={document.source_url}
+                                            class="text-blue-600 no-underline hover:underline"
+                                        >
+                                            {m.documents_source_link()}
+                                        </a>
+                                    {:else if document.source_kind === "epub"}
+                                        <span
+                                            class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                                        >
+                                            {m.documents_source_epub()}
+                                        </span>
+                                    {:else if document.source_kind === "pdf"}
+                                        <span
+                                            class="inline-block rounded-sm border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+                                        >
+                                            {m.documents_source_pdf()}
+                                        </span>
+                                    {:else}
+                                        <span class="text-gray-400">—</span>
+                                    {/if}
+                                    {#if document.vectorRank || document.bm25Rank}
+                                        <span class="text-gray-400 px-1">·</span>
+                                        <span class="text-gray-600">
+                                            {#if document.vectorRank}
+                                                {document.bm25Rank
+                                                    ? m.documents_rank_both({
+                                                          bm25: document.bm25Rank,
+                                                          vector: document.vectorRank,
+                                                      })
+                                                    : m.documents_rank_vector({ vector: document.vectorRank })}
+                                            {:else}
+                                                {m.documents_rank_bm25({ bm25: document.bm25Rank })}
+                                            {/if}
+                                        </span>
+                                    {/if}
+                                </div>
+                                {#if document.bestChunk}
+                                    <p class="text-xs text-gray-500 mt-1 truncate">{document.bestChunk.heading_path}</p>
+                                    <p class="text-sm leading-relaxed text-gray-700">{document.bestChunk.content}</p>
                                 {:else}
-                                    <span class="text-gray-400">—</span>
-                                {/if}
-                                {#if document.vectorRank || document.bm25Rank}
-                                    <span class="text-gray-400 px-1">·</span>
-                                    <span class="text-gray-600">
-                                        {#if document.vectorRank}
-                                            {document.bm25Rank
-                                                ? m.documents_rank_both({
-                                                      bm25: document.bm25Rank,
-                                                      vector: document.vectorRank,
-                                                  })
-                                                : m.documents_rank_vector({ vector: document.vectorRank })}
-                                        {:else}
-                                            {m.documents_rank_bm25({ bm25: document.bm25Rank })}
-                                        {/if}
-                                    </span>
+                                    {#each document.snippets ?? [] as snippet, snippetIndex (snippetIndex)}
+                                        <p class="text-sm leading-relaxed text-gray-700 mt-1">
+                                            {#each snippetSegments(snippet) as segment, segmentIndex (segmentIndex)}
+                                                {#if segment.highlighted}<mark>
+                                                        {segment.text}
+                                                    </mark>{:else}{segment.text}{/if}
+                                            {/each}
+                                        </p>
+                                    {/each}
                                 {/if}
                             </div>
-                            {#if document.bestChunk}
-                                <p class="text-xs text-gray-500 mt-1 truncate">{document.bestChunk.heading_path}</p>
-                                <p class="text-sm leading-relaxed text-gray-700">{document.bestChunk.content}</p>
-                            {:else}
-                                {#each document.snippets ?? [] as snippet, snippetIndex (snippetIndex)}
-                                    <p class="text-sm leading-relaxed text-gray-700 mt-1">
-                                        {#each snippetSegments(snippet) as segment, segmentIndex (segmentIndex)}
-                                            {#if segment.highlighted}<mark>
-                                                    {segment.text}
-                                                </mark>{:else}{segment.text}{/if}
-                                        {/each}
-                                    </p>
-                                {/each}
-                            {/if}
                         </li>
                     {/each}
                 </ol>
@@ -1317,9 +1392,17 @@
                 </div>
             </div>
 
+            {#if hasSelection}
+                <DocumentsSelectionBar
+                    documents={selectedDocuments}
+                    onClear={clearSelection}
+                />
+            {/if}
+
             <div class="overflow-x-auto">
                 <table class="w-full text-sm border-collapse table-fixed">
                     <colgroup>
+                        <col class="w-11" />
                         <col class="w-28" />
                         <col class="w-32" />
                         <col class="w-36 lg:w-52 xl:w-72" />
@@ -1327,10 +1410,21 @@
                         <col class="w-24" />
                         <col class="w-20" />
                     </colgroup>
-                    <thead class="border-t border-gray-200 bg-gray-50">
+                    <thead class={hasSelection ? "bg-gray-50" : "border-t border-gray-200 bg-gray-50"}>
                         <tr>
                             <th
-                                class="cursor-help pl-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
+                                class="px-3 py-2 border-b border-gray-200 align-middle text-left"
+                                scope="col"
+                            >
+                                <SelectionCheckbox
+                                    checked={allPageSelected}
+                                    indeterminate={somePageSelected}
+                                    label={m.documents_selection_select_all_aria({ count: data.documents.length })}
+                                    onchange={toggleAllDocuments}
+                                />
+                            </th>
+                            <th
+                                class="cursor-help text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 py-2 pr-2 border-b border-gray-200"
                                 scope="col"
                                 title={m.documents_column_original_date()}
                             >
@@ -1383,9 +1477,18 @@
                         bind:clientHeight={listHeight}
                     >
                         {#each data.documents as doc (doc.nanoid)}
-                            <tr class="hover:bg-gray-50">
+                            <tr class={selectedNanoids.has(doc.nanoid) ? "bg-blue-50" : "hover:bg-gray-50"}>
+                                <td class="px-3 py-1.5 border-b border-gray-200 align-top">
+                                    <div class="pt-0.5">
+                                        <SelectionCheckbox
+                                            checked={selectedNanoids.has(doc.nanoid)}
+                                            label={m.documents_selection_select_document({ title: doc.title })}
+                                            onchange={() => toggleDocument(doc.nanoid)}
+                                        />
+                                    </div>
+                                </td>
                                 <td
-                                    class="py-1.5 pl-3 pr-2 border-b border-gray-200 align-top text-gray-500 whitespace-nowrap"
+                                    class="py-1.5 pr-2 border-b border-gray-200 align-top text-gray-500 whitespace-nowrap"
                                 >
                                     {doc.original_published_date ?? "—"}
                                 </td>

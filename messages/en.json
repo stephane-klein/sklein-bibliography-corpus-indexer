@@ -116,6 +116,37 @@
   "documents_empty": "No documents yet.",
   "documents_empty_content_scope": "No content in this scope.",
   "documents_show_all_content": "Show all content",
+  "documents_selection_select_all": "Select all",
+  "documents_selection_select_all_aria": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Select all on this page ({count} document)",
+        "countPlural=other": "Select all on this page ({count} documents)"
+      }
+    }
+  ],
+  "documents_selection_select_document": "Select {title}",
+  "documents_selection_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} selected on this page",
+        "countPlural=other": "{count} selected on this page"
+      }
+    }
+  ],
+  "documents_selection_clear": "Clear selection",
+  "documents_copy_selected_label": "Copy selected as",
+  "documents_copy_copied": "{format} copied!",
+  "documents_copy_failed": "Copy failed",
+  "documents_copy_format_json": "JSON",
+  "documents_copy_format_yaml": "YAML",
+  "documents_copy_format_tsv": "TSV",
+  "documents_copy_format_md_items": "MD items",
+  "documents_copy_format_md_table": "MD table",
   "documents_column_title": "Title",
   "documents_column_type": "Type",
   "documents_type_book": "Book",
