@@ -489,3 +489,307 @@ test("enqueue_due_scheduled_task inserts one occurrence per compare-and-swap", {
         assert.equal(schedule.next_run_at.toISOString(), "2026-11-27T10:01:00.000Z");
     });
 });
+
+async function enqueueTestBatch(
+    tx,
+    { key = null, payloads, queue = "import", finalizeQueue = "mail", cancelOnFailure = true } = {},
+) {
+    const [row] = await tx.unsafe(
+        `SELECT enqueue_job_batch(
+            _batch_key => $1::text,
+            _kind => $2::text,
+            _queue => $3::text,
+            _jobs => $4::jsonb,
+            _finalize_kind => $5::text,
+            _finalize_queue => $6::text,
+            _finalize_payload => $7::jsonb,
+            _cancel_pending_on_failure => $8::boolean
+        ) AS data`,
+        [
+            key,
+            "test.worker",
+            queue,
+            tx.json(payloads),
+            "test.finalize",
+            finalizeQueue,
+            tx.json({ stage: "test" }),
+            cancelOnFailure,
+        ],
+    );
+
+    return row.data;
+}
+
+async function claimTestJob(tx, queue, workerId) {
+    const [job] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text, _queue => $2::text)", [
+        workerId,
+        queue,
+    ]);
+
+    return job;
+}
+
+test(
+    "enqueue_job_batch creates child jobs atomically and is idempotent by batch key",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            await tx`DELETE FROM jobs`;
+            await tx`DELETE FROM job_batches`;
+
+            const first = await enqueueTestBatch(tx, {
+                key: "test-idempotent-batch",
+                payloads: [{ path: "a.md" }, { path: "b.md" }],
+            });
+
+            assert.equal(first.created, true);
+            assert.equal(first.state, "running");
+            assert.equal(first.job_ids.length, 2);
+            assert.equal(first.finalize_job_id, null);
+
+            const again = await enqueueTestBatch(tx, {
+                key: "test-idempotent-batch",
+                payloads: [{ path: "a.md" }, { path: "b.md" }],
+            });
+
+            assert.equal(again.created, false);
+            assert.equal(again.id, first.id);
+            assert.equal(again.job_ids.length, 2);
+
+            const jobs = await tx`
+            SELECT id::text AS id, kind, queue, state, payload, batch_id::text AS batch_id
+              FROM jobs
+             WHERE batch_id = ${first.id}::bigint
+             ORDER BY id
+        `;
+
+            assert.equal(jobs.length, 2);
+            assert.equal(jobs[0].kind, "test.worker");
+            assert.equal(jobs[0].queue, "import");
+            assert.equal(jobs[0].state, "pending");
+            assert.equal(jobs[0].batch_id, first.id);
+            assert.deepEqual(jobs[0].payload, { path: "a.md" });
+            assert.deepEqual(jobs[1].payload, { path: "b.md" });
+        });
+    },
+);
+
+test(
+    "the last child completion enqueues one finalizer and its completion settles the batch",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            await tx`DELETE FROM jobs`;
+            await tx`DELETE FROM job_batches`;
+
+            const batch = await enqueueTestBatch(tx, {
+                key: "test-finalize-once",
+                payloads: [{ n: 1 }, { n: 2 }],
+            });
+
+            const first = await claimTestJob(tx, "import", "worker-a");
+            const second = await claimTestJob(tx, "import", "worker-b");
+
+            await tx.unsafe(
+                "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+                [first.id, "worker-a", first.attempts, tx.json({ ok: 1 })],
+            );
+
+            const [afterFirst] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+            assert.equal(afterFirst.data.state, "running");
+            assert.equal(afterFirst.data.finalize_job_id, null);
+
+            await tx.unsafe(
+                "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+                [second.id, "worker-b", second.attempts, tx.json({ ok: 2 })],
+            );
+
+            const [afterSecond] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+            assert.equal(afterSecond.data.state, "finalizing");
+            assert.equal(afterSecond.data.result.succeeded, 2);
+            assert.equal(afterSecond.data.result.failed, 0);
+            assert.match(afterSecond.data.finalize_job_id, /^\d+$/);
+
+            const [finalizer] = await tx`
+            SELECT id, kind, queue, state, payload
+              FROM jobs
+             WHERE id = ${afterSecond.data.finalize_job_id}::bigint
+        `;
+
+            assert.equal(finalizer.kind, "test.finalize");
+            assert.equal(finalizer.queue, "mail");
+            assert.equal(finalizer.state, "pending");
+            assert.deepEqual(finalizer.payload, { stage: "test", batchId: batch.id });
+
+            const claimedFinalizer = await claimTestJob(tx, "mail", "worker-finalizer");
+            await tx.unsafe(
+                "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+                [claimedFinalizer.id, "worker-finalizer", claimedFinalizer.attempts, tx.json({ done: true })],
+            );
+
+            const [finalBatch] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+            assert.equal(finalBatch.data.state, "succeeded");
+            assert.notEqual(finalBatch.data.finished_at, null);
+        });
+    },
+);
+
+test(
+    "a terminal child failure cancels pending siblings and waits for running ones before finalizing",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            await tx`DELETE FROM jobs`;
+            await tx`DELETE FROM job_batches`;
+
+            const batch = await enqueueTestBatch(tx, {
+                key: "test-fail-fast",
+                payloads: [{ n: 1 }, { n: 2 }, { n: 3 }],
+            });
+
+            await tx`
+            UPDATE jobs
+               SET max_attempts = 1
+             WHERE batch_id = ${batch.id}::bigint
+        `;
+
+            const failed = await claimTestJob(tx, "import", "worker-a");
+            const running = await claimTestJob(tx, "import", "worker-b");
+
+            await tx.unsafe(
+                "SELECT fail_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _error => $4::text, _retry_at => now())",
+                [failed.id, "worker-a", failed.attempts, "provider exploded"],
+            );
+
+            const jobsAfterFailure = await tx`
+            SELECT id, state, last_error
+              FROM jobs
+             WHERE batch_id = ${batch.id}::bigint
+             ORDER BY id
+        `;
+
+            assert.equal(jobsAfterFailure.length, 3);
+            assert.equal(jobsAfterFailure[0].state, "failed");
+            assert.equal(jobsAfterFailure[1].state, "running");
+            assert.equal(jobsAfterFailure[2].state, "failed");
+            assert.equal(jobsAfterFailure[2].last_error, "cancelled because a batch sibling failed");
+
+            const [whileRunning] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+            assert.equal(whileRunning.data.state, "running");
+            assert.equal(whileRunning.data.finalize_job_id, null);
+
+            await tx.unsafe(
+                "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+                [running.id, "worker-b", running.attempts, tx.json({ ok: true })],
+            );
+
+            const [finalizing] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+            assert.equal(finalizing.data.state, "finalizing");
+            assert.equal(finalizing.data.result.succeeded, 1);
+            assert.equal(finalizing.data.result.failed, 2);
+
+            const finalizer = await claimTestJob(tx, "mail", "worker-finalizer");
+            assert.equal(String(finalizer.id), finalizing.data.finalize_job_id);
+            await tx.unsafe(
+                "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+                [finalizer.id, "worker-finalizer", finalizer.attempts, tx.json({ handled: true })],
+            );
+
+            const [finalBatch] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+            assert.equal(finalBatch.data.state, "failed");
+            assert.match(finalBatch.data.error, /provider exploded/);
+        });
+    },
+);
+
+test("cancel_job_batch stops pending jobs and suppresses the finalizer", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+        await tx`DELETE FROM job_batches`;
+
+        const batch = await enqueueTestBatch(tx, {
+            key: "test-cancel",
+            payloads: [{ n: 1 }, { n: 2 }],
+        });
+
+        const running = await claimTestJob(tx, "import", "worker-a");
+        const [cancelled] = await tx.unsafe("SELECT cancel_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+
+        assert.equal(cancelled.data.ok, true);
+        assert.equal(cancelled.data.state, "cancelled");
+        assert.equal(cancelled.data.stopped_jobs, 1);
+
+        const [pendingRow] = await tx`
+            SELECT state, last_error
+              FROM jobs
+             WHERE batch_id = ${batch.id}::bigint
+               AND id <> ${running.id}::bigint
+        `;
+        assert.equal(pendingRow.state, "failed");
+        assert.equal(pendingRow.last_error, "batch cancelled");
+
+        const [secondCancel] = await tx.unsafe("SELECT cancel_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+        assert.equal(secondCancel.data.ok, false);
+        assert.equal(secondCancel.data.reason, "batch_not_running");
+
+        await tx.unsafe(
+            "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+            [running.id, "worker-a", running.attempts, tx.json({ ok: true })],
+        );
+
+        const [finalizerCount] = await tx`
+            SELECT count(*)::int AS n
+              FROM jobs
+             WHERE kind = 'test.finalize'
+        `;
+        assert.equal(finalizerCount.n, 0);
+
+        const [finalBatch] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+        assert.equal(finalBatch.data.state, "cancelled");
+    });
+});
+
+test("an empty batch enqueues its finalizer immediately", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+        await tx`DELETE FROM job_batches`;
+
+        const batch = await enqueueTestBatch(tx, { key: "test-empty", payloads: [] });
+
+        assert.equal(batch.state, "finalizing");
+        assert.match(batch.finalize_job_id, /^\d+$/);
+
+        const finalizer = await claimTestJob(tx, "mail", "worker-finalizer");
+        assert.equal(String(finalizer.id), batch.finalize_job_id);
+        await tx.unsafe(
+            "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
+            [finalizer.id, "worker-finalizer", finalizer.attempts, tx.json({})],
+        );
+
+        const [finalBatch] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+        assert.equal(finalBatch.data.state, "succeeded");
+        assert.equal(finalBatch.data.result.jobs, 0);
+    });
+});
+
+test("requeue_expired_jobs settles a batch when the last child attempt expires", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+        await tx`DELETE FROM job_batches`;
+
+        const batch = await enqueueTestBatch(tx, { key: "test-expired", payloads: [{ n: 1 }] });
+        await tx`UPDATE jobs SET max_attempts = 1 WHERE batch_id = ${batch.id}::bigint`;
+        await claimTestJob(tx, "import", "worker-a");
+
+        const rows = await tx.unsafe("SELECT id, state FROM requeue_expired_jobs(_locked_before => $1::timestamptz)", [
+            new Date("2999-01-01T00:00:00Z"),
+        ]);
+
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].state, "failed");
+
+        const [finalizing] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+        assert.equal(finalizing.data.state, "finalizing");
+        assert.equal(finalizing.data.result.failed, 1);
+    });
+});

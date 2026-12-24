@@ -3518,29 +3518,195 @@ $$;
 COMMENT ON FUNCTION claim_job(text, text)
     IS 'Claims the oldest due pending job in one queue for one worker, or returns no row.';
 
+-- Moves a batch forward after one of its child jobs became terminal. Pending
+-- siblings are stopped after the first terminal failure when the batch asks
+-- for it. When no child job is active anymore, inserts the single finalizer
+-- job and moves the batch to finalizing.
+CREATE OR REPLACE FUNCTION advance_job_batch(_batch_id BIGINT)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_batch job_batches%ROWTYPE;
+    v_pending INTEGER;
+    v_running INTEGER;
+    v_succeeded INTEGER;
+    v_failed INTEGER;
+    v_error TEXT;
+    v_finalize_job_id BIGINT;
+BEGIN
+    SELECT * INTO v_batch
+      FROM job_batches
+     WHERE id = _batch_id
+     FOR UPDATE;
+
+    IF NOT FOUND OR v_batch.state <> 'running' THEN
+        RETURN;
+    END IF;
+
+    IF v_batch.cancel_pending_on_failure
+       AND EXISTS (
+           SELECT 1
+             FROM jobs
+            WHERE batch_id = _batch_id
+              AND state = 'failed'
+              AND last_error IS DISTINCT FROM 'cancelled because a batch sibling failed'
+       ) THEN
+        UPDATE jobs
+           SET state = 'failed',
+               last_error = 'cancelled because a batch sibling failed',
+               transient_payload = '{}'::jsonb,
+               locked_at = NULL,
+               locked_by = NULL,
+               finished_at = now()
+         WHERE batch_id = _batch_id
+           AND state = 'pending';
+    END IF;
+
+    SELECT
+        count(*) FILTER (WHERE state = 'pending')::int,
+        count(*) FILTER (WHERE state = 'running')::int
+      INTO v_pending, v_running
+      FROM jobs
+     WHERE batch_id = _batch_id;
+
+    IF v_pending > 0 OR v_running > 0 THEN
+        RETURN;
+    END IF;
+
+    SELECT
+        count(*) FILTER (WHERE state = 'succeeded')::int,
+        count(*) FILTER (WHERE state = 'failed')::int,
+        (
+            SELECT last_error
+              FROM jobs failed_job
+             WHERE failed_job.batch_id = _batch_id
+               AND failed_job.state = 'failed'
+               AND failed_job.last_error IS DISTINCT FROM 'cancelled because a batch sibling failed'
+             ORDER BY failed_job.id
+             LIMIT 1
+        )
+      INTO v_succeeded, v_failed, v_error
+      FROM jobs
+     WHERE batch_id = _batch_id;
+
+    INSERT INTO jobs (kind, queue, payload)
+    VALUES (
+        v_batch.finalize_kind,
+        v_batch.finalize_queue,
+        COALESCE(v_batch.finalize_payload, '{}'::jsonb) || jsonb_build_object('batchId', _batch_id::text)
+    )
+    RETURNING id INTO v_finalize_job_id;
+
+    UPDATE job_batches
+       SET state = 'finalizing',
+           result = jsonb_build_object(
+               'jobs', v_succeeded + v_failed,
+               'succeeded', v_succeeded,
+               'failed', v_failed
+           ),
+           error = CASE
+               WHEN v_failed > 0 THEN left(COALESCE(v_error, 'batch job failed'), 2000)
+               ELSE NULL
+           END,
+           finalize_job_id = v_finalize_job_id,
+           updated_at = now()
+     WHERE id = _batch_id;
+END;
+$$;
+
+COMMENT ON FUNCTION advance_job_batch(BIGINT)
+    IS 'Locks one running batch, stops pending siblings on the first terminal failure when cancel_pending_on_failure is true, and inserts the single finalizer job once no child job is pending or running.';
+
+-- Updates a batch after its finalizer job became terminal, or moves the batch
+-- of a terminal child job forward.
+CREATE OR REPLACE FUNCTION settle_job_batch_after_terminal(_job_id BIGINT)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_job jobs%ROWTYPE;
+    v_batch job_batches%ROWTYPE;
+    v_state TEXT;
+BEGIN
+    SELECT * INTO v_job FROM jobs WHERE id = _job_id;
+
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    IF v_job.batch_id IS NOT NULL THEN
+        PERFORM advance_job_batch(v_job.batch_id);
+        RETURN;
+    END IF;
+
+    SELECT * INTO v_batch
+      FROM job_batches
+     WHERE finalize_job_id = _job_id
+       AND state = 'finalizing'
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    IF v_job.state = 'succeeded' THEN
+        v_state := CASE
+            WHEN COALESCE((v_batch.result->>'failed')::int, 0) > 0 THEN 'failed'
+            ELSE 'succeeded'
+        END;
+
+        UPDATE job_batches
+           SET state = v_state,
+               finished_at = now(),
+               updated_at = now()
+         WHERE id = v_batch.id;
+    ELSIF v_job.state = 'failed' THEN
+        UPDATE job_batches
+           SET state = 'failed',
+               error = left(COALESCE(v_job.last_error, 'batch finalizer failed'), 2000),
+               finished_at = now(),
+               updated_at = now()
+         WHERE id = v_batch.id;
+    END IF;
+END;
+$$;
+
+COMMENT ON FUNCTION settle_job_batch_after_terminal(BIGINT)
+    IS 'Settles a batch after a terminal job: advances the child batch, or marks the batch succeeded or failed when its finalizer job succeeded or failed for good.';
+
 CREATE OR REPLACE FUNCTION complete_job(
     _id bigint,
     _worker_id text,
     _attempts integer,
     _result jsonb DEFAULT NULL
 ) RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 AS $$
-    WITH completed AS (
-        UPDATE jobs
-        SET state = 'succeeded',
-            transient_payload = '{}'::jsonb,
-            result = _result,
-            finished_at = now(),
-            locked_at = NULL,
-            locked_by = NULL
-        WHERE id = _id
-          AND state = 'running'
-          AND locked_by = _worker_id
-          AND attempts = _attempts
-        RETURNING 1
-    )
-    SELECT EXISTS (SELECT 1 FROM completed);
+DECLARE
+    v_job_id bigint;
+BEGIN
+    UPDATE jobs
+    SET state = 'succeeded',
+        transient_payload = '{}'::jsonb,
+        result = _result,
+        finished_at = now(),
+        locked_at = NULL,
+        locked_by = NULL
+    WHERE id = _id
+      AND state = 'running'
+      AND locked_by = _worker_id
+      AND attempts = _attempts
+    RETURNING id INTO v_job_id;
+
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+
+    PERFORM settle_job_batch_after_terminal(v_job_id);
+
+    RETURN true;
+END;
 $$;
 
 COMMENT ON FUNCTION complete_job(bigint, text, integer, jsonb)
@@ -3553,40 +3719,52 @@ CREATE OR REPLACE FUNCTION fail_job(
     _error text,
     _retry_at timestamp with time zone
 ) RETURNS text
-LANGUAGE sql
+LANGUAGE plpgsql
 AS $$
-    WITH failed AS (
-        UPDATE jobs
-        SET state = CASE
-                WHEN attempts >= max_attempts THEN 'failed'
-                ELSE 'pending'
-            END,
-            run_at = CASE
-                WHEN attempts >= max_attempts THEN run_at
-                ELSE COALESCE(_retry_at, now())
-            END,
-            last_error = left(_error, 2000),
-            started_at = CASE
-                WHEN attempts >= max_attempts THEN started_at
-                ELSE NULL
-            END,
-            locked_at = NULL,
-            locked_by = NULL,
-            finished_at = CASE
-                WHEN attempts >= max_attempts THEN now()
-                ELSE NULL
-            END,
-            transient_payload = CASE
-                WHEN attempts >= max_attempts THEN '{}'::jsonb
-                ELSE transient_payload
-            END
-        WHERE id = _id
-          AND state = 'running'
-          AND locked_by = _worker_id
-          AND attempts = _attempts
-        RETURNING state
-    )
-    SELECT state FROM failed;
+DECLARE
+    v_job_id bigint;
+    v_state text;
+BEGIN
+    UPDATE jobs
+    SET state = CASE
+            WHEN attempts >= max_attempts THEN 'failed'
+            ELSE 'pending'
+        END,
+        run_at = CASE
+            WHEN attempts >= max_attempts THEN run_at
+            ELSE COALESCE(_retry_at, now())
+        END,
+        last_error = left(_error, 2000),
+        started_at = CASE
+            WHEN attempts >= max_attempts THEN started_at
+            ELSE NULL
+        END,
+        locked_at = NULL,
+        locked_by = NULL,
+        finished_at = CASE
+            WHEN attempts >= max_attempts THEN now()
+            ELSE NULL
+        END,
+        transient_payload = CASE
+            WHEN attempts >= max_attempts THEN '{}'::jsonb
+            ELSE transient_payload
+        END
+    WHERE id = _id
+      AND state = 'running'
+      AND locked_by = _worker_id
+      AND attempts = _attempts
+    RETURNING id, state INTO v_job_id, v_state;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    IF v_state = 'failed' THEN
+        PERFORM settle_job_batch_after_terminal(v_job_id);
+    END IF;
+
+    RETURN v_state;
+END;
 $$;
 
 COMMENT ON FUNCTION fail_job(bigint, text, integer, text, timestamp with time zone)
@@ -3615,35 +3793,53 @@ COMMENT ON FUNCTION heartbeat_job(bigint, text)
 CREATE OR REPLACE FUNCTION requeue_expired_jobs(
     _locked_before timestamp with time zone
 ) RETURNS TABLE (id bigint, state text)
-LANGUAGE sql
+LANGUAGE plpgsql
 AS $$
-    UPDATE jobs
-    SET state = CASE
-            WHEN attempts >= max_attempts THEN 'failed'
-            ELSE 'pending'
-        END,
-        run_at = CASE
-            WHEN attempts >= max_attempts THEN run_at
-            ELSE now()
-        END,
-        last_error = COALESCE(last_error, 'worker lock expired'),
-        started_at = CASE
-            WHEN attempts >= max_attempts THEN started_at
-            ELSE NULL
-        END,
-        locked_at = NULL,
-        locked_by = NULL,
-        finished_at = CASE
-            WHEN attempts >= max_attempts THEN now()
-            ELSE NULL
-        END,
-        transient_payload = CASE
-            WHEN attempts >= max_attempts THEN '{}'::jsonb
-            ELSE transient_payload
-        END
-    WHERE state = 'running'
-      AND locked_at < _locked_before
-    RETURNING jobs.id, jobs.state;
+#variable_conflict use_column
+DECLARE
+    v_row RECORD;
+BEGIN
+    FOR v_row IN
+        WITH requeued AS (
+            UPDATE jobs
+            SET state = CASE
+                    WHEN attempts >= max_attempts THEN 'failed'
+                    ELSE 'pending'
+                END,
+                run_at = CASE
+                    WHEN attempts >= max_attempts THEN run_at
+                    ELSE now()
+                END,
+                last_error = COALESCE(last_error, 'worker lock expired'),
+                started_at = CASE
+                    WHEN attempts >= max_attempts THEN started_at
+                    ELSE NULL
+                END,
+                locked_at = NULL,
+                locked_by = NULL,
+                finished_at = CASE
+                    WHEN attempts >= max_attempts THEN now()
+                    ELSE NULL
+                END,
+                transient_payload = CASE
+                    WHEN attempts >= max_attempts THEN '{}'::jsonb
+                    ELSE transient_payload
+                END
+            WHERE jobs.state = 'running'
+              AND jobs.locked_at < _locked_before
+            RETURNING jobs.id, jobs.state
+        )
+        SELECT requeued.id, requeued.state FROM requeued
+    LOOP
+        IF v_row.state = 'failed' THEN
+            PERFORM settle_job_batch_after_terminal(v_row.id);
+        END IF;
+
+        id := v_row.id;
+        state := v_row.state;
+        RETURN NEXT;
+    END LOOP;
+END;
 $$;
 
 COMMENT ON FUNCTION requeue_expired_jobs(timestamp with time zone)
@@ -3651,25 +3847,277 @@ COMMENT ON FUNCTION requeue_expired_jobs(timestamp with time zone)
 
 CREATE OR REPLACE FUNCTION stop_job(_id bigint)
 RETURNS text
-LANGUAGE sql
+LANGUAGE plpgsql
 AS $$
-    WITH stopped AS (
-        UPDATE jobs
-        SET state = 'failed',
-            transient_payload = '{}'::jsonb,
-            last_error = 'stopped by an operator',
-            locked_at = NULL,
-            locked_by = NULL,
-            finished_at = now()
-        WHERE id = _id
-          AND state IN ('pending', 'running')
-        RETURNING state
-    )
-    SELECT state FROM stopped;
+DECLARE
+    v_job_id bigint;
+BEGIN
+    UPDATE jobs
+    SET state = 'failed',
+        transient_payload = '{}'::jsonb,
+        last_error = 'stopped by an operator',
+        locked_at = NULL,
+        locked_by = NULL,
+        finished_at = now()
+    WHERE id = _id
+      AND state IN ('pending', 'running')
+    RETURNING id INTO v_job_id;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    PERFORM settle_job_batch_after_terminal(v_job_id);
+
+    RETURN 'failed';
+END;
 $$;
 
 COMMENT ON FUNCTION stop_job(bigint)
     IS 'Stops a pending or running job, clears its transient payload, and marks it failed; returns the new state, or no row when the job was already finished.';
+
+-- Creates one batch and its child jobs in one transaction. A non-null
+-- batch_key makes the call idempotent. With no child jobs, the finalizer is
+-- enqueued immediately through advance_job_batch.
+--
+-- `_jobs` is a JSONB array with one payload object per child job. Each object
+-- becomes the `payload` of one jobs row with `kind = _kind`, `queue = _queue`
+-- and `batch_id` set to the new batch. The keys are free-form; the function
+-- only checks that each element is a JSON object. Example:
+--
+--   '[
+--      {"importId": "42", "stage": "markdown_clean", "position": 0, "path": "chapter-01.md"},
+--      {"importId": "42", "stage": "markdown_clean", "position": 1, "path": "chapter-02.md"}
+--    ]'::jsonb
+--
+-- An empty array `'[]'::jsonb` creates the batch without child jobs and
+-- enqueues the finalizer immediately.
+CREATE OR REPLACE FUNCTION enqueue_job_batch(
+    _batch_key TEXT,
+    _kind TEXT,
+    _queue TEXT,
+    _jobs JSONB,
+    _finalize_kind TEXT,
+    _finalize_queue TEXT,
+    _finalize_payload JSONB DEFAULT '{}'::jsonb,
+    _cancel_pending_on_failure BOOLEAN DEFAULT true
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_batch job_batches%ROWTYPE;
+    v_item RECORD;
+    v_job_id BIGINT;
+BEGIN
+    IF _batch_key IS NOT NULL AND btrim(_batch_key) = '' THEN
+        RAISE EXCEPTION 'Batch key must not be empty when provided';
+    END IF;
+
+    IF _jobs IS NULL OR jsonb_typeof(_jobs) <> 'array' THEN
+        RAISE EXCEPTION 'Batch jobs must be a JSON array';
+    END IF;
+
+    IF _finalize_payload IS NOT NULL AND jsonb_typeof(_finalize_payload) <> 'object' THEN
+        RAISE EXCEPTION 'Batch finalize payload must be a JSON object';
+    END IF;
+
+    IF _batch_key IS NOT NULL THEN
+        SELECT * INTO v_batch FROM job_batches WHERE batch_key = _batch_key;
+
+        IF FOUND THEN
+            RETURN jsonb_build_object(
+                'id', v_batch.id::text,
+                'batch_key', v_batch.batch_key,
+                'kind', v_batch.kind,
+                'state', v_batch.state,
+                'created', false,
+                'finalize_job_id', v_batch.finalize_job_id::text,
+                'job_ids', COALESCE((
+                    SELECT jsonb_agg(job.id::text ORDER BY job.id)
+                      FROM jobs job
+                     WHERE job.batch_id = v_batch.id
+                ), '[]'::jsonb)
+            );
+        END IF;
+    END IF;
+
+    INSERT INTO job_batches (
+        batch_key,
+        kind,
+        finalize_kind,
+        finalize_queue,
+        finalize_payload,
+        cancel_pending_on_failure
+    )
+    VALUES (
+        _batch_key,
+        btrim(_kind),
+        btrim(_finalize_kind),
+        _finalize_queue,
+        COALESCE(_finalize_payload, '{}'::jsonb),
+        _cancel_pending_on_failure
+    )
+    ON CONFLICT (batch_key) DO NOTHING
+    RETURNING * INTO v_batch;
+
+    IF NOT FOUND THEN
+        SELECT * INTO v_batch FROM job_batches WHERE batch_key = _batch_key;
+
+        RETURN jsonb_build_object(
+            'id', v_batch.id::text,
+            'batch_key', v_batch.batch_key,
+            'kind', v_batch.kind,
+            'state', v_batch.state,
+            'created', false,
+            'finalize_job_id', v_batch.finalize_job_id::text,
+            'job_ids', COALESCE((
+                SELECT jsonb_agg(job.id::text ORDER BY job.id)
+                  FROM jobs job
+                 WHERE job.batch_id = v_batch.id
+            ), '[]'::jsonb)
+        );
+    END IF;
+
+    FOR v_item IN SELECT value AS payload FROM jsonb_array_elements(_jobs) LOOP
+        IF jsonb_typeof(v_item.payload) <> 'object' THEN
+            RAISE EXCEPTION 'Each batch job payload must be a JSON object';
+        END IF;
+
+        INSERT INTO jobs (kind, queue, payload, batch_id)
+        VALUES (_kind, _queue, v_item.payload, v_batch.id)
+        RETURNING id INTO v_job_id;
+    END LOOP;
+
+    IF jsonb_array_length(_jobs) = 0 THEN
+        PERFORM advance_job_batch(v_batch.id);
+        SELECT * INTO v_batch FROM job_batches WHERE id = v_batch.id;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'id', v_batch.id::text,
+        'batch_key', v_batch.batch_key,
+        'kind', v_batch.kind,
+        'state', v_batch.state,
+        'created', true,
+        'finalize_job_id', v_batch.finalize_job_id::text,
+        'job_ids', COALESCE((
+            SELECT jsonb_agg(job.id::text ORDER BY job.id)
+              FROM jobs job
+             WHERE job.batch_id = v_batch.id
+        ), '[]'::jsonb)
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION enqueue_job_batch(TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, JSONB, BOOLEAN)
+    IS 'Creates one job batch and its child jobs in one transaction, or returns the existing batch for the same non-null batch_key. Each job payload is an object. An empty job array enqueues the finalizer immediately.';
+
+-- Cancels a running batch, stops its pending child jobs and keeps running
+-- children untouched. Returns {ok:false, reason} for unknown or non-running
+-- batches.
+CREATE OR REPLACE FUNCTION cancel_job_batch(_batch_id BIGINT)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_batch job_batches%ROWTYPE;
+    v_stopped INTEGER := 0;
+BEGIN
+    SELECT * INTO v_batch
+      FROM job_batches
+     WHERE id = _batch_id
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'batch_not_found');
+    END IF;
+
+    IF v_batch.state <> 'running' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'batch_not_running', 'state', v_batch.state);
+    END IF;
+
+    UPDATE jobs
+       SET state = 'failed',
+           transient_payload = '{}'::jsonb,
+           last_error = 'batch cancelled',
+           locked_at = NULL,
+           locked_by = NULL,
+           finished_at = now()
+     WHERE batch_id = _batch_id
+       AND state = 'pending';
+
+    GET DIAGNOSTICS v_stopped = ROW_COUNT;
+
+    UPDATE job_batches
+       SET state = 'cancelled',
+           error = 'batch cancelled',
+           finished_at = now(),
+           updated_at = now()
+     WHERE id = _batch_id;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'batch_id', _batch_id::text,
+        'state', 'cancelled',
+        'stopped_jobs', v_stopped
+    );
+END;
+$$;
+
+COMMENT ON FUNCTION cancel_job_batch(BIGINT)
+    IS 'Cancels one running job batch, marks its pending child jobs failed with a batch cancelled error and leaves running children to stop at their next checkpoint.';
+
+CREATE OR REPLACE FUNCTION get_job_batch(_batch_id BIGINT)
+RETURNS JSONB
+LANGUAGE sql STABLE
+AS $$
+    SELECT jsonb_build_object(
+        'id', batch.id::text,
+        'batch_key', batch.batch_key,
+        'kind', batch.kind,
+        'state', batch.state,
+        'cancel_pending_on_failure', batch.cancel_pending_on_failure,
+        'finalize_kind', batch.finalize_kind,
+        'finalize_queue', batch.finalize_queue,
+        'finalize_payload', batch.finalize_payload,
+        'finalize_job_id', batch.finalize_job_id::text,
+        'result', batch.result,
+        'error', batch.error,
+        'created_at', to_char(batch.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'updated_at', to_char(batch.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'finished_at', CASE
+            WHEN batch.finished_at IS NULL THEN NULL
+            ELSE to_char(batch.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        END,
+        'jobs', COALESCE((
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', job.id::text,
+                    'state', job.state,
+                    'payload', job.payload,
+                    'result', job.result,
+                    'last_error', job.last_error,
+                    'started_at', CASE
+                        WHEN job.started_at IS NULL THEN NULL
+                        ELSE to_char(job.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END,
+                    'finished_at', CASE
+                        WHEN job.finished_at IS NULL THEN NULL
+                        ELSE to_char(job.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    END
+                )
+                ORDER BY job.id
+            )
+            FROM jobs job
+            WHERE job.batch_id = batch.id
+        ), '[]'::jsonb)
+    )
+    FROM job_batches batch
+    WHERE batch.id = _batch_id;
+$$;
+
+COMMENT ON FUNCTION get_job_batch(BIGINT)
+    IS 'Returns one job batch with its counters, finalizer reference and child jobs as JSONB, or NULL when the batch does not exist.';
 
 CREATE OR REPLACE FUNCTION enqueue_due_scheduled_task(
     _name text,
