@@ -20,6 +20,8 @@ export const JOB_QUEUE_BY_KIND = {
     "email.invitation": "mail",
     "email.inviter_notification": "mail",
     "import.stage": "import",
+    "import.markdown_clean.file": "import",
+    "import.markdown_clean.finalize": "import",
     "pricing.refresh": "pricing",
 };
 

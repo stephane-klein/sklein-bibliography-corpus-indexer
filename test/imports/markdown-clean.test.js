@@ -22,6 +22,7 @@ import {
     truncatedMarkdownCleanError,
 } from "../../src/lib/server/imports/markdown-clean.js";
 import { selectMarkdownSource } from "../../src/lib/server/imports/markdown-source.js";
+import { buildMarkdownCleanTaskPlan } from "../../src/lib/server/imports/markdown-clean-stage.js";
 import { buildChatBody, buildLlmCacheKey, resolveLlmConfig } from "../../src/lib/server/llm.js";
 
 const RAW_DOCUMENT = `---
@@ -361,4 +362,59 @@ test("reuses the same LLM request key for unchanged batches after a partial retr
 
     assert.equal(first.path, retryFirst.path);
     assert.notEqual(first.path, second.path);
+});
+
+test("plans markdown clean files and batches in deterministic positions", () => {
+    const config = resolveLlmConfig({ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY: "test-key" });
+    const files = [
+        { relativePath: "01.md", raw: "# One\n\nFirst paragraph.", frontmatter: {} },
+        { relativePath: "02.md", raw: "# Two\n\nSecond paragraph.", frontmatter: {} },
+    ];
+    const planned = buildMarkdownCleanTaskPlan({
+        files,
+        llmConfig: config,
+        bookTitle: "Book",
+        author: "Author",
+    });
+
+    assert.equal(planned.count, 4);
+    assert.deepEqual(
+        planned.tasks.map((task) => task.position),
+        [0, 1, 2, 3],
+    );
+    assert.equal(planned.tasks[0].parent_position, undefined);
+    assert.equal(planned.tasks[1].parent_position, 0);
+    assert.equal(planned.tasks[2].parent_position, undefined);
+    assert.equal(planned.tasks[3].parent_position, 2);
+    assert.equal(planned.tasks[1].title, "01.md [batch 1/1]");
+    assert.equal(planned.tasks[1].cache_key, planned.filePlans[0].plan.batches[0].cacheKey.requestHash);
+    assert.equal(
+        planned.tasks.every((task) => task.state === "pending"),
+        true,
+    );
+
+    const cached = buildMarkdownCleanTaskPlan({
+        files,
+        llmConfig: config,
+        bookTitle: "Book",
+        author: "Author",
+        cached: true,
+    });
+
+    assert.equal(
+        cached.tasks.every((task) => task.state === "succeeded"),
+        true,
+    );
+    assert.deepEqual(cached.tasks[0].result, {
+        path: "01.md",
+        paragraphs: 1,
+        batches: 1,
+        cache_hit: true,
+    });
+    assert.deepEqual(cached.tasks[1].result, {
+        path: "01.md",
+        batch: 0,
+        paragraphs: 1,
+        cache_hit: true,
+    });
 });

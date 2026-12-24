@@ -5,6 +5,7 @@ import {
     resolveLlmConfig,
     sendChatCompletion,
 } from "#lib/server/llm.js";
+import { loadJobBatch } from "#lib/server/jobs/batches.js";
 import {
     buildImportStageCache,
     importObjectExists,
@@ -30,10 +31,19 @@ import {
     splitMarkdownDocument,
     truncatedMarkdownCleanError,
 } from "./markdown-clean.js";
-import { markdownTitleOf } from "./markdown-files.js";
+import { markdownTitleOf, parseMarkdown } from "./markdown-files.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
-import { beginImportTask, finishImportTask } from "./tasks.js";
+import { beginImportTask, finishImportTask, loadImportTasks, planImportTasks } from "./tasks.js";
+import { buildImportStageBatchKey, startImportStageBatch } from "./stage-batch.js";
+import {
+    handleBatchChildBreak,
+    handleBatchFinalizerError,
+    loadBatchJobContext,
+    readBatchJobPayload,
+} from "./batch-jobs.js";
+import { ImportBreakError } from "./stage-context.js";
+import { completeImportStage, failImportStage, interruptImportStage } from "./stage-state.js";
 
 const MARKDOWN_CLEAN_CODE_VERSION = "1";
 const REPORT_NAME = "clean-report.yaml";
@@ -60,6 +70,10 @@ function readReport(document) {
 
 function batchTitle(relativePath, index, count) {
     return `${relativePath} [batch ${index + 1}/${count}]`;
+}
+
+function fileStatsKey(artifactPrefix, position) {
+    return `${artifactPrefix}files/${position}.json`;
 }
 
 function reportResult(report, { provider, model, reasoningEffort, cacheHit, tasks }) {
@@ -137,125 +151,141 @@ function buildEntryUsage(calls) {
     };
 }
 
-async function registerCachedTasks({
-    files,
-    config,
-    bookTitle,
-    author,
-    stageRecord,
-    nextPosition,
-    onTask,
-    checkpoint,
-}) {
-    for (const file of files) {
-        await checkpoint();
-
-        const { body } = splitMarkdownDocument(file.raw);
-        const paragraphs = extractCleanableParagraphs(body);
-        const batches = chunkParagraphs(paragraphs);
-        const sectionTitle = markdownTitleOf(file.frontmatter, body, file.relativePath);
-        const parentPosition = nextPosition.value++;
-        const parentKey = `markdown/${file.relativePath}`;
-        const parent = await beginImportTask({
-            stageId: stageRecord.id,
-            position: parentPosition,
-            title: file.relativePath,
-            cacheKey: parentKey,
+export function buildFileWorkPlan(file, { llmConfig, bookTitle, author }) {
+    const { prefix, body } = splitMarkdownDocument(file.raw);
+    const paragraphs = extractCleanableParagraphs(body);
+    const batches = chunkParagraphs(paragraphs);
+    const sectionTitle = markdownTitleOf(file.frontmatter, body, file.relativePath);
+    const batchPlans = batches.map((batch, index) => {
+        const { cacheKey, legacyCacheKey } = buildRequest({
+            config: llmConfig,
+            bookTitle,
+            author,
+            sectionTitle,
+            paragraphs: batch.map((paragraph) => paragraph.text),
         });
 
-        onTask();
+        return {
+            index,
+            batch,
+            title: batchTitle(file.relativePath, index, batches.length),
+            cacheKey,
+            legacyCacheKey,
+        };
+    });
 
-        for (const [batchIndex, batch] of batches.entries()) {
-            await checkpoint();
+    return {
+        prefix,
+        body,
+        paragraphs,
+        batches: batchPlans,
+        sectionTitle,
+        parentKey: `markdown/${file.relativePath}`,
+    };
+}
 
-            const { cacheKey } = buildRequest({
-                config,
-                bookTitle,
-                author,
-                sectionTitle,
-                paragraphs: batch.map((paragraph) => paragraph.text),
-            });
-            const title = batchTitle(file.relativePath, batchIndex, batches.length);
-            const position = nextPosition.value++;
+export function buildMarkdownCleanTaskPlan({ files, llmConfig, bookTitle, author, cached = false }) {
+    const tasks = [];
+    const filePlans = [];
+    let position = 0;
 
-            await beginImportTask({
-                stageId: stageRecord.id,
-                position,
-                title,
-                cacheKey: cacheKey.requestHash,
-                parentTaskId: parent.id,
-            });
-            await finishImportTask({
-                stageId: stageRecord.id,
-                position,
-                title,
-                cacheKey: cacheKey.requestHash,
-                result: {
-                    path: file.relativePath,
-                    batch: batchIndex,
-                    paragraphs: batch.length,
-                    cache_hit: true,
-                },
-            });
-            onTask();
+    for (const file of files) {
+        const plan = buildFileWorkPlan(file, { llmConfig, bookTitle, author });
+        const parentPosition = position++;
+        const parentTask = {
+            position: parentPosition,
+            title: file.relativePath,
+            cache_key: plan.parentKey,
+            state: cached ? "succeeded" : "pending",
+        };
+
+        if (cached) {
+            parentTask.result = {
+                path: file.relativePath,
+                paragraphs: plan.paragraphs.length,
+                batches: plan.batches.length,
+                cache_hit: true,
+            };
         }
 
-        await finishImportTask({
-            stageId: stageRecord.id,
-            position: parentPosition,
-            title: file.relativePath,
-            cacheKey: parentKey,
-            result: {
-                path: file.relativePath,
-                paragraphs: paragraphs.length,
-                batches: batches.length,
-                cache_hit: true,
-            },
-        });
+        tasks.push(parentTask);
+
+        const batchTaskPositions = [];
+
+        for (const batch of plan.batches) {
+            const batchPosition = position++;
+            const task = {
+                position: batchPosition,
+                title: batch.title,
+                cache_key: batch.cacheKey.requestHash,
+                parent_position: parentPosition,
+                state: cached ? "succeeded" : "pending",
+            };
+
+            if (cached) {
+                task.result = {
+                    path: file.relativePath,
+                    batch: batch.index,
+                    paragraphs: batch.batch.length,
+                    cache_hit: true,
+                };
+            }
+
+            tasks.push(task);
+            batchTaskPositions.push(batchPosition);
+        }
+
+        filePlans.push({ file, plan, parentTask, batchTaskPositions });
     }
+
+    return { tasks, filePlans, count: position };
 }
 
 async function cleanFile({
     file,
+    filePlan,
+    parentTask,
+    batchTasks,
     llmConfig,
     bookTitle,
     author,
     maxLineLength,
     importRecord,
     stageRecord,
-    cache,
+    artifactPrefix,
     checkpoint,
     signal,
-    stats,
-    nextPosition,
-    onTask,
 }) {
-    const { prefix, body } = splitMarkdownDocument(file.raw);
-    const paragraphs = extractCleanableParagraphs(body);
-    const batches = chunkParagraphs(paragraphs);
+    const { prefix, body, paragraphs, batches, sectionTitle } = filePlan;
     const correctedTexts = paragraphs.map((paragraph) => paragraph.text);
-    const sectionTitle = markdownTitleOf(file.frontmatter, body, file.relativePath);
-    const parentPosition = nextPosition.value++;
-    const parentKey = `markdown/${file.relativePath}`;
     const parent = await beginImportTask({
         stageId: stageRecord.id,
-        position: parentPosition,
-        title: file.relativePath,
-        cacheKey: parentKey,
+        position: parentTask.position,
+        title: parentTask.title,
+        cacheKey: parentTask.cache_key,
     });
+    const stats = {
+        paragraphs: paragraphs.length,
+        batches: batches.length,
+        edits_applied: 0,
+        edits_rejected: 0,
+        llm_cache_hits: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        costPriced: true,
+        costUsd: 0,
+        examples: [],
+        rejected_examples: [],
+    };
 
-    onTask();
-    stats.files += 1;
-    stats.paragraphs += paragraphs.length;
-    stats.batches += batches.length;
+    await checkpoint();
 
-    let fileEditsApplied = 0;
-    let fileEditsRejected = 0;
-
-    for (const [batchIndex, batch] of batches.entries()) {
+    for (const [batchIndex, batchPlan] of batches.entries()) {
         await checkpoint();
 
-        const batchTexts = batch.map((paragraph) => paragraph.text);
+        const batchTask = batchTasks[batchIndex];
+        const batchTexts = batchPlan.batch.map((paragraph) => paragraph.text);
         const {
             body: requestBody,
             cacheKey,
@@ -267,17 +297,18 @@ async function cleanFile({
             sectionTitle,
             paragraphs: batchTexts,
         });
-        const title = batchTitle(file.relativePath, batchIndex, batches.length);
-        const position = nextPosition.value++;
+
+        if (batchTask.cache_key !== cacheKey.requestHash) {
+            throw new Error(`markdown_clean task cache key mismatch for ${file.relativePath} batch ${batchIndex}`);
+        }
 
         await beginImportTask({
             stageId: stageRecord.id,
-            position,
-            title,
-            cacheKey: cacheKey.requestHash,
+            position: batchTask.position,
+            title: batchTask.title,
+            cacheKey: batchTask.cache_key,
             parentTaskId: parent.id,
         });
-        onTask();
 
         let entry = null;
         let cacheHit = false;
@@ -308,11 +339,11 @@ async function cleanFile({
             let callMaxTokens = requestBody.max_tokens;
 
             for (let attempt = 0; attempt < 2; attempt += 1) {
-                const body = attempt === 0 ? requestBody : { ...requestBody, max_tokens: callMaxTokens };
+                const requestWithTokens = attempt === 0 ? requestBody : { ...requestBody, max_tokens: callMaxTokens };
 
                 response = await sendChatCompletion({
                     config: llmConfig,
-                    body,
+                    body: requestWithTokens,
                     signal,
                 });
                 const cost = await recordLlmCost({
@@ -382,12 +413,10 @@ async function cleanFile({
         const edits = readCleanEdits(entry.content);
         const applied = applyEdits(batchTexts, edits);
 
-        for (const [localIndex, paragraph] of batch.entries()) {
+        for (const [localIndex, paragraph] of batchPlan.batch.entries()) {
             correctedTexts[paragraph.index] = applied.texts[localIndex];
         }
 
-        fileEditsApplied += applied.applied.length;
-        fileEditsRejected += applied.rejected.length;
         stats.edits_applied += applied.applied.length;
         stats.edits_rejected += applied.rejected.length;
 
@@ -413,13 +442,13 @@ async function cleanFile({
 
         await finishImportTask({
             stageId: stageRecord.id,
-            position,
-            title,
-            cacheKey: cacheKey.requestHash,
+            position: batchTask.position,
+            title: batchTask.title,
+            cacheKey: batchTask.cache_key,
             result: {
                 path: file.relativePath,
                 batch: batchIndex,
-                paragraphs: batch.length,
+                paragraphs: batchPlan.batch.length,
                 cache_hit: cacheHit,
                 edits_applied: applied.applied.length,
                 edits_rejected: applied.rejected.length,
@@ -438,32 +467,58 @@ async function cleanFile({
         maxLineLength,
     });
 
-    await writeImportObjectText(`${cache.artifactPrefix}markdown/${file.relativePath}`, cleanedRaw, {
+    await writeImportObjectText(`${artifactPrefix}markdown/${file.relativePath}`, cleanedRaw, {
         contentType: MARKDOWN_CONTENT_TYPE,
     });
+
+    await writeImportObjectText(
+        fileStatsKey(artifactPrefix, parentTask.position),
+        JSON.stringify({
+            path: file.relativePath,
+            paragraphs: stats.paragraphs,
+            batches: stats.batches,
+            edits_applied: stats.edits_applied,
+            edits_rejected: stats.edits_rejected,
+            llm_cache_hits: stats.llm_cache_hits,
+            input_tokens: stats.input_tokens,
+            output_tokens: stats.output_tokens,
+            cached_input_tokens: stats.cached_input_tokens,
+            cost_priced: stats.costPriced,
+            cost_usd: stats.costUsd,
+            examples: stats.examples,
+            rejected_examples: stats.rejected_examples,
+        }),
+        { contentType: JSON_CONTENT_TYPE },
+    );
+
     await checkpoint();
 
     await finishImportTask({
         stageId: stageRecord.id,
-        position: parentPosition,
-        title: file.relativePath,
-        cacheKey: parentKey,
+        position: parentTask.position,
+        title: parentTask.title,
+        cacheKey: parentTask.cache_key,
         result: {
             path: file.relativePath,
             paragraphs: paragraphs.length,
             batches: batches.length,
-            edits_applied: fileEditsApplied,
-            edits_rejected: fileEditsRejected,
             cache_hit: false,
         },
     });
+
+    return {
+        path: file.relativePath,
+        paragraphs: paragraphs.length,
+        batches: batches.length,
+        edits_applied: stats.edits_applied,
+        edits_rejected: stats.edits_rejected,
+    };
 }
 
-export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpoint, signal }) {
+export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpoint }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
     const markdownStage = await loadSucceededImportStage(importRecord.id, "markdown");
     const config = parseYaml(await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`));
-    const maxLineLength = config?.max_line_length ?? 120;
     const bookTitle = typeof config?.title === "string" ? config.title : "";
     const authors = Array.isArray(config?.bibliography?.authors) ? config.bibliography.authors : [];
     const author = authors.join(", ");
@@ -481,6 +536,14 @@ export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpo
         codeVersion: MARKDOWN_CLEAN_CODE_VERSION,
     });
 
+    if (stageRecord.batch_id) {
+        const existingBatch = await loadJobBatch(stageRecord.batch_id);
+
+        if (existingBatch && existingBatch.state === "running") {
+            return { deferred: true, batchId: existingBatch.id };
+        }
+    }
+
     await checkpoint();
 
     const files = await loadMarkdownFiles(markdownStage.artifact_prefix);
@@ -488,25 +551,18 @@ export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpo
     const reportKey = `${cache.artifactPrefix}${REPORT_NAME}`;
     const cleanKeys = files.map((file) => `${cache.artifactPrefix}markdown/${file.relativePath}`);
     const stageCacheHit = existingKeys.has(reportKey) && cleanKeys.every((key) => existingKeys.has(key));
-    const nextPosition = { value: 0 };
-    let taskCount = 0;
-    const onTask = () => {
-        taskCount += 1;
-    };
 
     if (stageCacheHit) {
         const report = readReport(parseYaml(await readImportObjectText(reportKey)));
-
-        await registerCachedTasks({
+        const planned = buildMarkdownCleanTaskPlan({
             files,
-            config: llmConfig,
+            llmConfig,
             bookTitle,
             author,
-            stageRecord,
-            nextPosition,
-            onTask,
-            checkpoint,
+            cached: true,
         });
+
+        await planImportTasks({ stageId: stageRecord.id, tasks: planned.tasks });
         await checkpoint();
 
         return {
@@ -517,13 +573,171 @@ export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpo
                 model: llmConfig.model,
                 reasoningEffort: llmConfig.reasoning_effort,
                 cacheHit: true,
-                tasks: taskCount,
+                tasks: planned.count,
             }),
         };
     }
 
-    const stats = {
-        files: 0,
+    const planned = buildMarkdownCleanTaskPlan({
+        files,
+        llmConfig,
+        bookTitle,
+        author,
+        cached: false,
+    });
+    const existingTasks = await loadImportTasks(stageRecord.id);
+    const existingByPosition = new Map(existingTasks.map((task) => [task.position, task]));
+
+    for (const task of planned.tasks) {
+        if (task.parent_position !== undefined) continue;
+
+        const existing = existingByPosition.get(task.position);
+        const statsKey = fileStatsKey(cache.artifactPrefix, task.position);
+
+        if (existing?.state === "succeeded" && !existingKeys.has(statsKey)) {
+            task.force_pending = true;
+        }
+    }
+
+    await planImportTasks({ stageId: stageRecord.id, tasks: planned.tasks });
+    await checkpoint();
+
+    const plannedTasks = await loadImportTasks(stageRecord.id);
+    const taskByPosition = new Map(plannedTasks.map((task) => [task.position, task]));
+    const jobs = planned.filePlans
+        .filter(({ parentTask }) => taskByPosition.get(parentTask.position)?.state !== "succeeded")
+        .map(({ file, parentTask }) => ({
+            importId: String(importRecord.id),
+            stage: "markdown_clean",
+            position: parentTask.position,
+            path: file.relativePath,
+        }));
+
+    const started = await startImportStageBatch({
+        importId: importRecord.id,
+        stage: "markdown_clean",
+        batchKey: buildImportStageBatchKey({
+            importId: importRecord.id,
+            stage: "markdown_clean",
+            previousBatchId: stageRecord.batch_id,
+        }),
+        cacheKey: cache.cacheKey,
+        artifactPrefix: cache.artifactPrefix,
+        jobKind: "import.markdown_clean.file",
+        jobQueue: "import",
+        jobs,
+        finalizeKind: "import.markdown_clean.finalize",
+        finalizeQueue: "import",
+        finalizePayload: { importId: String(importRecord.id), stage: "markdown_clean" },
+        cancelPendingOnFailure: true,
+    });
+
+    if (!started.ok) {
+        throw new Error(`markdown_clean stage could not start its batch: ${started.reason}`);
+    }
+
+    return {
+        deferred: true,
+        batchId: started.batch.id,
+    };
+}
+
+export async function runMarkdownCleanFileJob(payload, { job, signal } = {}) {
+    const { importId, stage, path, position } = readBatchJobPayload(payload, {
+        expectedStage: "markdown_clean",
+        requirePath: true,
+        requirePosition: true,
+    });
+    const context = await loadBatchJobContext({ importId, stage, signal });
+    const { importRecord, stageRecord, checkpoint } = context;
+
+    if (stageRecord.state !== "running") {
+        return { status: "skipped", reason: "stage_not_running", importId, stage };
+    }
+
+    const tasks = await loadImportTasks(stageRecord.id);
+    const parentTask = tasks.find((task) => task.position === position);
+
+    if (!parentTask) {
+        throw new Error(`No markdown_clean task at position ${position}`);
+    }
+
+    if (parentTask.state === "succeeded") {
+        return { status: "already_succeeded", path, position };
+    }
+
+    const batchTasks = tasks
+        .filter((task) => task.parent_task_id === parentTask.id)
+        .sort((left, right) => left.position - right.position);
+
+    try {
+        await checkpoint();
+
+        const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
+        const markdownStage = await loadSucceededImportStage(importRecord.id, "markdown");
+        const config = parseYaml(await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`));
+        const maxLineLength = config?.max_line_length ?? 120;
+        const bookTitle = typeof config?.title === "string" ? config.title : "";
+        const authors = Array.isArray(config?.bibliography?.authors) ? config.bibliography.authors : [];
+        const author = authors.join(", ");
+        const llmConfig = resolveLlmConfig();
+        const raw = await readImportObjectText(`${markdownStage.artifact_prefix}markdown/${path}`);
+        const { frontmatter, body } = parseMarkdown(raw);
+        const file = { relativePath: path, raw, frontmatter, body };
+        const filePlan = buildFileWorkPlan(file, { llmConfig, bookTitle, author });
+
+        if (batchTasks.length !== filePlan.batches.length) {
+            throw new Error(
+                `markdown_clean tasks for ${path} have ${batchTasks.length} batches, expected ${filePlan.batches.length}`,
+            );
+        }
+
+        return await cleanFile({
+            file,
+            filePlan,
+            parentTask,
+            batchTasks,
+            llmConfig,
+            bookTitle,
+            author,
+            maxLineLength,
+            importRecord,
+            stageRecord,
+            artifactPrefix: stageRecord.artifact_prefix,
+            checkpoint,
+            signal,
+        });
+    } catch (error) {
+        if (error instanceof ImportBreakError) {
+            await handleBatchChildBreak({
+                stageId: stageRecord.id,
+                positions: [parentTask.position, ...batchTasks.map((task) => task.position)],
+                importId,
+                stage,
+                batchId: job?.batch_id ? String(job.batch_id) : null,
+            });
+
+            return { status: "paused", reason: "break_requested", importId, stage, path };
+        }
+
+        const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+
+        await finishImportTask({
+            stageId: stageRecord.id,
+            position: parentTask.position,
+            title: parentTask.title,
+            cacheKey: parentTask.cache_key,
+            state: "failed",
+            result: parentTask.result ?? {},
+            error: message,
+        });
+
+        throw error;
+    }
+}
+
+function aggregateFileStats(statsFiles) {
+    const totals = {
         paragraphs: 0,
         batches: 0,
         edits_applied: 0,
@@ -532,63 +746,142 @@ export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpo
         input_tokens: 0,
         output_tokens: 0,
         cached_input_tokens: 0,
-        costPriced: true,
-        costUsd: 0,
+        cost_priced: true,
+        cost_usd: 0,
         examples: [],
         rejected_examples: [],
     };
 
-    for (const file of files) {
-        await checkpoint();
-        await cleanFile({
-            file,
-            llmConfig,
-            bookTitle,
-            author,
-            maxLineLength,
-            importRecord,
-            stageRecord,
-            cache,
-            checkpoint,
-            signal,
-            stats,
-            nextPosition,
-            onTask,
-        });
+    for (const stats of statsFiles) {
+        totals.paragraphs += Number(stats.paragraphs ?? 0);
+        totals.batches += Number(stats.batches ?? 0);
+        totals.edits_applied += Number(stats.edits_applied ?? 0);
+        totals.edits_rejected += Number(stats.edits_rejected ?? 0);
+        totals.llm_cache_hits += Number(stats.llm_cache_hits ?? 0);
+        totals.input_tokens += Number(stats.input_tokens ?? 0);
+        totals.output_tokens += Number(stats.output_tokens ?? 0);
+        totals.cached_input_tokens += Number(stats.cached_input_tokens ?? 0);
+
+        if (stats.cost_priced === false) {
+            totals.cost_priced = false;
+        } else {
+            totals.cost_usd += Number(stats.cost_usd ?? 0);
+        }
+
+        appendReportExamples(totals.examples, stats.examples ?? []);
+        appendReportExamples(totals.rejected_examples, stats.rejected_examples ?? []);
     }
 
-    const report = {
-        provider: llmConfig.provider,
-        model: llmConfig.model,
-        reasoning_effort: llmConfig.reasoning_effort,
-        prompt_version: MARKDOWN_CLEAN_PROMPT_VERSION,
-        files: stats.files,
-        paragraphs: stats.paragraphs,
-        batches: stats.batches,
-        edits_applied: stats.edits_applied,
-        edits_rejected: stats.edits_rejected,
-        llm_cache_hits: stats.llm_cache_hits,
-        input_tokens: stats.input_tokens,
-        output_tokens: stats.output_tokens,
-        cached_input_tokens: stats.cached_input_tokens,
-        cost_usd: stats.costPriced ? roundUsd(stats.costUsd) : null,
-        cost_basis: COST_BASIS,
-        examples: stats.examples,
-        rejected_examples: stats.rejected_examples,
-    };
+    return totals;
+}
 
-    await writeImportObjectText(reportKey, dumpYaml(report));
-    await checkpoint();
+export async function runMarkdownCleanFinalizeJob(payload, { job, signal } = {}) {
+    const { importId, stage, batchId } = readBatchJobPayload(payload, { expectedStage: "markdown_clean" });
 
-    return {
-        cacheKey: cache.cacheKey,
-        artifactPrefix: cache.artifactPrefix,
-        result: reportResult(report, {
+    if (!batchId) {
+        throw new Error("markdown_clean finalizer requires payload.batchId");
+    }
+
+    const context = await loadBatchJobContext({ importId, stage, signal });
+    const { stageRecord, checkpoint } = context;
+
+    if (["succeeded", "skipped"].includes(stageRecord.state)) {
+        return { status: "already_completed", importId, stage };
+    }
+
+    if (stageRecord.state !== "running") {
+        return { status: "skipped", reason: "stage_not_running", state: stageRecord.state, importId, stage };
+    }
+
+    try {
+        await checkpoint();
+
+        const batch = await loadJobBatch(batchId);
+
+        if (!batch) {
+            throw new Error(`markdown_clean batch ${batchId} not found`);
+        }
+
+        const failedCount = Number(batch.result?.failed ?? 0);
+
+        if (failedCount > 0) {
+            const failedJob = (batch.jobs ?? []).find(
+                (entry) =>
+                    entry.state === "failed" &&
+                    entry.last_error &&
+                    entry.last_error !== "cancelled because a batch sibling failed",
+            );
+            const message = `markdown_clean batch failed: ${failedJob?.last_error ?? batch.error ?? "unknown job failure"}`;
+
+            await failImportStage(importId, stage, new Error(message));
+
+            return { status: "failed", importId, stage, error: message };
+        }
+
+        const llmConfig = resolveLlmConfig();
+        const tasks = await loadImportTasks(stageRecord.id);
+        const parentTasks = tasks
+            .filter((task) => task.parent_task_id === null)
+            .sort((left, right) => left.position - right.position);
+
+        if (parentTasks.some((task) => task.state !== "succeeded")) {
+            throw new Error("markdown_clean finalizer requires every file task to be succeeded");
+        }
+
+        const statsFiles = await Promise.all(
+            parentTasks.map(async (task) => {
+                const raw = await readImportObjectText(fileStatsKey(stageRecord.artifact_prefix, task.position));
+
+                return JSON.parse(raw);
+            }),
+        );
+        const totals = aggregateFileStats(statsFiles);
+        const report = {
             provider: llmConfig.provider,
             model: llmConfig.model,
-            reasoningEffort: llmConfig.reasoning_effort,
-            cacheHit: false,
-            tasks: taskCount,
-        }),
-    };
+            reasoning_effort: llmConfig.reasoning_effort,
+            prompt_version: MARKDOWN_CLEAN_PROMPT_VERSION,
+            files: parentTasks.length,
+            paragraphs: totals.paragraphs,
+            batches: totals.batches,
+            edits_applied: totals.edits_applied,
+            edits_rejected: totals.edits_rejected,
+            llm_cache_hits: totals.llm_cache_hits,
+            input_tokens: totals.input_tokens,
+            output_tokens: totals.output_tokens,
+            cached_input_tokens: totals.cached_input_tokens,
+            cost_usd: totals.cost_priced ? roundUsd(totals.cost_usd) : null,
+            cost_basis: COST_BASIS,
+            examples: totals.examples,
+            rejected_examples: totals.rejected_examples,
+        };
+
+        await writeImportObjectText(`${stageRecord.artifact_prefix}${REPORT_NAME}`, dumpYaml(report));
+        await checkpoint();
+
+        const completed = await completeImportStage({
+            importId,
+            stage,
+            cacheKey: stageRecord.cache_key,
+            artifactPrefix: stageRecord.artifact_prefix,
+            result: reportResult(report, {
+                provider: llmConfig.provider,
+                model: llmConfig.model,
+                reasoningEffort: llmConfig.reasoning_effort,
+                cacheHit: false,
+                tasks: tasks.length,
+            }),
+        });
+
+        return { status: "completed", importId, stage, result: completed };
+    } catch (error) {
+        if (error instanceof ImportBreakError) {
+            await interruptImportStage(importId, stage);
+
+            return { status: "paused", reason: "break_requested", importId, stage };
+        }
+
+        await handleBatchFinalizerError(error, { importId, stage, job });
+        throw error;
+    }
 }
