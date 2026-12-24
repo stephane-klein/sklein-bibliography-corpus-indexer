@@ -8,6 +8,7 @@
     import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
     import { getImports } from "./_components/imports.remote.js";
     import {
+        parsePositiveIntegerOption,
         parseUploadBody,
         parseUploadResult,
         uploadPercent,
@@ -23,6 +24,9 @@
     let markdownClean = $state(true);
     let batch = $state(false);
     let pauseAt = $state("");
+    let testMode = $state(false);
+    let maxDocuments = $state("4");
+    let maxChunksPerDocument = $state("2");
     let uploading = $state(false);
     let uploadError = $state(null);
     let uploadedBytes = $state(0);
@@ -65,13 +69,27 @@
     }
 
     function durationText(item) {
-        const seconds = elapsedSeconds(item.created_at, item.finished_at ?? null);
+        const seconds = elapsedSeconds(item.requested_at, item.finished_at ?? null);
 
         return seconds === null ? "—" : formatElapsedDuration(seconds);
     }
 
     function durationInProgress(item) {
         return item.state === "running" && !item.finished_at;
+    }
+
+    function partialLimitsText(item) {
+        const parts = [];
+
+        if (item.max_documents != null) {
+            parts.push(m.admin_import_partial_max_documents({ count: item.max_documents }));
+        }
+
+        if (item.max_chunks_per_document != null) {
+            parts.push(m.admin_import_partial_max_chunks({ count: item.max_chunks_per_document }));
+        }
+
+        return parts.join(" · ");
     }
 
     function onFileChange(event) {
@@ -91,6 +109,7 @@
             forbidden: "admin_imports_upload_forbidden",
             storage_unavailable: "admin_imports_upload_storage_unavailable",
             invalid_options: "admin_imports_upload_invalid_options",
+            invalid_test_limits: "admin_imports_upload_invalid_test_limits",
             server_error: "admin_imports_upload_server_error",
         };
 
@@ -114,12 +133,22 @@
             return;
         }
 
+        const maxDocumentsValue = testMode ? parsePositiveIntegerOption(maxDocuments) : null;
+        const maxChunksPerDocumentValue = testMode ? parsePositiveIntegerOption(maxChunksPerDocument) : null;
+
+        if (testMode && (maxDocumentsValue === null || maxChunksPerDocumentValue === null)) {
+            uploadError = { kind: "invalid_test_limits" };
+            return;
+        }
+
         const target = uploadUrl({
             fileName: selectedFile.name,
             tocReview,
             markdownClean,
             batch,
             pauseAt,
+            maxDocuments: maxDocumentsValue,
+            maxChunksPerDocument: maxChunksPerDocumentValue,
         });
 
         uploading = true;
@@ -277,6 +306,94 @@
                     {/each}
                 </select>
             </div>
+
+            <section
+                class="max-w-xl rounded-sm border border-amber-200 bg-amber-50 px-3 py-2.5"
+                aria-labelledby="import-test-mode-title"
+            >
+                <div class="flex flex-wrap items-center gap-2">
+                    <h3
+                        id="import-test-mode-title"
+                        class="text-sm font-bold text-amber-900"
+                    >
+                        {m.admin_imports_test_mode_title()}
+                    </h3>
+                    <span
+                        class="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                    >
+                        {m.admin_imports_test_mode_admin_badge()}
+                    </span>
+                </div>
+                <p class="mt-1 text-xs text-amber-900">{m.admin_imports_test_mode_description()}</p>
+
+                <label class="mt-2 flex items-start gap-2 text-sm font-semibold text-amber-900">
+                    <input
+                        class="mt-0.5"
+                        type="checkbox"
+                        checked={testMode}
+                        disabled={uploading}
+                        onchange={(event) => (testMode = event.currentTarget.checked)}
+                    />
+                    <span>{m.admin_imports_test_mode_enable()}</span>
+                </label>
+
+                {#if testMode}
+                    <div class="mt-3 border-t border-amber-200 pt-3">
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label
+                                    for="import-max-documents"
+                                    class="mb-1 block text-xs font-semibold text-amber-900"
+                                >
+                                    {m.admin_imports_test_mode_max_documents()}
+                                </label>
+                                <input
+                                    id="import-max-documents"
+                                    class="w-full rounded-sm border border-amber-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus-visible:outline-2 focus-visible:outline-amber-600"
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={maxDocuments}
+                                    disabled={uploading}
+                                    oninput={(event) => (maxDocuments = event.currentTarget.value)}
+                                />
+                                <p class="mt-1 text-[11px] text-amber-800">
+                                    {m.admin_imports_test_mode_max_documents_help()}
+                                </p>
+                            </div>
+                            <div>
+                                <label
+                                    for="import-max-chunks"
+                                    class="mb-1 block text-xs font-semibold text-amber-900"
+                                >
+                                    {m.admin_imports_test_mode_max_chunks()}
+                                </label>
+                                <input
+                                    id="import-max-chunks"
+                                    class="w-full rounded-sm border border-amber-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus-visible:outline-2 focus-visible:outline-amber-600"
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={maxChunksPerDocument}
+                                    disabled={uploading}
+                                    oninput={(event) => (maxChunksPerDocument = event.currentTarget.value)}
+                                />
+                                <p class="mt-1 text-[11px] text-amber-800">
+                                    {m.admin_imports_test_mode_max_chunks_help()}
+                                </p>
+                            </div>
+                        </div>
+                        <p class="mt-2 rounded-sm bg-amber-100 px-2 py-1.5 text-xs text-amber-900">
+                            {m.admin_imports_test_mode_summary({
+                                documents: maxDocuments || "—",
+                                chunks: maxChunksPerDocument || "—",
+                            })}
+                        </p>
+                    </div>
+                {/if}
+
+                <p class="mt-2 text-[11px] text-amber-800">{m.admin_imports_test_mode_admin_note()}</p>
+            </section>
 
             {#if uploading}
                 <div
@@ -464,6 +581,13 @@
                                     <div class="mt-0.5 text-xs text-gray-500">
                                         {item.source_file_name} · {formatFileSize(item.source_byte_size)}
                                     </div>
+                                    {#if partialLimitsText(item)}
+                                        <div
+                                            class="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+                                        >
+                                            {m.admin_import_partial_badge()} · {partialLimitsText(item)}
+                                        </div>
+                                    {/if}
                                 </td>
                                 <td class="border-b border-gray-200 py-2.5 pr-3">
                                     <span

@@ -5087,6 +5087,13 @@ COMMENT ON FUNCTION import_stage_position(text)
 -- object key is already known when the row is inserted. Disabled stages are
 -- created as skipped with a result reason. A pause requested before metadata
 -- leaves the import paused without a job.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT);
+DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ);
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION create_import_with_stages(
     _import_id BIGINT,
     _owner_user_id TEXT,
@@ -5099,7 +5106,10 @@ CREATE OR REPLACE FUNCTION create_import_with_stages(
     _toc_review_enabled BOOLEAN DEFAULT TRUE,
     _markdown_clean_enabled BOOLEAN DEFAULT TRUE,
     _llm_batch_enabled BOOLEAN DEFAULT FALSE,
-    _pause_at_stage TEXT DEFAULT NULL
+    _pause_at_stage TEXT DEFAULT NULL,
+    _requested_at TIMESTAMPTZ DEFAULT NULL,
+    _max_documents INT DEFAULT NULL,
+    _max_chunks_per_document INT DEFAULT NULL
 ) RETURNS JSONB
 LANGUAGE sql
 AS $$
@@ -5117,7 +5127,10 @@ AS $$
             pause_at_stage,
             toc_review_enabled,
             markdown_clean_enabled,
-            llm_batch_enabled
+            llm_batch_enabled,
+            requested_at,
+            max_documents,
+            max_chunks_per_document
         )
         OVERRIDING SYSTEM VALUE
         VALUES (
@@ -5133,7 +5146,10 @@ AS $$
             _pause_at_stage,
             _toc_review_enabled,
             _markdown_clean_enabled,
-            _llm_batch_enabled
+            _llm_batch_enabled,
+            COALESCE(_requested_at, now()),
+            _max_documents,
+            _max_chunks_per_document
         )
         RETURNING *
     ),
@@ -5181,6 +5197,9 @@ AS $$
         'toc_review_enabled', i.toc_review_enabled,
         'markdown_clean_enabled', i.markdown_clean_enabled,
         'llm_batch_enabled', i.llm_batch_enabled,
+        'max_documents', i.max_documents,
+        'max_chunks_per_document', i.max_chunks_per_document,
+        'requested_at', to_char(i.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
         'created_at', to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
     )
     FROM inserted_import i
@@ -5188,12 +5207,19 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION create_import_with_stages(
-    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT
+    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ, INT, INT
 )
-    IS 'Inserts one imports row with the supplied reserved id and its seven import_stages rows (position 1..7). toc_review and markdown_clean rows are skipped with reason option_disabled when disabled. A pause_at_stage of metadata starts the import paused; other pause requests are stored. Returns the created import summary as JSONB.';
+    IS 'Inserts one imports row with the supplied reserved id, requested_at (default now), optional test limits max_documents and max_chunks_per_document, and its seven import_stages rows (position 1..7). toc_review and markdown_clean rows are skipped with reason option_disabled when disabled. A pause_at_stage of metadata starts the import paused; other pause requests are stored. Returns the created import summary as JSONB.';
 
 -- Creates the import and enqueues the first metadata job in the same
 -- transaction. An import paused before metadata gets no job until resume.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT);
+DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ);
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION create_import_with_stages_and_first_job(
     _import_id BIGINT,
     _owner_user_id TEXT,
@@ -5206,7 +5232,10 @@ CREATE OR REPLACE FUNCTION create_import_with_stages_and_first_job(
     _toc_review_enabled BOOLEAN DEFAULT TRUE,
     _markdown_clean_enabled BOOLEAN DEFAULT TRUE,
     _llm_batch_enabled BOOLEAN DEFAULT FALSE,
-    _pause_at_stage TEXT DEFAULT NULL
+    _pause_at_stage TEXT DEFAULT NULL,
+    _requested_at TIMESTAMPTZ DEFAULT NULL,
+    _max_documents INT DEFAULT NULL,
+    _max_chunks_per_document INT DEFAULT NULL
 ) RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
@@ -5226,7 +5255,10 @@ BEGIN
         _toc_review_enabled => _toc_review_enabled,
         _markdown_clean_enabled => _markdown_clean_enabled,
         _llm_batch_enabled => _llm_batch_enabled,
-        _pause_at_stage => _pause_at_stage
+        _pause_at_stage => _pause_at_stage,
+        _requested_at => _requested_at,
+        _max_documents => _max_documents,
+        _max_chunks_per_document => _max_chunks_per_document
     );
 
     IF v_created->>'state' = 'paused' THEN
@@ -5246,7 +5278,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION create_import_with_stages_and_first_job(
-    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT
+    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ, INT, INT
 )
     IS 'Calls create_import_with_stages and inserts the first import.stage metadata job in the same transaction. Returns the import summary plus next_stage and job_id; a paused import gets no job.';
 
@@ -5497,6 +5529,8 @@ BEGIN
             'toc_review_enabled', v_import.toc_review_enabled,
             'markdown_clean_enabled', v_import.markdown_clean_enabled,
             'llm_batch_enabled', v_import.llm_batch_enabled,
+            'max_documents', v_import.max_documents,
+            'max_chunks_per_document', v_import.max_chunks_per_document,
             'slug_conflict_root_nanoid', v_import.slug_conflict_root_nanoid,
             'slug_confirmed_at', CASE
                 WHEN v_import.slug_confirmed_at IS NULL THEN NULL
@@ -6101,6 +6135,7 @@ BEGIN
                END,
                break_requested_at = NULL,
                last_error = NULL,
+               requested_at = now(),
                finished_at = NULL
          WHERE id = _import_id
          RETURNING * INTO v_import;
@@ -6115,6 +6150,7 @@ BEGIN
                END,
                break_requested_at = NULL,
                last_error = NULL,
+               requested_at = now(),
                finished_at = NULL
          WHERE id = _import_id
          RETURNING * INTO v_import;
@@ -6127,7 +6163,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION rerun_import_from_stage(BIGINT, TEXT, TEXT[])
-    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, deletes import_tasks of the reset stages, and enqueues the next handled stage from position 0. Keeps batch_id as the previous batch reference. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with any active job whose payload carries the importId, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
+    IS 'Resets target stage and later non-disabled stages to pending, clears cache_key, artifact_prefix, result and errors, deletes import_tasks of the reset stages, sets requested_at to now and enqueues the next handled stage from position 0. Keeps batch_id as the previous batch reference. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with any active job whose payload carries the importId, disabled skipped target stages, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
 
 
 
@@ -6672,10 +6708,13 @@ AS $$
             i.toc_review_enabled,
             i.markdown_clean_enabled,
             i.llm_batch_enabled,
+            i.max_documents,
+            i.max_chunks_per_document,
             i.slug_conflict_root_nanoid,
             i.slug_confirmed_at,
             i.root_deleted_at,
             i.last_error,
+            i.requested_at,
             i.created_at,
             i.started_at,
             i.finished_at,
@@ -6716,6 +6755,8 @@ AS $$
                     'toc_review_enabled', p.toc_review_enabled,
                     'markdown_clean_enabled', p.markdown_clean_enabled,
                     'llm_batch_enabled', p.llm_batch_enabled,
+                    'max_documents', p.max_documents,
+                    'max_chunks_per_document', p.max_chunks_per_document,
                     'slug_conflict_root_nanoid', p.slug_conflict_root_nanoid,
                     'slug_confirmed_at', CASE
                         WHEN p.slug_confirmed_at IS NULL THEN NULL
@@ -6726,6 +6767,7 @@ AS $$
                         ELSE to_char(p.root_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
                     END,
                     'last_error', p.last_error,
+                    'requested_at', to_char(p.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                     'created_at', to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                     'started_at', CASE
                         WHEN p.started_at IS NULL THEN NULL
@@ -6827,6 +6869,8 @@ AS $$
             'toc_review_enabled', i.toc_review_enabled,
             'markdown_clean_enabled', i.markdown_clean_enabled,
             'llm_batch_enabled', i.llm_batch_enabled,
+            'max_documents', i.max_documents,
+            'max_chunks_per_document', i.max_chunks_per_document,
             'slug_conflict_root_nanoid', i.slug_conflict_root_nanoid,
             'slug_confirmed_at', CASE
                 WHEN i.slug_confirmed_at IS NULL THEN NULL
@@ -6837,6 +6881,7 @@ AS $$
                 ELSE to_char(i.root_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
             END,
             'last_error', i.last_error,
+            'requested_at', to_char(i.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
             'created_at', to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
             'started_at', CASE
                 WHEN i.started_at IS NULL THEN NULL

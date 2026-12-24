@@ -4,6 +4,7 @@ import test from "node:test";
 import { POST as uploadPost } from "../../src/routes/(private)/admin/imports/upload/+server.js";
 import {
     MAX_UPLOAD_BYTES,
+    parsePositiveIntegerOption,
     parseUploadBody,
     parseUploadResult,
     uploadPercent,
@@ -45,6 +46,23 @@ test("builds the upload URL with options and pause stage", () => {
         uploadUrl({ fileName: "book.epub" }),
         "/admin/imports/upload?file_name=book.epub&toc_review=1&markdown_clean=1&batch=0",
     );
+
+    const limited = new URL(
+        uploadUrl({
+            fileName: "book.epub",
+            maxDocuments: 4,
+            maxChunksPerDocument: 2,
+        }),
+        "https://example.test",
+    );
+    assert.equal(limited.searchParams.get("max_documents"), "4");
+    assert.equal(limited.searchParams.get("max_chunks_per_document"), "2");
+    assert.equal(parsePositiveIntegerOption("4"), 4);
+    assert.equal(parsePositiveIntegerOption("04"), 4);
+    assert.equal(parsePositiveIntegerOption("0"), null);
+    assert.equal(parsePositiveIntegerOption("-1"), null);
+    assert.equal(parsePositiveIntegerOption("1.5"), null);
+    assert.equal(parsePositiveIntegerOption("abc"), null);
 });
 
 test("computes upload progress and parses responses", () => {

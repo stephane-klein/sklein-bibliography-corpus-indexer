@@ -35,6 +35,7 @@ function uploadProblem(status, reason, detail, url, extra = {}) {
 }
 
 export async function POST(event) {
+    const requestedAt = new Date();
     const authError = requireUser(event);
     if (authError) return authError;
 
@@ -47,8 +48,16 @@ export async function POST(event) {
         return uploadProblem(422, "invalid_options", parsedQuery.detail, event.request.url);
     }
 
-    const { fileName, contentType, tocReviewEnabled, markdownCleanEnabled, llmBatchEnabled, pauseAtStage } =
-        parsedQuery.value;
+    const {
+        fileName,
+        contentType,
+        tocReviewEnabled,
+        markdownCleanEnabled,
+        llmBatchEnabled,
+        pauseAtStage,
+        maxDocuments,
+        maxChunksPerDocument,
+    } = parsedQuery.value;
 
     if (!isImportsStorageConfigured()) {
         return uploadProblem(503, "storage_unavailable", "Import object storage is not configured", event.request.url);
@@ -84,6 +93,9 @@ export async function POST(event) {
         markdownCleanEnabled,
         llmBatchEnabled,
         pauseAtStage,
+        requestedAt,
+        maxDocuments,
+        maxChunksPerDocument,
     });
 
     if (!created.ok) {

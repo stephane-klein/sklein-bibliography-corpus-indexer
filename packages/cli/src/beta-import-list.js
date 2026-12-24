@@ -1,4 +1,5 @@
 import { createApiClient, resolveApiOptions } from "./api-client.js";
+import { formatPartialImportLimits } from "./import-test-limits.js";
 
 export async function runBetaImportList({ url, token, pageSize = 50, offset = 0 }) {
     const api = createApiClient(resolveApiOptions({ url, token }));
@@ -6,8 +7,11 @@ export async function runBetaImportList({ url, token, pageSize = 50, offset = 0 
     const body = await api.getPage(`/api/v1/admin/imports?${params.toString()}`);
 
     for (const entry of body.data) {
+        const partialLimits = formatPartialImportLimits(entry);
+        const suffix = partialLimits ? ` [partial: ${partialLimits}]` : "";
+
         console.log(
-            `#${entry.id} ${entry.state} ${entry.title ?? entry.source_file_name} (${entry.source_file_name}) ${entry.created_at}`,
+            `#${entry.id} ${entry.state} ${entry.title ?? entry.source_file_name} (${entry.source_file_name}) ${entry.created_at}${suffix}`,
         );
     }
 

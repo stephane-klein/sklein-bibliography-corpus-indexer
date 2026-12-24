@@ -1495,11 +1495,14 @@ CREATE TABLE imports (
     toc_review_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     markdown_clean_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     llm_batch_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    max_documents INT,
+    max_chunks_per_document INT,
     break_requested_at TIMESTAMPTZ,
     slug_conflict_root_nanoid TEXT,
     slug_confirmed_at TIMESTAMPTZ,
     root_deleted_at TIMESTAMPTZ,
     last_error TEXT,
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,
@@ -1514,7 +1517,10 @@ CREATE TABLE imports (
     CONSTRAINT imports_pause_at_stage_check
         CHECK (pause_at_stage IS NULL OR pause_at_stage IN (
             'metadata', 'toc_review', 'markdown', 'markdown_clean', 'chunks', 'embeddings', 'index'
-        ))
+        )),
+    CONSTRAINT imports_max_documents_check CHECK (max_documents IS NULL OR max_documents > 0),
+    CONSTRAINT imports_max_chunks_per_document_check
+        CHECK (max_chunks_per_document IS NULL OR max_chunks_per_document > 0)
 );
 
 CREATE UNIQUE INDEX idx_imports_active_source_sha256
@@ -1561,6 +1567,10 @@ COMMENT ON COLUMN imports.markdown_clean_enabled IS
     'When false, the markdown_clean stage is created as skipped.';
 COMMENT ON COLUMN imports.llm_batch_enabled IS
     'Whether the import uses the Mistral batch mode when batch is enabled.';
+COMMENT ON COLUMN imports.max_documents IS
+    'Maximum number of Markdown content documents kept by the markdown stage for an administrator test import; NULL keeps every document. Parent 00-index.md pages required by the book tree are kept.';
+COMMENT ON COLUMN imports.max_chunks_per_document IS
+    'Maximum number of chunks per document written by the chunks stage for an administrator test import; NULL keeps every chunk.';
 COMMENT ON COLUMN imports.break_requested_at IS
     'When set, a running stage stops at its next checkpoint and the import becomes paused; cleared by resume.';
 COMMENT ON COLUMN imports.slug_conflict_root_nanoid IS
@@ -1571,6 +1581,8 @@ COMMENT ON COLUMN imports.root_deleted_at IS
     'When the imported book was deleted; the import, its stages and its cache remain as history.';
 COMMENT ON COLUMN imports.last_error IS
     'Last failure message of the import, truncated to 2000 characters.';
+COMMENT ON COLUMN imports.requested_at IS
+    'When the latest import request was received, including upload time. Reset by rerun_import_from_stage; the displayed total duration runs from requested_at to finished_at.';
 COMMENT ON COLUMN imports.created_at IS
     'When the import row was created.';
 COMMENT ON COLUMN imports.started_at IS

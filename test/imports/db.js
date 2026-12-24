@@ -46,7 +46,17 @@ async function createUser(tx, label) {
 
 async function createImport(
     tx,
-    { ownerUserId, sha, pauseAt = null, tocReviewEnabled = true, markdownCleanEnabled = true, llmBatchEnabled = false },
+    {
+        ownerUserId,
+        sha,
+        pauseAt = null,
+        tocReviewEnabled = true,
+        markdownCleanEnabled = true,
+        llmBatchEnabled = false,
+        requestedAt = null,
+        maxDocuments = null,
+        maxChunksPerDocument = null,
+    },
 ) {
     const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
     const [row] = await tx.unsafe(
@@ -61,7 +71,10 @@ async function createImport(
             _toc_review_enabled => $8::boolean,
             _markdown_clean_enabled => $9::boolean,
             _llm_batch_enabled => $10::boolean,
-            _pause_at_stage => $11::text
+            _pause_at_stage => $11::text,
+            _requested_at => $12::timestamptz,
+            _max_documents => $13::int,
+            _max_chunks_per_document => $14::int
         ) AS data`,
         [
             sequence.id,
@@ -75,6 +88,9 @@ async function createImport(
             markdownCleanEnabled,
             llmBatchEnabled,
             pauseAt,
+            requestedAt,
+            maxDocuments,
+            maxChunksPerDocument,
         ],
     );
 
@@ -274,6 +290,28 @@ test("create_import_with_stages creates seven stages and skips disabled ones", {
         assert.equal(created.state, "pending");
         assert.equal(created.owner_user_id, ownerUserId);
         assert.match(created.root_nanoid, /^[0-9a-z]{10}$/);
+        assert.match(created.requested_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+
+        const explicitRequest = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("create-explicit-request"),
+            requestedAt: "2020-02-03T04:05:06Z",
+        });
+        assert.equal(explicitRequest.requested_at, "2020-02-03T04:05:06Z");
+        assert.equal(explicitRequest.max_documents, null);
+        assert.equal(explicitRequest.max_chunks_per_document, null);
+
+        const limited = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("create-limits"),
+            maxDocuments: 4,
+            maxChunksPerDocument: 2,
+        });
+        assert.equal(limited.max_documents, 4);
+        assert.equal(limited.max_chunks_per_document, 2);
+        const startedLimited = await startStage(tx, limited.id, "metadata");
+        assert.equal(startedLimited.import.max_documents, 4);
+        assert.equal(startedLimited.import.max_chunks_per_document, 2);
 
         const stages = await stageRows(tx, created.id);
         assert.deepEqual(
@@ -876,6 +914,9 @@ test("rerun resets stages from metadata, clears metadata fields and keeps costs"
         const created = await createImport(tx, {
             ownerUserId,
             sha: sourceSha("rerun"),
+            requestedAt: "2020-01-01T00:00:00Z",
+            maxDocuments: 4,
+            maxChunksPerDocument: 2,
         });
 
         await startStage(tx, created.id, "metadata");
@@ -921,7 +962,7 @@ test("rerun resets stages from metadata, clears metadata fields and keeps costs"
         assert.match(rerun.job_id, /^\d+$/);
 
         const [importRow] = await tx`
-            SELECT title, title_slug, root_slug, slug_conflict_root_nanoid, slug_confirmed_at, state, finished_at
+            SELECT title, title_slug, root_slug, slug_conflict_root_nanoid, slug_confirmed_at, state, finished_at, requested_at, max_documents, max_chunks_per_document
               FROM imports
              WHERE id = ${created.id}::bigint
         `;
@@ -932,6 +973,9 @@ test("rerun resets stages from metadata, clears metadata fields and keeps costs"
         assert.equal(importRow.slug_confirmed_at, null);
         assert.equal(importRow.state, "pending");
         assert.equal(importRow.finished_at, null);
+        assert.ok(new Date(importRow.requested_at).getTime() > Date.parse("2020-01-01T00:00:00Z"));
+        assert.equal(importRow.max_documents, 4);
+        assert.equal(importRow.max_chunks_per_document, 2);
 
         const stages = await stageRows(tx, created.id);
         assert.equal(stages[0].state, "pending");
@@ -955,6 +999,7 @@ test("rerun from markdown keeps metadata fields and schedules markdown", { skip:
         const created = await createImport(tx, {
             ownerUserId,
             sha: sourceSha("rerun-markdown"),
+            requestedAt: "2020-01-01T00:00:00Z",
         });
 
         await startStage(tx, created.id, "metadata");
@@ -974,13 +1019,14 @@ test("rerun from markdown keeps metadata fields and schedules markdown", { skip:
         assert.match(rerun.job_id, /^\d+$/);
 
         const [importRow] = await tx`
-            SELECT title, title_slug, root_slug
+            SELECT title, title_slug, root_slug, requested_at
               FROM imports
              WHERE id = ${created.id}::bigint
         `;
         assert.equal(importRow.title, "Keep Title");
         assert.equal(importRow.title_slug, "keep-title");
         assert.equal(importRow.root_slug, `${created.root_nanoid}-keep-title`);
+        assert.ok(new Date(importRow.requested_at).getTime() > Date.parse("2020-01-01T00:00:00Z"));
 
         const stages = await stageRows(tx, created.id);
         assert.equal(stages[0].state, "succeeded");
@@ -1029,6 +1075,8 @@ test("read functions return the imports list, detail, stages and costs", { skip:
             ownerUserId,
             sha: sourceSha("read"),
             tocReviewEnabled: false,
+            maxDocuments: 4,
+            maxChunksPerDocument: 2,
         });
 
         await tx`
@@ -1068,7 +1116,10 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         assert.equal(found.root_nanoid, created.root_nanoid);
         assert.equal(found.stages_done, 1);
         assert.equal(found.stages_total, 7);
+        assert.equal(found.max_documents, 4);
+        assert.equal(found.max_chunks_per_document, 2);
         assert.match(found.created_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+        assert.match(found.requested_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 
         const [detailRow] = await tx.unsafe(
             `SELECT get_import_page_data(
@@ -1079,6 +1130,9 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         const detail = detailRow.data;
 
         assert.equal(detail.import.id, created.id);
+        assert.equal(detail.import.max_documents, 4);
+        assert.equal(detail.import.max_chunks_per_document, 2);
+        assert.match(detail.import.requested_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
         assert.equal(detail.stages.length, 7);
         assert.equal(detail.stages[0].stage, "metadata");
         assert.equal(detail.stages[1].state, "skipped");

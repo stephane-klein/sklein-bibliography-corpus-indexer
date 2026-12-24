@@ -93,6 +93,20 @@ const betaImportCommands = (yargs) =>
                         type: "boolean",
                         default: false,
                     })
+                    .option("test-mode", {
+                        describe:
+                            "Limit the import to the first 4 Markdown content documents and 2 chunks per document",
+                        type: "boolean",
+                        default: false,
+                    })
+                    .option("max-documents", {
+                        describe: "Keep only the first N Markdown content documents (partial admin test import)",
+                        type: "number",
+                    })
+                    .option("max-chunks-per-document", {
+                        describe: "Keep at most N chunks per document (partial admin test import)",
+                        type: "number",
+                    })
                     .option("watch", {
                         describe: "Follow the import until it stops",
                         type: "boolean",
@@ -105,6 +119,9 @@ const betaImportCommands = (yargs) =>
                     markdownClean: argv.markdownClean,
                     pauseAt: argv.pauseAt ?? null,
                     batch: argv.batch,
+                    testMode: argv.testMode,
+                    maxDocuments: argv.maxDocuments ?? null,
+                    maxChunksPerDocument: argv.maxChunksPerDocument ?? null,
                     watch: argv.watch,
                     url: argv.url,
                     token: argv.token,

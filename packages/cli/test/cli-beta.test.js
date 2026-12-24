@@ -67,6 +67,12 @@ test("lists the beta subcommands and their help", async () => {
     ]) {
         assert.ok(importHelp.stdout.includes(command), `missing ${command}`);
     }
+    const createHelp = await runCli(["beta", "import", "create", "--help"]);
+
+    assert.equal(createHelp.code, 0);
+    for (const option of ["--test-mode", "--max-documents", "--max-chunks-per-document"]) {
+        assert.ok(createHelp.stdout.includes(option), `missing ${option}`);
+    }
 });
 
 test("dispatches beta import list to the imports endpoint", async (t) => {

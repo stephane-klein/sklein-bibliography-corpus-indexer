@@ -33,6 +33,7 @@ test("chunks and sidecars match the existing CLI corpus files", () => {
 
     assert.equal(documents.length, 66);
     assert.equal(sidecarPaths.length, 58);
+    let limitedDocumentCount = 0;
 
     for (const document of documents) {
         const built = buildChunkDocument(document);
@@ -67,5 +68,15 @@ test("chunks and sidecars match the existing CLI corpus files", () => {
 
         assert.deepEqual(built.manifest, existingManifest, `manifest differs for ${document.relativePath}`);
         assert.deepEqual(built.chunks, sidecar.chunks, `chunks differ for ${document.relativePath}`);
+
+        if (built.chunks.length > 2) {
+            const limited = buildChunkDocument(document, { maxChunksPerDocument: 2 });
+            assert.equal(limited.chunks.length, 2);
+            assert.deepEqual(limited.chunks, built.chunks.slice(0, 2));
+            assert.deepEqual(limited.manifest, { ...built.manifest, chunk_count: 2 });
+            limitedDocumentCount += 1;
+        }
     }
+
+    assert.ok(limitedDocumentCount > 0);
 });

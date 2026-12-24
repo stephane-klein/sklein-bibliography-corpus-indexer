@@ -26,7 +26,15 @@ export function validateUploadCandidate({ name, size }) {
     return { ok: true, contentType };
 }
 
-export function uploadUrl({ fileName, tocReview = true, markdownClean = true, batch = false, pauseAt = "" }) {
+export function uploadUrl({
+    fileName,
+    tocReview = true,
+    markdownClean = true,
+    batch = false,
+    pauseAt = "",
+    maxDocuments = null,
+    maxChunksPerDocument = null,
+}) {
     const params = new URLSearchParams({
         file_name: fileName,
         toc_review: tocReview ? "1" : "0",
@@ -38,7 +46,27 @@ export function uploadUrl({ fileName, tocReview = true, markdownClean = true, ba
         params.set("pause_at", pauseAt);
     }
 
+    if (maxDocuments !== null) {
+        params.set("max_documents", String(maxDocuments));
+    }
+
+    if (maxChunksPerDocument !== null) {
+        params.set("max_chunks_per_document", String(maxChunksPerDocument));
+    }
+
     return `/admin/imports/upload?${params.toString()}`;
+}
+
+export function parsePositiveIntegerOption(value) {
+    const text = String(value ?? "").trim();
+
+    if (!/^\d+$/.test(text)) return null;
+
+    const number = Number(text);
+
+    if (!Number.isSafeInteger(number) || number <= 0 || number > 2_147_483_647) return null;
+
+    return number;
 }
 
 export function uploadPercent(loaded, total) {

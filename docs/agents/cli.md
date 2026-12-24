@@ -169,9 +169,15 @@ that case.
 per-import options; `--batch` makes the TOC review use the Mistral batch API
 with the batch price basis. The `markdown_clean` stage cleans the prose
 paragraphs with Mistral in synchronous mode; `--no-markdown-clean` disables it.
-`--watch` follows the import until it stops.
-`beta import list` prints the imports page. `beta import show <id> [--watch]`
-prints the import, its stages, artifacts and cost. With `--watch`, Listr2
+`--test-mode` creates a partial administrator test import limited to the first
+4 Markdown content documents and 2 chunks per document. `--max-documents <n>`
+and `--max-chunks-per-document <n>` set or override each positive integer
+limit; they also work without `--test-mode`. `--watch` follows the import until
+it stops.
+`beta import list` prints the imports page and adds a `[partial: ...]` suffix
+for imports with test limits. `beta import show <id> [--watch]` prints the
+import, a `partial import: ...` line when limits are set, its stages, artifacts
+and cost. With `--watch`, Listr2
 renders the import as a task list updated in place until it stops: one parent
 task shows the import state, source, root and cost, and one child task per stage
 shows its status, artifacts and error. Paused or waiting-confirmation imports

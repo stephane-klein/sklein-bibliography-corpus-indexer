@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { Listr } from "listr2";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
+import { formatPartialImportLimits } from "./import-test-limits.js";
 
 const DEFAULT_WATCH_INTERVAL_MS = 1000;
 const STAGE_REASON_LABELS = {
@@ -34,6 +35,12 @@ function importHeaderLines(document) {
 
     if (importRecord.pause_at_stage) {
         lines.push(`pause requested before: ${importRecord.pause_at_stage}`);
+    }
+
+    const partialLimits = formatPartialImportLimits(importRecord);
+
+    if (partialLimits) {
+        lines.push(`partial import: ${partialLimits}`);
     }
 
     if (importRecord.slug_conflict_root_nanoid) {

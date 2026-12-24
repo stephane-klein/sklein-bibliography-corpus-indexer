@@ -12,7 +12,14 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
 
 - `imports`: one uploaded source file. It stores the source metadata and object
   key, `root_nanoid`, readable and final slugs, state, stage options, pause and
-  break requests, slug conflict confirmation and dates.
+  break requests, slug conflict confirmation and dates. `requested_at` is the
+  time the latest request was received, including upload; a rerun sets it to
+  `now()`. Pause, break, resume and retries keep it unchanged. The displayed
+  total duration runs from `requested_at` to `finished_at`, or to the current
+  time while the import is unfinished; it counts upload, queue time, pauses,
+  retries and waiting for confirmation. `max_documents` and
+  `max_chunks_per_document` store optional administrator test limits; `NULL`
+  keeps the full import for that dimension.
 - `import_stages`: seven rows per import created with it, in fixed order:
   `metadata` (1), `toc_review` (2), `markdown` (3), `markdown_clean` (4),
   `chunks` (5), `embeddings` (6), `index` (7). A disabled stage is `skipped`
@@ -32,7 +39,8 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
   import and stage when it belongs to one.
 
 The DDL and `COMMENT ON` text live in
-[`sqls/migrations/00058_imports.sql`](../../sqls/migrations/00058_imports.sql)
+[`sqls/migrations/00058_imports.sql`](../../sqls/migrations/00058_imports.sql),
+[`sqls/migrations/00065_import_test_limits.sql`](../../sqls/migrations/00065_import_test_limits.sql)
 and [`sqls/schema.sql`](../../sqls/schema.sql).
 
 ## Stored functions
@@ -40,9 +48,12 @@ and [`sqls/schema.sql`](../../sqls/schema.sql).
 All functions live in [`sqls/functions.sql`](../../sqls/functions.sql), are
 reloaded on every `pnpm migrate` and use named arguments at call sites.
 
-- `create_import_with_stages(...)`: inserts the import with a reserved id and
-  its seven stages; skips disabled stages; starts paused when `pause_at_stage`
-  is `metadata`.
+- `create_import_with_stages(...)`: inserts the import with a reserved id, its
+  seven stages, `requested_at` (the supplied timestamp, default `now()`) and
+  the optional limits `max_documents` and `max_chunks_per_document`; skips
+  disabled stages; starts paused when `pause_at_stage` is `metadata`. The
+  upload routes pass the time captured at the start of the POST, so upload
+  streaming counts in the duration.
 - `create_import_with_stages_and_first_job(...)`: calls the creation function
   and inserts the first `import.stage` metadata job in the same transaction,
   except when the import starts paused before metadata.
@@ -86,12 +97,36 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   interrupted stage paused without failing it so resume reuses its cache.
 - `rerun_import_from_stage(_import_id, _from_stage, _handled_stages)`:
   resets the chosen stage and later non-disabled stages to pending, clears
-  their cache key, artifact prefix, result and error, keeps `batch_id` as the
-  previous batch reference, keeps `cost_entries` and cached artifacts, and
-  schedules the next handled stage. Refuses any active job whose payload
-  carries the import id (stage, batch child or finalizer) and a disabled skipped
-  stage as the start stage.
+  their cache key, artifact prefix, result and error, sets `requested_at` to
+  `now()`, keeps `batch_id` as the previous batch reference, keeps
+  `cost_entries`, cached artifacts and the test limits, and schedules the next
+  handled stage. Refuses any active job whose payload carries the import id
+  (stage, batch child or finalizer) and a disabled skipped stage as the start
+  stage.
 - `import_stage_position(_stage)`: returns the fixed stage order.
+
+## Administrator test imports
+
+The admin import creation route accepts optional `max_documents` and
+`max_chunks_per_document` parameters. The CLI exposes them as
+`--max-documents` and `--max-chunks-per-document`, and `--test-mode` sets the
+defaults 4 and 2. The admin upload form offers a test mode box with the same
+defaults. These limits are stored on `imports`; they are not part of end-user
+import flows.
+
+- `max_documents` limits the `markdown` stage to the first N Markdown content
+  documents in reading order. Parent `00-index.md` pages required by the book
+  tree are kept and do not count toward N. Later stages read the Markdown files
+  in the stage cache, so `markdown_clean`, `chunks`, `embeddings` and `index`
+  work on this subset.
+- `max_chunks_per_document` limits the `chunks` stage to the first N chunks of
+  each document before it writes the sidecar and manifest `chunk_count`.
+  `embeddings` and `index` receive only these chunks. `markdown_clean` still
+  processes every paragraph of the selected documents.
+- The stage cache keys include a limit only when it is set, so full imports
+  keep their existing cache keys. A rerun keeps the limits of its import. To
+  run a complete import after a test import, delete the book and create a new
+  import from the source file.
 
 Stage transitions ack the job `import.stage` with payload
 `{ "importId": "<id>", "stage": "<stage>" }`. The worker touches one job at a
@@ -487,25 +522,31 @@ and also check `locals.user.is_admin === true`.
 
 - `/admin/imports/` uses `getImports` with `query.live` (two-second poll) over
   `get_imports_page_data`. It lists the latest 50 imports with state, stage
-  progress, total duration from `created_at` to `finished_at` (or now while
-  running) and creation date.
+  progress, total duration from `requested_at` to `finished_at` (or now while
+  unfinished), creation date and an amber partial import label when a test
+  limit is set.
 - The upload form sends the raw EPUB or PDF with `XMLHttpRequest` to
   `POST /admin/imports/upload`, so the browser reports upload progress. The
   route requires a signed-in administrator session and calls the same streaming
   upload helper as the admin API. The server computes the SHA-256 while writing
   the object. Duplicate SHA-256 content returns a structured `409` and the
   temporary object is deleted. The signed-in administrator becomes the import
-  owner.
+  owner. The form has an amber administrator-only test mode box; enabling it
+  sends editable limits prefilled with 4 content documents and 2 chunks per
+  document.
 - `/admin/imports/<id>/` uses `getImport` with `query.live` (one-second poll)
   over `get_import_page_data`. The page shows the import identity, global error,
-  the seven stages with nested task trees, cost totals and cost lines, and
-  artifact download links. `get_import_page_data` returns `tasks` per stage,
+  a partial import badge and limits when test limits are set, the seven stages
+  with nested task trees, cost totals and cost lines, and artifact download
+  links. `get_import_page_data` returns `tasks` per stage,
   `cost.lines`, `has_book` and the existing fields in one JSONB document. The
-  page shows the total import duration from `created_at` to `finished_at` (or
-  the current time while running), each stage duration from `started_at` to
-  `finished_at` (or the current time while running), and task durations when
-  their timestamps exist. Durations are computed from the existing timestamp
-  fields and need no database change.
+  page shows the total import duration from `requested_at` to `finished_at`
+  (or the current time while unfinished), the request date from
+  `requested_at`, each stage duration from `started_at` to `finished_at` (or
+  the current time while running), and task durations when their timestamps
+  exist. The total duration measures elapsed wait for the latest request; it
+  counts upload, queue time, pauses, retries and confirmation waits and does
+  not sum overlapping stage or task durations.
 - `GET /admin/imports/<id>/artifacts/<stage>/<path>` streams a stage cache file
   or serves a directory as a ZIP archive generated with `fflate` (256 MiB
   limit). For the `index` stage, paths under `books/<root_slug>` resolve to the
@@ -526,8 +567,8 @@ and also check `locals.user.is_admin === true`.
 
 ## Local checks
 
-- `pnpm migrate` twice applies migration 58 and reloads the functions without
-  notices.
+- `pnpm migrate` twice applies all migrations and reloads the functions
+  without notices.
 - `test/imports/db.js` (in `pnpm test:db`) tests creation, stage transitions,
   idempotence and failures in rolled-back transactions.
 - `mise run ensure-bucket` creates the imports bucket and syncs

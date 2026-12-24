@@ -13,6 +13,22 @@ function parseBooleanFlag(searchParams, name, defaultValue) {
     return { ok: false, detail: `${name} must be 0 or 1` };
 }
 
+function parseOptionalPositiveInteger(searchParams, name) {
+    const raw = (searchParams.get(name) ?? "").trim();
+
+    if (!searchParams.has(name) || raw === "") return { ok: true, value: null };
+
+    if (!/^\d+$/.test(raw)) return { ok: false, detail: `${name} must be a positive integer` };
+
+    const value = Number(raw);
+
+    if (!Number.isSafeInteger(value) || value <= 0 || value > 2_147_483_647) {
+        return { ok: false, detail: `${name} must be a positive integer` };
+    }
+
+    return { ok: true, value };
+}
+
 export function parseImportCreateQuery(searchParams) {
     const fileName = (searchParams.get("file_name") ?? "").trim();
     const contentType = validateSourceFileName(fileName);
@@ -35,6 +51,12 @@ export function parseImportCreateQuery(searchParams) {
         return { ok: false, detail: `pause_at must be one of: ${IMPORT_STAGES.join(", ")}` };
     }
 
+    const maxDocuments = parseOptionalPositiveInteger(searchParams, "max_documents");
+    if (!maxDocuments.ok) return maxDocuments;
+
+    const maxChunksPerDocument = parseOptionalPositiveInteger(searchParams, "max_chunks_per_document");
+    if (!maxChunksPerDocument.ok) return maxChunksPerDocument;
+
     return {
         ok: true,
         value: {
@@ -44,6 +66,8 @@ export function parseImportCreateQuery(searchParams) {
             markdownCleanEnabled: markdownClean.value,
             llmBatchEnabled: batch.value,
             pauseAtStage: pauseAt === "" ? null : pauseAt,
+            maxDocuments: maxDocuments.value,
+            maxChunksPerDocument: maxChunksPerDocument.value,
         },
     };
 }

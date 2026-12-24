@@ -10,6 +10,7 @@ import { convertBookToMarkdown } from "./markdown/book.js";
 import { readEpubContent } from "./markdown/epub-source.js";
 import { readPdfContent } from "./readers/pdf/content.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
+import { limitMarkdownFiles } from "./import-limits.js";
 import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
@@ -73,6 +74,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
             toc_review_cache_key: tocReviewed ? tocReviewStage.cache_key : null,
             max_split_depth: config?.max_split_depth ?? null,
             max_line_length: config?.max_line_length ?? 120,
+            ...(importRecord.max_documents == null ? {} : { max_documents: importRecord.max_documents }),
         },
         codeVersion: MARKDOWN_CODE_VERSION,
     });
@@ -88,6 +90,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
         toc,
         sourceFileName: importRecord.source_file_name,
     });
+    const files = limitMarkdownFiles(converted.files, importRecord.max_documents ?? null);
 
     await checkpoint();
 
@@ -109,7 +112,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
 
     const taskResults = [];
 
-    for (const [position, file] of converted.files.entries()) {
+    for (const [position, file] of files.entries()) {
         const relativePath = safeRelativePath(file.path);
         const key = `${cache.artifactPrefix}markdown/${relativePath}`;
         const cacheHit = existingKeys.has(key);
@@ -147,12 +150,12 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint }
     const cacheHits = taskResults.filter((task) => task.cache_hit).length;
     const result = {
         source_kind: converted.kind,
-        markdown_files: converted.files.length,
+        markdown_files: files.length,
         images: converted.images.length,
         toc_entries: converted.tocEntries,
         toc_reviewed: tocReviewed,
         cache_hits: cacheHits,
-        cache_hit: converted.files.length > 0 && cacheHits === converted.files.length,
+        cache_hit: files.length > 0 && cacheHits === files.length,
         artifacts: [TOC_NAME, "markdown/"],
         tasks: taskResults.length,
     };

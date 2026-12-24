@@ -42,11 +42,13 @@ test("formats the import, stages, artifacts and cost", () => {
     assert.match(text, /cost: \$0\.003100/);
 });
 
-test("shows pause requests, slug conflicts and errors", () => {
+test("shows pause requests, slug conflicts, test limits and errors", () => {
     const text = formatImportDocument(
         importDocument({
             import: {
                 pause_at_stage: "embeddings",
+                max_documents: 4,
+                max_chunks_per_document: 2,
                 slug_conflict_root_nanoid: "bbbbbbbbbb",
                 last_error: "boom",
             },
@@ -54,6 +56,7 @@ test("shows pause requests, slug conflicts and errors", () => {
     );
 
     assert.match(text, /pause requested before: embeddings/);
+    assert.match(text, /partial import: max 4 content documents · max 2 chunks per document/);
     assert.match(text, /slug conflict with root: bbbbbbbbbb/);
     assert.match(text, /last error: boom/);
 });

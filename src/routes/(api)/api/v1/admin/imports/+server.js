@@ -42,14 +42,23 @@ export async function GET(event) {
 }
 
 export async function POST(event) {
+    const requestedAt = new Date();
     const actor = await requireAdminActor(event);
     if (actor.error) return actor.error;
 
     const parsedQuery = parseImportCreateQuery(event.url.searchParams);
     if (!parsedQuery.ok) return problem(422, parsedQuery.detail, event.request.url);
 
-    const { fileName, contentType, tocReviewEnabled, markdownCleanEnabled, llmBatchEnabled, pauseAtStage } =
-        parsedQuery.value;
+    const {
+        fileName,
+        contentType,
+        tocReviewEnabled,
+        markdownCleanEnabled,
+        llmBatchEnabled,
+        pauseAtStage,
+        maxDocuments,
+        maxChunksPerDocument,
+    } = parsedQuery.value;
 
     if (!isImportsStorageConfigured()) {
         return problem(503, "Import object storage is not configured", event.request.url);
@@ -116,6 +125,9 @@ export async function POST(event) {
         markdownCleanEnabled,
         llmBatchEnabled,
         pauseAtStage,
+        requestedAt,
+        maxDocuments,
+        maxChunksPerDocument,
     });
 
     if (!created.ok) {

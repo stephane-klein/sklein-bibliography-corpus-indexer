@@ -81,6 +81,79 @@ test("streams the file and sends the import options", async (t) => {
     });
 });
 
+test("sends test mode limits and lets explicit limits override the defaults", async (t) => {
+    await withFile(async ({ filePath }) => {
+        const calls = mockFetch(t, () =>
+            Response.json({
+                data: {
+                    id: "43",
+                    state: "pending",
+                    root_nanoid: "bbbbbbbbbb",
+                    source_file_name: "book.epub",
+                },
+            }),
+        );
+
+        await runBetaImportCreate({
+            filePath,
+            testMode: true,
+            url: BASE_URL,
+            token: "secret-token",
+        });
+        await runBetaImportCreate({
+            filePath,
+            testMode: true,
+            maxDocuments: 6,
+            maxChunksPerDocument: 3,
+            url: BASE_URL,
+            token: "secret-token",
+        });
+        await runBetaImportCreate({
+            filePath,
+            maxDocuments: 2,
+            url: BASE_URL,
+            token: "secret-token",
+        });
+
+        assert.equal(calls.length, 3);
+        const defaults = new URL(calls[0].url);
+        assert.equal(defaults.searchParams.get("max_documents"), "4");
+        assert.equal(defaults.searchParams.get("max_chunks_per_document"), "2");
+        const overridden = new URL(calls[1].url);
+        assert.equal(overridden.searchParams.get("max_documents"), "6");
+        assert.equal(overridden.searchParams.get("max_chunks_per_document"), "3");
+        const documentsOnly = new URL(calls[2].url);
+        assert.equal(documentsOnly.searchParams.get("max_documents"), "2");
+        assert.equal(documentsOnly.searchParams.has("max_chunks_per_document"), false);
+    });
+});
+
+test("rejects invalid test mode limits before calling the API", async (t) => {
+    const calls = mockFetch(t, () => Response.json({ data: {} }));
+
+    await assert.rejects(
+        () =>
+            runBetaImportCreate({
+                filePath: "/tmp/book.epub",
+                maxDocuments: 0,
+                url: BASE_URL,
+                token: "secret-token",
+            }),
+        /--max-documents must be a positive integer/,
+    );
+    await assert.rejects(
+        () =>
+            runBetaImportCreate({
+                filePath: "/tmp/book.epub",
+                maxChunksPerDocument: 1.5,
+                url: BASE_URL,
+                token: "secret-token",
+            }),
+        /--max-chunks-per-document must be a positive integer/,
+    );
+    assert.equal(calls.length, 0);
+});
+
 test("rejects an unsupported file before calling the API", async (t) => {
     const calls = mockFetch(t, () => Response.json({ data: {} }));
 

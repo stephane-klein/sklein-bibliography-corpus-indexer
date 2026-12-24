@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { stat } from "node:fs/promises";
 import { createApiClient, resolveApiOptions } from "./api-client.js";
 import { hashFile, sourceContentType } from "./source-files.js";
+import { resolveImportTestLimits } from "./import-test-limits.js";
 import { watchImport } from "./beta-import-show.js";
 import { logger } from "./logger.js";
 
@@ -11,6 +12,9 @@ export async function runBetaImportCreate({
     markdownClean = true,
     pauseAt = null,
     batch = false,
+    testMode = false,
+    maxDocuments = null,
+    maxChunksPerDocument = null,
     watch = false,
     url,
     token,
@@ -22,6 +26,8 @@ export async function runBetaImportCreate({
     if (!contentType) {
         throw new Error(`Only .epub and .pdf files can be imported: ${filePath}`);
     }
+
+    const limits = resolveImportTestLimits({ testMode, maxDocuments, maxChunksPerDocument });
 
     const fileStat = await stat(filePath);
 
@@ -43,6 +49,14 @@ export async function runBetaImportCreate({
 
     if (pauseAt) {
         params.set("pause_at", pauseAt);
+    }
+
+    if (limits.maxDocuments !== null) {
+        params.set("max_documents", String(limits.maxDocuments));
+    }
+
+    if (limits.maxChunksPerDocument !== null) {
+        params.set("max_chunks_per_document", String(limits.maxChunksPerDocument));
     }
 
     const api = createApiClient(resolveApiOptions({ url, token }));

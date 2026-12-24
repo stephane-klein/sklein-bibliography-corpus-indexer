@@ -75,11 +75,29 @@
     }
 
     function importDurationText() {
-        return durationText(importRecord.created_at, importRecord.finished_at ?? null);
+        return durationText(importRecord.requested_at, importRecord.finished_at ?? null);
     }
 
     function importDurationInProgress() {
         return importRecord.state === "running" && !importRecord.finished_at;
+    }
+
+    function partialLimitsText() {
+        const parts = [];
+
+        if (importRecord.max_documents != null) {
+            parts.push(m.admin_import_partial_max_documents({ count: importRecord.max_documents }));
+        }
+
+        if (importRecord.max_chunks_per_document != null) {
+            parts.push(m.admin_import_partial_max_chunks({ count: importRecord.max_chunks_per_document }));
+        }
+
+        return parts.join(" · ");
+    }
+
+    function isPartialImport() {
+        return importRecord.max_documents != null || importRecord.max_chunks_per_document != null;
     }
 
     function stageDurationText(stage) {
@@ -208,11 +226,19 @@
             {importRecord.title ?? importRecord.source_file_name}
         </h1>
         <p class="mt-1 text-sm text-gray-600">{importRecord.source_file_name}</p>
+        {#if isPartialImport()}
+            <p class="mt-1 text-xs font-semibold text-amber-800">{partialLimitsText()}</p>
+        {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
         <span class="inline-flex rounded-full px-2 py-0.5 text-xs font-semibold {stateClass(importRecord.state)}">
             {stateLabel(importRecord.state)}
         </span>
+        {#if isPartialImport()}
+            <span class="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                {m.admin_import_partial_badge()}
+            </span>
+        {/if}
         {#if importRecord.root_deleted_at}
             <span class="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-700">
                 {m.admin_imports_deleted()}
@@ -285,12 +311,12 @@
         </dt>
         <dd class="mt-0.5 text-xs text-gray-800">{formatDateTime(importRecord.created_at)}</dd>
     </div>
-    {#if importRecord.started_at}
+    {#if importRecord.requested_at}
         <div>
             <dt class="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                {m.admin_import_started_label()}
+                {m.admin_import_requested_label()}
             </dt>
-            <dd class="mt-0.5 text-xs text-gray-800">{formatDateTime(importRecord.started_at)}</dd>
+            <dd class="mt-0.5 text-xs text-gray-800">{formatDateTime(importRecord.requested_at)}</dd>
         </div>
     {/if}
     {#if importRecord.finished_at}

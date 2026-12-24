@@ -40,4 +40,36 @@ test("lists imports with pagination parameters", async (t) => {
     assert.equal(result.total, 1);
     assert.equal(lines.length, 1);
     assert.match(lines[0], /#7 pending book\.pdf \(book\.pdf\)/);
+    assert.doesNotMatch(lines[0], /partial/);
+});
+
+test("marks partial imports in the list", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const originalLog = console.log;
+
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+        console.log = originalLog;
+    });
+
+    const lines = [];
+    console.log = (line) => lines.push(line);
+    globalThis.fetch = async () =>
+        Response.json({
+            data: [
+                {
+                    id: "8",
+                    state: "succeeded",
+                    source_file_name: "book.pdf",
+                    created_at: "2026-12-22T10:00:00Z",
+                    max_documents: 4,
+                    max_chunks_per_document: 2,
+                },
+            ],
+            total: 1,
+        });
+
+    await runBetaImportList({ url: "https://example.test", token: "secret-token" });
+
+    assert.match(lines[0], /\[partial: max 4 content documents · max 2 chunks per document\]/);
 });

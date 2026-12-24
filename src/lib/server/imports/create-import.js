@@ -16,6 +16,9 @@ export async function createImportFromUploadedSource({
     markdownCleanEnabled,
     llmBatchEnabled,
     pauseAtStage,
+    requestedAt = null,
+    maxDocuments = null,
+    maxChunksPerDocument = null,
 }) {
     const deleteUploadedObject = async () => {
         if (isImportsStorageConfigured()) {
@@ -61,7 +64,10 @@ export async function createImportFromUploadedSource({
                 _toc_review_enabled => $9::boolean,
                 _markdown_clean_enabled => $10::boolean,
                 _llm_batch_enabled => $11::boolean,
-                _pause_at_stage => $12::text
+                _pause_at_stage => $12::text,
+                _requested_at => $13::timestamptz,
+                _max_documents => $14::int,
+                _max_chunks_per_document => $15::int
             ) AS data`,
             [
                 importId,
@@ -76,6 +82,9 @@ export async function createImportFromUploadedSource({
                 markdownCleanEnabled,
                 llmBatchEnabled,
                 pauseAtStage,
+                requestedAt,
+                maxDocuments,
+                maxChunksPerDocument,
             ],
         );
 

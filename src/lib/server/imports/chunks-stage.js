@@ -9,8 +9,12 @@ import { beginImportTask, finishImportTask } from "./tasks.js";
 
 const CHUNKS_CODE_VERSION = "2";
 
-export function buildChunkDocument(document) {
-    const chunks = chunkMarkdown(document.body, document.rootTitle);
+export function buildChunkDocument(document, { maxChunksPerDocument = null } = {}) {
+    const allChunks = chunkMarkdown(document.body, document.rootTitle);
+    const chunks =
+        Number.isInteger(maxChunksPerDocument) && maxChunksPerDocument > 0
+            ? allChunks.slice(0, maxChunksPerDocument)
+            : allChunks;
     const manifest = {
         type: "manifest",
         schema_version: SIDECAR_SCHEMA_VERSION,
@@ -39,6 +43,9 @@ export async function runChunksStage({ importRecord, stageRecord, checkpoint }) 
         options: {
             markdown_cache_key: markdownStage.cache_key,
             markdown_clean_cache_key: markdownSource.cacheKey,
+            ...(importRecord.max_chunks_per_document == null
+                ? {}
+                : { max_chunks_per_document: importRecord.max_chunks_per_document }),
         },
         codeVersion: CHUNKS_CODE_VERSION,
     });
@@ -52,7 +59,9 @@ export async function runChunksStage({ importRecord, stageRecord, checkpoint }) 
     let chunkCount = 0;
 
     for (const [position, document] of documents.entries()) {
-        const built = buildChunkDocument(document);
+        const built = buildChunkDocument(document, {
+            maxChunksPerDocument: importRecord.max_chunks_per_document ?? null,
+        });
         const key = `${cache.artifactPrefix}markdown/${document.relativePath}.yaml`;
         const cacheHit = existingKeys.has(key);
         const cacheKey = built.manifest.source_content_hash;

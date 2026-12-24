@@ -15,6 +15,8 @@ test("parses import creation options with defaults", () => {
             markdownCleanEnabled: true,
             llmBatchEnabled: false,
             pauseAtStage: null,
+            maxDocuments: null,
+            maxChunksPerDocument: null,
         },
     });
 });
@@ -36,6 +38,28 @@ test("parses disabled options and pause stage", () => {
     assert.equal(parsed.value.markdownCleanEnabled, false);
     assert.equal(parsed.value.llmBatchEnabled, true);
     assert.equal(parsed.value.pauseAtStage, "embeddings");
+});
+
+test("parses test mode limits and rejects invalid values", () => {
+    const parsed = parseImportCreateQuery(
+        new URLSearchParams({
+            file_name: "book.epub",
+            max_documents: "4",
+            max_chunks_per_document: "2",
+        }),
+    );
+
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.value.maxDocuments, 4);
+    assert.equal(parsed.value.maxChunksPerDocument, 2);
+
+    for (const name of ["max_documents", "max_chunks_per_document"]) {
+        for (const value of ["0", "-1", "1.5", "abc", "2147483648"]) {
+            const invalid = parseImportCreateQuery(new URLSearchParams({ file_name: "book.epub", [name]: value }));
+            assert.equal(invalid.ok, false);
+            assert.match(invalid.detail, new RegExp(name));
+        }
+    }
 });
 
 test("rejects an invalid file name, flag or pause stage", () => {
