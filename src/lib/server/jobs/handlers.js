@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { reindexBm25 } from "#lib/server/bm25-reindex.js";
 import { sendMail } from "#lib/server/email/mailer.js";
+import { runEmbeddingsBatchJob, runEmbeddingsFinalizeJob } from "#lib/server/imports/embeddings-stage.js";
 import { runMarkdownCleanFileJob, runMarkdownCleanFinalizeJob } from "#lib/server/imports/markdown-clean-stage.js";
 import { runImportStage } from "#lib/server/imports/stage-runner.js";
 import { refreshModelPrices } from "#lib/server/model-prices.js";
@@ -118,6 +119,8 @@ export const JOB_HANDLERS = {
     "import.stage": runImportStage,
     "import.markdown_clean.file": runMarkdownCleanFileJob,
     "import.markdown_clean.finalize": runMarkdownCleanFinalizeJob,
+    "import.embeddings.batch": runEmbeddingsBatchJob,
+    "import.embeddings.finalize": runEmbeddingsFinalizeJob,
     "email.send": emailSend,
     "email.invitation": emailInvitation,
     "email.inviter_notification": emailInviterNotification,

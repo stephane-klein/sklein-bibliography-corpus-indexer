@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { embeddingTextOf } from "../../src/lib/server/imports/embedding-inputs.js";
-import { buildEmbeddingBatches, splitEmbeddingTexts } from "../../src/lib/server/imports/embeddings-stage.js";
+import {
+    buildEmbeddingBatches,
+    buildEmbeddingPlans,
+    buildEmbeddingTaskPlan,
+    splitEmbeddingTexts,
+} from "../../src/lib/server/imports/embeddings-stage.js";
 import { decodeEmbeddingsFile, encodeEmbeddingsFile } from "../../src/lib/server/imports/embeddings-file.js";
 
 test("splits embedding texts into bounded batches", () => {
@@ -86,4 +91,52 @@ test("round-trips the embedding binary format", () => {
             [3, 4],
         ],
     );
+});
+
+test("plans embedding batches per file and marks fully cached files succeeded", () => {
+    const chunks = (title) => [
+        {
+            chunk_index: 0,
+            heading_path: title,
+            text: `Text of ${title}`,
+            content_token_count: 2,
+        },
+    ];
+    const sidecarFiles = [
+        {
+            relativePath: "a.md",
+            manifest: { type: "manifest" },
+            chunks: chunks("A"),
+        },
+        {
+            relativePath: "b.md",
+            manifest: { type: "manifest" },
+            chunks: chunks("B"),
+        },
+    ];
+    const artifactPrefix = "cache/prefix/";
+    const plans = buildEmbeddingPlans(sidecarFiles);
+
+    assert.equal(plans.length, 2);
+    assert.equal(plans[0].batches[0].position, 0);
+    assert.equal(plans[1].batches[0].position, 1);
+    assert.match(plans[0].batches[0].cacheHash, /^sha256:[0-9a-f]{64}$/);
+
+    const existingKeys = new Set([
+        `${artifactPrefix}markdown/a.md.yaml`,
+        `${artifactPrefix}markdown/a.md.embeddings.bin`,
+    ]);
+    const taskPlan = buildEmbeddingTaskPlan({ plans, existingKeys, artifactPrefix });
+
+    assert.equal(taskPlan.tasks.length, 2);
+    assert.equal(taskPlan.tasks[0].state, "succeeded");
+    assert.equal(taskPlan.tasks[0].title, "a.md [batch 1/1]");
+    assert.deepEqual(taskPlan.tasks[0].result, {
+        path: "a.md",
+        batch: 0,
+        chunks: 1,
+        cache_hit: true,
+    });
+    assert.equal(taskPlan.tasks[1].state, "pending");
+    assert.equal(taskPlan.tasks[1].cache_key, plans[1].batches[0].cacheHash);
 });

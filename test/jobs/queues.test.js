@@ -15,6 +15,8 @@ test("routes job kinds to their configured queues", () => {
     assert.equal(queueForJobKind("import.stage"), "import");
     assert.equal(queueForJobKind("import.markdown_clean.file"), "import");
     assert.equal(queueForJobKind("import.markdown_clean.finalize"), "import");
+    assert.equal(queueForJobKind("import.embeddings.batch"), "import");
+    assert.equal(queueForJobKind("import.embeddings.finalize"), "import");
     assert.equal(queueForJobKind("pricing.refresh"), "pricing");
     assert.equal(queueForJobKind("stats.daily"), "default");
     assert.equal(queueForJobKind("bm25.reindex"), "default");

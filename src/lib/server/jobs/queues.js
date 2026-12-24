@@ -22,6 +22,8 @@ export const JOB_QUEUE_BY_KIND = {
     "import.stage": "import",
     "import.markdown_clean.file": "import",
     "import.markdown_clean.finalize": "import",
+    "import.embeddings.batch": "import",
+    "import.embeddings.finalize": "import",
     "pricing.refresh": "pricing",
 };
 
