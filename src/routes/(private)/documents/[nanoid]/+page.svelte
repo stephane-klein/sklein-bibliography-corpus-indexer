@@ -1,7 +1,8 @@
 <script>
     import { enhance } from "$app/forms";
     import { onMount } from "svelte";
-    import { afterNavigate } from "$app/navigation";
+    import { afterNavigate, goto } from "$app/navigation";
+    import { navigating } from "$app/state";
     import { m } from "#lib/paraglide/messages.js";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { chunkIndexFromHash, chunkRangeContains } from "#lib/shared/document-anchor.js";
@@ -317,11 +318,53 @@
     function verificationErrorMessage(key) {
         return key === "not_found" ? m.documents_verify_error_not_found() : m.documents_verify_error_forbidden();
     }
+
+    // Arrow keys follow the book links from anywhere except a field.
+    // Alt+ArrowUp walks up to the parent chapter; Alt+Left and Alt+Right stay
+    // with the browser history.
+    function handleBookNavigationKeydown(event) {
+        if (
+            event.defaultPrevented ||
+            event.repeat ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            navigating.to ||
+            !navigation
+        ) {
+            return;
+        }
+
+        const target = event.target;
+
+        if (
+            target instanceof HTMLElement &&
+            (target.tagName === "INPUT" ||
+                target.tagName === "TEXTAREA" ||
+                target.tagName === "SELECT" ||
+                target.isContentEditable)
+        ) {
+            return;
+        }
+
+        if (event.key === "ArrowLeft" && !event.altKey && navigation.previous) {
+            event.preventDefault();
+            void goto(`/documents/${navigation.previous.nanoid}/`).catch(() => {});
+        } else if (event.key === "ArrowRight" && !event.altKey && navigation.next) {
+            event.preventDefault();
+            void goto(`/documents/${navigation.next.nanoid}/`).catch(() => {});
+        } else if (event.key === "ArrowUp" && event.altKey && navigation.parent) {
+            event.preventDefault();
+            void goto(`/documents/${navigation.parent.nanoid}/`).catch(() => {});
+        }
+    }
 </script>
 
 <svelte:head>
     <title>{documentTitle()}</title>
 </svelte:head>
+
+<svelte:window onkeydown={handleBookNavigationKeydown} />
 
 {#snippet stateCell(node)}
     {#if node.state === "ready"}
@@ -454,8 +497,16 @@
                 rel="prev"
                 class="book-pager-start"
                 aria-label={m.documents_nav_previous_aria({ title: navigation.previous.title })}
+                aria-keyshortcuts="ArrowLeft"
+                title={m.documents_nav_previous_title({ title: navigation.previous.title })}
             >
-                ← {m.documents_nav_previous()}
+                <kbd
+                    class="book-pager-key"
+                    aria-hidden="true"
+                >
+                    ←
+                </kbd>
+                <span>← {m.documents_nav_previous()}</span>
             </a>
         {/if}
 
@@ -464,8 +515,16 @@
                 href="/documents/{navigation.parent.nanoid}/"
                 class="book-pager-center"
                 aria-label={m.documents_nav_parent_aria({ title: navigation.parent.title })}
+                aria-keyshortcuts="Alt+ArrowUp"
+                title={m.documents_nav_parent_title({ title: navigation.parent.title })}
             >
-                ↑ {m.documents_nav_parent()}
+                <kbd
+                    class="book-pager-key"
+                    aria-hidden="true"
+                >
+                    Alt+↑
+                </kbd>
+                <span>↑ {m.documents_nav_parent()}</span>
             </a>
         {/if}
 
@@ -475,8 +534,16 @@
                 rel="next"
                 class="book-pager-end"
                 aria-label={m.documents_nav_next_aria({ title: navigation.next.title })}
+                aria-keyshortcuts="ArrowRight"
+                title={m.documents_nav_next_title({ title: navigation.next.title })}
             >
-                {m.documents_nav_next()} →
+                <kbd
+                    class="book-pager-key"
+                    aria-hidden="true"
+                >
+                    →
+                </kbd>
+                <span>{m.documents_nav_next()} →</span>
             </a>
         {/if}
     </nav>
@@ -1050,12 +1117,15 @@
     .book-pager {
         display: grid;
         grid-template-columns: 1fr auto 1fr;
-        align-items: baseline;
+        align-items: start;
         gap: 0.75rem;
         font-size: 0.8125rem;
     }
 
     .book-pager a {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
         color: #2563eb;
         text-decoration: none;
     }
@@ -1063,16 +1133,38 @@
     .book-pager-start {
         grid-column: 1;
         justify-self: start;
+        align-items: flex-start;
     }
 
     .book-pager-center {
         grid-column: 2;
         justify-self: center;
+        align-items: center;
     }
 
     .book-pager-end {
         grid-column: 3;
         justify-self: end;
+        align-items: flex-end;
+    }
+
+    .book-pager-key {
+        display: inline-block;
+        padding: 0.02rem 0.3rem;
+        border: 1px solid #e5e7eb;
+        border-radius: 0.25rem;
+        background: #fafafa;
+        color: #9ca3af;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.65rem;
+        line-height: 1.45;
+    }
+
+    /* Touch screens have no keyboard: keep the pager labels alone. */
+    @media (hover: none) {
+        .book-pager-key {
+            display: none;
+        }
     }
 
     .book-pager a:hover {
