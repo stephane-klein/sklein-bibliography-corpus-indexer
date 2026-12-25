@@ -211,6 +211,93 @@ test("a book is partial when only some of its nodes are verified", { skip: !hasD
     });
 });
 
+test("a verified root node covers every node in its subtree", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const suffix = generateId();
+        const token = `zzroot${suffix.replaceAll(/[^a-z0-9]/g, "").slice(0, 8)}`;
+        const userId = generateId();
+        const hash = `sha256:${"a".repeat(64)}`;
+
+        await tx`
+            INSERT INTO users (id, email, display_name)
+            VALUES (${userId}, ${`${userId}@example.com`}, 'Document Owner')
+        `;
+
+        const [root] = await tx`
+            INSERT INTO hierarchical_content_nodes (
+                slug,
+                title,
+                content,
+                markdown_source_file,
+                markdown_source_file_hash,
+                markdown_source_file_estimate_token_count,
+                owner_user_id,
+                verified_at,
+                verified_by_user_id
+            )
+            VALUES (
+                ${`zz-root-${suffix}`},
+                ${`${token} book`},
+                'body',
+                ${`test/zz-root-${suffix}.md`},
+                ${hash},
+                1,
+                ${userId},
+                now(),
+                ${userId}
+            )
+            RETURNING id, nanoid
+        `;
+        const [chapter] = await tx`
+            INSERT INTO hierarchical_content_nodes (
+                slug,
+                parent_id,
+                depth,
+                position,
+                title,
+                content,
+                markdown_source_file,
+                markdown_source_file_hash,
+                markdown_source_file_estimate_token_count,
+                owner_user_id
+            )
+            VALUES (
+                ${`zz-root-${suffix}/chapter`},
+                ${root.id},
+                1,
+                0,
+                ${`${token} chapter`},
+                'body',
+                ${`test/zz-root-${suffix}-chapter.md`},
+                ${hash},
+                1,
+                ${userId}
+            )
+            RETURNING id
+        `;
+
+        const verifiedPage = await documentsList(tx, {
+            titleWords: [token],
+            verification: "verified",
+        });
+        assert.equal(verifiedPage.total, 1);
+        assert.equal(verifiedPage.documents[0].nanoid, root.nanoid);
+        assert.equal(verifiedPage.documents[0].verified, true);
+        assert.equal(verifiedPage.documents[0].verification_state, "verified");
+
+        const partialPage = await documentsList(tx, {
+            titleWords: [token],
+            verification: "partial",
+        });
+        assert.equal(partialPage.total, 0);
+
+        const [chapterState] = await tx`
+            SELECT content_node_verification_state(${chapter.id}) AS state
+        `;
+        assert.equal(chapterState.state, "verified");
+    });
+});
+
 test("documents_filter_sql adds the verification condition", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const [verified] = await tx`

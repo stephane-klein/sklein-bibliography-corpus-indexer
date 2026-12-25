@@ -427,15 +427,26 @@ COMMENT ON FUNCTION get_mcp_access_log_page_data(TEXT, DATE, DATE, INTEGER, INTE
 -- condition; a bool_and over an array would force a sequential scan. Values are
 -- quoted with %L: never pass SQL text into these functions.
 
--- Aggregates verification over a node and its descendants: verified when every
--- node in the subtree is verified, partial when some are, unverified otherwise.
+-- Aggregates verification over a node and its descendants. A verified node
+-- covers its whole subtree, so the node and its ancestors are checked first.
+-- Otherwise verified means every node in the subtree is verified, partial when
+-- some are, unverified otherwise.
 CREATE OR REPLACE FUNCTION content_node_verification_state(_node_id INTEGER)
 RETURNS TEXT
 LANGUAGE sql
 STABLE
 PARALLEL SAFE
 AS $$
-    WITH RECURSIVE subtree AS (
+    WITH RECURSIVE ancestors AS (
+        SELECT id, parent_id, verified_at
+          FROM hierarchical_content_nodes
+         WHERE id = _node_id
+        UNION ALL
+        SELECT parent.id, parent.parent_id, parent.verified_at
+          FROM hierarchical_content_nodes parent
+          JOIN ancestors ON ancestors.parent_id = parent.id
+    ),
+    subtree AS (
         SELECT id, verified_at
           FROM hierarchical_content_nodes
          WHERE id = _node_id
@@ -445,6 +456,11 @@ AS $$
           JOIN subtree ON child.parent_id = subtree.id
     )
     SELECT CASE
+        WHEN EXISTS (
+            SELECT 1
+              FROM ancestors
+             WHERE verified_at IS NOT NULL
+        ) THEN 'verified'
         WHEN count(*) FILTER (WHERE verified_at IS NOT NULL) = 0 THEN 'unverified'
         WHEN count(*) FILTER (WHERE verified_at IS NOT NULL) = count(*) THEN 'verified'
         ELSE 'partial'
@@ -453,7 +469,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION content_node_verification_state(INTEGER)
-    IS 'Returns verified when every node in the subtree is verified, partial when some are and unverified otherwise.';
+    IS 'Returns verified when the node, an ancestor or every node in the subtree is verified, partial when some subtree nodes are and unverified otherwise.';
 
 SET LOCAL client_min_messages = warning;
 DROP FUNCTION IF EXISTS documents_filter_sql(TEXT[], TEXT[], TEXT[], TEXT, TEXT, TEXT);
