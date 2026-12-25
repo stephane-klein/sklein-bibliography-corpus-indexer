@@ -1079,6 +1079,11 @@ This task publishes `main`, builds and pushes the image through CI with
 `--wait`, restarts the `webapp` and `worker` production deployments and waits
 for their rollouts to finish.
 
+It then reads the host from the production ingress and requests
+`https://<host>/-/version.json`. The task succeeds when the response is HTTP 200
+and its `gitHash` matches the published commit. It retries every 2 seconds for
+30 seconds before failing.
+
 The `worker` deployment is optional: when it does not exist, for example
 because the worker runs in the web process, the script only restarts `webapp`.
 The task reads `PROD_NAMESPACE` from `mise.local.toml`:

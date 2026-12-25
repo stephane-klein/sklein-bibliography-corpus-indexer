@@ -325,7 +325,7 @@ description = "Check the CLI version, move main to @- and push main to origin"
 run = "scripts/publish-on-main-branch.sh"
 
 [tasks.deploy-prod]
-description = "Publish main, build and push the image through CI, then restart the production deployments"
+description = "Publish main, build and push the image through CI, restart the production deployments, then check the deployed version"
 run = "scripts/deploy-prod.sh"
 
 [tasks.send-test-mail]
