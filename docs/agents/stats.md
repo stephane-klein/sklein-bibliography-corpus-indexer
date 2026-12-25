@@ -107,9 +107,11 @@ development, start the `worker` daemon with `pitchfork start worker`.
   submit whose results page is 1.
 - Document access: `src/lib/server/document-stats.js` calls
   `record_document_access` from the document page, the Markdown export, the
-  source file download and the OPDS download. A storage error is not counted.
-  MCP `readDocument` is not counted in the document channels; it stays visible
-  as an MCP tool call only.
+  source file download and the OPDS download. The page channel is recorded by
+  `POST /documents/[nanoid]/access/`, called by the page when it is shown, so
+  SvelteKit hover prefetch does not count an access. A storage error is not
+  counted. MCP `readDocument` is not counted in the document channels; it stays
+  visible as an MCP tool call only.
 - Reading time: `src/routes/(private)/documents/[nanoid]/_components/reading-timer.js`
   starts from an `$effect` in the document page for non-container nodes.
 

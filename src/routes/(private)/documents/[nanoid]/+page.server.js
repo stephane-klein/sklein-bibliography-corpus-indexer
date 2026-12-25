@@ -1,6 +1,5 @@
 import { error, fail } from "@sveltejs/kit";
 import { m } from "#lib/paraglide/messages.js";
-import { recordDocumentAccess } from "#lib/server/document-stats.js";
 import { renderMarkdown } from "#lib/server/markdown.js";
 import { sql } from "#lib/server/pg.js";
 import { loadOutline } from "#lib/server/book-outline.js";
@@ -87,10 +86,8 @@ export async function load({ params, locals }) {
 
     // The raw Markdown and the chunk texts do not reach the browser: only the
     // rendering does.
-    const { content, chunks, slug: nodeSlug, owner_user_id, verified_at, ...node } = contentNode;
+    const { content, chunks, slug: _slug, owner_user_id, verified_at, ...node } = contentNode;
     const user = locals.user;
-
-    await recordDocumentAccess({ nodeSlug, channel: "page", userId: user?.id ?? null });
 
     // The page already shows the title as its heading, and every leaf starts
     // with the same heading again.

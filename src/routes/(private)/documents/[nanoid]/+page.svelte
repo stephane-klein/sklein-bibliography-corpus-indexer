@@ -188,6 +188,15 @@
         applyHash();
     });
 
+    // The load functions of the previous, parent and next pages run on hover
+    // from SvelteKit's prefetch, so the access counter is sent here when the
+    // page is actually shown.
+    $effect(() => {
+        const nanoid = data.contentNode.nanoid;
+
+        void fetch(`/documents/${nanoid}/access/`, { method: "POST", keepalive: true }).catch(() => {});
+    });
+
     $effect(() => {
         if (data.contentNode.is_container) {
             return;
@@ -437,6 +446,7 @@
     <nav
         class="book-pager reading-measure {extraClass}"
         aria-label={m.documents_nav_label()}
+        data-sveltekit-preload-data="hover"
     >
         {#if navigation.previous}
             <a
