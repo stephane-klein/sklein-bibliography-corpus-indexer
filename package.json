@@ -55,7 +55,7 @@
     "markdown-it": "~15.2.1",
     "markdown-it-footnote": "~4.1.0",
     "nanoid": "~6.0.2",
-    "nodemailer": "~10.6.7",
+    "nodemailer": "~11.1.0",
     "pgsql-deparser": "~18.5.11",
     "pgsql-parser": "~18.4.11",
     "pino": "~10.4.0",
