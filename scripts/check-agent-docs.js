@@ -100,6 +100,7 @@ const checkAgentsPaths = () => {
         "messages/",
         ".agents/",
         ".opencode/",
+        "instances/",
         "build/",
         "dist/",
     ];

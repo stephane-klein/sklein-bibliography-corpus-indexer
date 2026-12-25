@@ -21,6 +21,10 @@ The norm is always visible. The procedure is loaded when the task matches. The
 reference is opened when the procedure or the task needs the details. The
 rationale is read by humans and by agents that need to understand a choice.
 
+The ignored `instances/` directory has its own `AGENTS.md` for the local
+instance working copies. It is not part of the three layers above, and the root
+`AGENTS.md` routes to it.
+
 ## Where does this content go?
 
 | Question                                                          | Destination                                      |

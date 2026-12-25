@@ -38,6 +38,7 @@ export default [
             "**/.secrets",
             "**/.svelte-kit",
             "**/node_modules",
+            "instances/**",
             "pnpm-lock.yaml",
             "src/lib/paraglide/",
         ],

@@ -1,6 +1,9 @@
 pnpm-lock.yaml
 helm/
 
+# Instance working copies are ignored nested repositories; keep the convention files checked.
+instances/*/
+
 # Corpus sources are data; formatting them would change source_content_hash.
 contents/
 

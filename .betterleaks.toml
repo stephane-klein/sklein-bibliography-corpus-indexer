@@ -5,6 +5,7 @@ matchesAny(attributes["path"], [
     `\.secret$`,
     `(?:^|/)build/`,
     `(?:^|/)\.svelte-kit/`,
+    `(?:^|/)instances/`,
     `(?:^|/)project\.inlang/cache/`,
     `(?:^|/)deployment-playground/authelia/key\.pem$`,
     `(?:^|/)deployment-playground/authelia/configuration\.yml$`,

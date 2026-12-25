@@ -57,7 +57,22 @@ const config = {
             strategy: ["baseLocale"],
         }),
     ],
-    server: { host: "0.0.0.0", allowedHosts: true },
+    server: {
+        host: "0.0.0.0",
+        allowedHosts: true,
+        watch: { ignored: ["**/instances/**"] },
+        fs: {
+            deny: [
+                ".env",
+                ".env.*",
+                "*.{crt,pem,key,p12,pfx,cer,der}",
+                ".npmrc",
+                ".yarnrc.yml",
+                "**/.git/**",
+                "**/instances/**",
+            ],
+        },
+    },
 };
 
 export default config;

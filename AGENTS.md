@@ -241,6 +241,7 @@ decisions live in `docs/decisions/`. See
 - [`docs/agents/`](docs/agents/) — operational snapshots of subsystems, loaded on demand
 - [`docs/decisions/`](docs/decisions/) — architecture decision records
 - [`.agents/skills/new-decision/`](.agents/skills/new-decision/) — skill for creating new decision records
+- [`instances/AGENTS.md`](instances/AGENTS.md) — local working copies of deployment repositories; read it and the instance `AGENTS.md` before touching one.
 - To change the agent configuration, load the `agent-config-change` skill.
 
 ## Documentation Maintenance
