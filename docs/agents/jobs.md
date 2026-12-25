@@ -354,9 +354,11 @@ An operator can mark a pending or running job failed with `SELECT stop_job(id)`.
 ## Testing
 
 - `pnpm test` runs the pure tests: cron next run and retry backoff.
-- `pnpm test:db` runs the database tests against the development PostgreSQL. It
-  requires `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL`, which mise provides
-  when the project's postgres daemon is running. Each test runs in a transaction
-  that is rolled back.
+- `pnpm test:db` runs the database tests against a separate local database whose
+  name ends with `_test`. It requires
+  `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL`, which mise provides when
+  the project's postgres daemon is running. The runner recreates the test
+  database and loads the migrations before the tests. Each test runs in a
+  transaction that is rolled back. No worker connects to the test database.
 - `pnpm migrate` twice confirms that `sqls/functions.sql` is idempotent and
   silent.

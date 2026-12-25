@@ -102,5 +102,6 @@ failed enqueue never removes an invitation or rolls back the approval.
 - `pnpm test:db` runs `test/invitations/db.js` and `test/consent/db.js`, the
   database behaviour.
 
-The database tests open a transaction and roll it back. They skip when
-`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL` is unset.
+The database tests open a transaction and roll it back. They run against the
+local test database described in [`database.md`](./database.md#database-tests).
+They skip when `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL` is unset.

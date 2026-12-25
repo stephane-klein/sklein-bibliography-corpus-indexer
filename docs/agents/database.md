@@ -47,6 +47,22 @@ $ mise run execute-write-sql -- "UPDATE ..."
 When `scripts/execute-sql.sh` is called directly, it re-executes itself through
 `mise exec` once, so the project environment is loaded even outside a mise task.
 
+## Database tests
+
+`pnpm test:db` runs the database tests in a separate local database. The
+runner appends `_test` to the database name in
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL`, for example `postgres_test`.
+
+The runner drops and recreates that test database on every run. It loads the
+migrations with `src/migrate.js`, then runs the test files against the test
+database. It does not load the development seeds. The development database and
+its running worker stay out of the tests.
+
+The runner refuses a non-local host. It also refuses a target database name
+that does not match the `_test` naming rule or exceeds the 63-character
+PostgreSQL identifier limit. These checks run before any `DROP DATABASE` or
+`CREATE DATABASE` statement.
+
 ## Error messages
 
 - `PostgreSQL is not reachable`: the container is stopped, or the environment
