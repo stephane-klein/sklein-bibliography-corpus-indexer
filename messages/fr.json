@@ -1220,7 +1220,7 @@
   "admin_import_stage_chunks": "Découpage en chunks",
   "admin_import_stage_embeddings": "Embeddings",
   "admin_import_stage_index": "Indexation",
-  "admin_import_live_connected": "Mise à jour en direct",
+  "admin_import_live_connected": "Mise à jour en direct toutes les {seconds} s",
   "admin_import_live_disconnected": "Connexion en direct interrompue",
   "admin_import_live_reconnect": "Reconnecter",
   "admin_import_back": "Retour aux imports",

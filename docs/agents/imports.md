@@ -630,8 +630,9 @@ and also check `locals.user.is_admin === true`.
   owner. The form has an amber administrator-only test mode box; enabling it
   sends editable limits prefilled with 4 content documents and 2 chunks per
   document.
-- `/admin/imports/<id>/` uses `getImport` with `query.live` (five-second poll)
-  over `get_import_page_data`. The page shows the import identity, global error,
+- `/admin/imports/<id>/` uses `getImport` with `query.live` (five-second poll).
+  Each tick calls `get_import_page_signature`; `get_import_page_data` runs and
+  yields a new value only when the signature changed. The page shows the import identity, global error,
   a partial import badge and limits when test limits are set, the seven stages
   with nested task trees, cost totals and cost lines, and artifact download
   links. `get_import_page_data` returns `tasks` per stage,

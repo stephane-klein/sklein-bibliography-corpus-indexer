@@ -5047,6 +5047,21 @@ $$;
 COMMENT ON FUNCTION trigger_import_stages_before_update_set_updated_at()
     IS 'Sets import_stages.updated_at on every UPDATE so the column cannot go stale when a caller forgets it.';
 
+-- Sets imports.updated_at on every UPDATE. The trigger is created by
+-- migration 00069; this definition is reloaded on every `pnpm migrate`.
+CREATE OR REPLACE FUNCTION trigger_imports_before_update_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION trigger_imports_before_update_set_updated_at()
+    IS 'Sets imports.updated_at on every UPDATE so the column cannot go stale when a caller forgets it.';
+
 -- Sets import_tasks.updated_at on every UPDATE. The trigger is created by
 -- migration 00059; this definition is reloaded on every `pnpm migrate`.
 CREATE OR REPLACE FUNCTION trigger_import_tasks_before_update_set_updated_at()
@@ -6937,59 +6952,68 @@ $$;
 COMMENT ON FUNCTION get_imports_page_data(INT, INT)
     IS 'Returns one page of imports as a JSONB document: total and imports ordered newest first. Each import summary contains integer ids as text, ISO 8601 UTC dates, source metadata, root identity, state, options, pause/conflict fields, last_error and stage progress counts. Limit is clamped to 1..100 and offset to >= 0.';
 
--- Builds the nested JSONB task tree for one import task and its children.
-CREATE OR REPLACE FUNCTION get_import_task_json(_task_id BIGINT)
-RETURNS JSONB
-LANGUAGE plpgsql STABLE
+DROP FUNCTION IF EXISTS get_import_task_json(BIGINT);
+
+-- Returns a compact signature of the inputs of get_import_page_data. The live
+-- import page compares it across polls and skips the full document when nothing
+-- changed. Changes to stages, tasks and cost entries are included through
+-- aggregate values, so no trigger writes on those tables are needed.
+CREATE OR REPLACE FUNCTION get_import_page_signature(_import_id BIGINT)
+RETURNS TEXT
+LANGUAGE sql STABLE
 AS $$
-DECLARE
-    v_task import_tasks%ROWTYPE;
-    v_children JSONB;
-BEGIN
-    SELECT * INTO v_task
-      FROM import_tasks
-     WHERE id = _task_id;
-
-    IF NOT FOUND THEN
-        RETURN NULL;
-    END IF;
-
-    SELECT COALESCE(
-        jsonb_agg(get_import_task_json(child.id) ORDER BY child.position),
-        '[]'::jsonb
-    )
-      INTO v_children
-      FROM import_tasks child
-     WHERE child.parent_task_id = v_task.id;
-
-    RETURN jsonb_build_object(
-        'id', v_task.id::text,
-        'parent_task_id', v_task.parent_task_id::text,
-        'position', v_task.position,
-        'title', v_task.title,
-        'state', v_task.state,
-        'cache_key', v_task.cache_key,
-        'result', v_task.result,
-        'error', v_task.error,
-        'started_at', CASE
-            WHEN v_task.started_at IS NULL THEN NULL
-            ELSE to_char(v_task.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-        END,
-        'finished_at', CASE
-            WHEN v_task.finished_at IS NULL THEN NULL
-            ELSE to_char(v_task.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-        END,
-        'created_at', to_char(v_task.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-        'updated_at', to_char(v_task.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-        'children', v_children
-    );
-END;
+    SELECT md5(jsonb_build_object(
+        'import_updated_at', i.updated_at,
+        'stages_count', stages.count,
+        'stages_updated_at', stages.max_updated_at,
+        'tasks_count', tasks.count,
+        'tasks_max_id', tasks.max_id,
+        'tasks_updated_at', tasks.max_updated_at,
+        'cost_count', costs.count,
+        'cost_max_id', costs.max_id,
+        'cost_total', costs.total_usd,
+        'has_book', EXISTS (
+            SELECT 1
+            FROM hierarchical_content_nodes n
+            WHERE n.nanoid = i.root_nanoid
+              AND n.parent_id IS NULL
+        ),
+        'has_active_job', EXISTS (
+            SELECT 1
+            FROM jobs j
+            WHERE j.state IN ('pending', 'running')
+              AND j.payload->>'importId' = i.id::text
+        )
+    )::text)
+    FROM imports i
+    CROSS JOIN LATERAL (
+        SELECT count(*)::int AS count,
+               max(stage.updated_at) AS max_updated_at
+          FROM import_stages stage
+         WHERE stage.import_id = i.id
+    ) stages
+    CROSS JOIN LATERAL (
+        SELECT count(*)::int AS count,
+               max(task.id) AS max_id,
+               max(task.updated_at) AS max_updated_at
+          FROM import_tasks task
+          JOIN import_stages stage ON stage.id = task.stage_id
+         WHERE stage.import_id = i.id
+    ) tasks
+    CROSS JOIN LATERAL (
+        SELECT count(*)::int AS count,
+               max(cost.id) AS max_id,
+               sum(cost.amount_usd)::text AS total_usd
+          FROM cost_entries cost
+         WHERE cost.import_id = i.id
+    ) costs
+    WHERE i.id = _import_id;
 $$;
 
-COMMENT ON FUNCTION get_import_task_json(BIGINT)
-    IS 'Returns one import_tasks row as JSONB with its text id, ISO 8601 UTC dates and a children array built recursively from parent_task_id ordered by position. Returns NULL when the task does not exist.';
+COMMENT ON FUNCTION get_import_page_signature(BIGINT)
+    IS 'Returns an md5 signature of the inputs of get_import_page_data for one import, or NULL when the import does not exist. Used by the live import page to skip rebuilding the full document when nothing changed.';
 
--- Returns one import with its stages, nested task trees, cost lines, total and active job flag.
+-- Returns one import with its stages, two-level task trees, cost lines, total and active job flag.
 CREATE OR REPLACE FUNCTION get_import_page_data(_import_id BIGINT)
 RETURNS JSONB
 LANGUAGE sql STABLE
@@ -7050,10 +7074,59 @@ AS $$
                     'artifact_prefix', s.artifact_prefix,
                     'result', s.result,
                     'tasks', COALESCE((
-                        SELECT jsonb_agg(get_import_task_json(task.id) ORDER BY task.position)
-                          FROM import_tasks task
-                         WHERE task.stage_id = s.id
-                           AND task.parent_task_id IS NULL
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'id', task.id::text,
+                                'parent_task_id', task.parent_task_id::text,
+                                'position', task.position,
+                                'title', task.title,
+                                'state', task.state,
+                                'cache_key', task.cache_key,
+                                'result', task.result,
+                                'error', task.error,
+                                'started_at', CASE
+                                    WHEN task.started_at IS NULL THEN NULL
+                                    ELSE to_char(task.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                                END,
+                                'finished_at', CASE
+                                    WHEN task.finished_at IS NULL THEN NULL
+                                    ELSE to_char(task.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                                END,
+                                'created_at', to_char(task.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                                'updated_at', to_char(task.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                                'children', COALESCE((
+                                    SELECT jsonb_agg(
+                                        jsonb_build_object(
+                                            'id', child.id::text,
+                                            'parent_task_id', child.parent_task_id::text,
+                                            'position', child.position,
+                                            'title', child.title,
+                                            'state', child.state,
+                                            'cache_key', child.cache_key,
+                                            'result', child.result,
+                                            'error', child.error,
+                                            'started_at', CASE
+                                                WHEN child.started_at IS NULL THEN NULL
+                                                ELSE to_char(child.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                                            END,
+                                            'finished_at', CASE
+                                                WHEN child.finished_at IS NULL THEN NULL
+                                                ELSE to_char(child.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                                            END,
+                                            'created_at', to_char(child.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                                            'updated_at', to_char(child.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                                        )
+                                        ORDER BY child.position
+                                    )
+                                    FROM import_tasks child
+                                    WHERE child.parent_task_id = task.id
+                                ), '[]'::jsonb)
+                            )
+                            ORDER BY task.position
+                        )
+                        FROM import_tasks task
+                        WHERE task.stage_id = s.id
+                          AND task.parent_task_id IS NULL
                     ), '[]'::jsonb),
                     'error', s.error,
                     'started_at', CASE
@@ -7130,7 +7203,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_import_page_data(BIGINT)
-    IS 'Returns one import as a JSONB document with import fields, stages ordered by position with nested import_tasks trees, cost totals and cost lines from cost_entries, has_book for the root content node and has_active_job. Bigint ids are text and dates are ISO 8601 UTC. Returns NULL when the import does not exist.';
+    IS 'Returns one import as a JSONB document with import fields, stages ordered by position with two-level import_tasks trees, cost totals and cost lines from cost_entries, has_book for the root content node and has_active_job. Bigint ids are text and dates are ISO 8601 UTC. Returns NULL when the import does not exist.';
 
 -- One JSONB document for /admin/costs/ with all-time totals, breakdowns and
 -- one page of detailed lines. Amounts stay NULL when a provider call had no

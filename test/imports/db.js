@@ -1709,7 +1709,17 @@ test("import page data includes nested tasks, cost lines and book existence", { 
                AND position = 1
         `;
         await finishTask(tx, markdownStage, 1, "PDF batch · file 1", { result: { chunks: 2 } });
-        await finishTask(tx, markdownStage, 0, "PDF batch", { result: { files: 1 } });
+        await beginTask(tx, markdownStage, 2, "PDF batch · file 2");
+        await tx`
+            UPDATE import_tasks
+               SET parent_task_id = (
+                   SELECT id FROM import_tasks WHERE stage_id = ${markdownStage}::bigint AND position = 0
+               )
+             WHERE stage_id = ${markdownStage}::bigint
+               AND position = 2
+        `;
+        await finishTask(tx, markdownStage, 2, "PDF batch · file 2", { result: { chunks: 3 } });
+        await finishTask(tx, markdownStage, 0, "PDF batch", { result: { files: 2 } });
 
         await recordCostEntry(
             {
@@ -1733,15 +1743,81 @@ test("import page data includes nested tasks, cost lines and book existence", { 
         assert.equal(markdown.tasks.length, 1);
         assert.equal(markdown.tasks[0].title, "PDF batch");
         assert.equal(markdown.tasks[0].state, "succeeded");
-        assert.equal(markdown.tasks[0].children.length, 1);
+        assert.equal(markdown.tasks[0].children.length, 2);
         assert.equal(markdown.tasks[0].children[0].title, "PDF batch · file 1");
         assert.equal(markdown.tasks[0].children[0].result.chunks, 2);
+        assert.equal(markdown.tasks[0].children[1].title, "PDF batch · file 2");
+        assert.equal(markdown.tasks[0].children[1].result.chunks, 3);
         assert.equal(detail.cost.entries, 1);
         assert.equal(detail.cost.lines.length, 1);
         assert.equal(detail.cost.lines[0].stage, "embeddings");
         assert.equal(detail.cost.lines[0].provider, "voyage");
         assert.equal(Number(detail.cost.lines[0].amount_usd), 0.00006);
         assert.equal(detail.has_active_job, false);
+    });
+});
+
+test("import page signature stays stable until page data changes", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "import-signature");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("import-signature") });
+        const markdownStage = await stageId(tx, created.id, "markdown");
+        const embeddingsStage = await stageId(tx, created.id, "embeddings");
+        const browse = async (importId) => {
+            const [row] = await tx.unsafe(
+                `SELECT get_import_page_signature(
+                    _import_id => $1::bigint
+                ) AS signature`,
+                [importId],
+            );
+
+            return row.signature;
+        };
+
+        const initial = await browse(created.id);
+        assert.match(initial, /^[0-9a-f]{32}$/);
+        assert.equal(await browse(created.id), initial);
+
+        await beginTask(tx, markdownStage, 0, "markdown/01.md");
+        const afterTask = await browse(created.id);
+        assert.notEqual(afterTask, initial);
+
+        await recordCostEntry(
+            {
+                userId: ownerUserId,
+                importId: created.id,
+                stageId: embeddingsStage,
+                origin: "import",
+                operation: "embedding",
+                provider: "voyage",
+                model: "voyage-4",
+                inputTokens: 1000,
+            },
+            { db: tx },
+        );
+        const afterCost = await browse(created.id);
+        assert.notEqual(afterCost, afterTask);
+
+        const [job] = await tx`
+            INSERT INTO jobs (kind, payload)
+            VALUES ('import.stage', ${tx.json({ importId: created.id })}::jsonb)
+            RETURNING id
+        `;
+        const afterJob = await browse(created.id);
+        assert.notEqual(afterJob, afterCost);
+
+        await tx`UPDATE jobs SET state = 'succeeded', finished_at = now() WHERE id = ${job.id}`;
+        const afterJobEnd = await browse(created.id);
+        assert.notEqual(afterJobEnd, afterJob);
+
+        await tx`
+            INSERT INTO hierarchical_content_nodes (nanoid, slug, depth, position, title, markdown_source_file_estimate_token_count, owner_user_id)
+            VALUES (${created.root_nanoid}, ${`${created.root_nanoid}-signature-book`}, 0, 0, 'Signature Book', 0, ${ownerUserId})
+        `;
+        const afterBook = await browse(created.id);
+        assert.notEqual(afterBook, afterJobEnd);
+
+        assert.equal(await browse(999999999), null);
     });
 });
 

@@ -1220,7 +1220,7 @@
   "admin_import_stage_chunks": "Chunking",
   "admin_import_stage_embeddings": "Embeddings",
   "admin_import_stage_index": "Indexing",
-  "admin_import_live_connected": "Live updates",
+  "admin_import_live_connected": "Live updates every {seconds} seconds",
   "admin_import_live_disconnected": "Live connection lost",
   "admin_import_live_reconnect": "Reconnect",
   "admin_import_back": "Back to imports",

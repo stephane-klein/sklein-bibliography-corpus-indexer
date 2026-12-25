@@ -1506,6 +1506,7 @@ CREATE TABLE imports (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT imports_source_byte_size_check CHECK (source_byte_size > 0),
     CONSTRAINT imports_source_sha256_check CHECK (source_sha256 ~ '^sha256:[0-9a-f]{64}$'),
@@ -1591,6 +1592,17 @@ COMMENT ON COLUMN imports.started_at IS
     'When the first stage started for this import.';
 COMMENT ON COLUMN imports.finished_at IS
     'When the import reached succeeded, failed or cancelled.';
+COMMENT ON COLUMN imports.updated_at IS
+    'When the import row last changed.';
+
+-- trigger_imports_before_update_set_updated_at() is defined in sqls/functions.sql.
+CREATE TRIGGER imports_set_updated_at
+    BEFORE UPDATE ON imports
+    FOR EACH ROW
+    EXECUTE FUNCTION trigger_imports_before_update_set_updated_at();
+
+COMMENT ON TRIGGER imports_set_updated_at ON imports IS
+    'Sets imports.updated_at on every UPDATE so the column cannot go stale when a caller forgets it.';
 
 CREATE TABLE import_stages (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

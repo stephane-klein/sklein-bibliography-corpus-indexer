@@ -15,9 +15,9 @@ import {
 import { clearImportCache } from "#lib/server/imports/cache-clear.js";
 import { deleteImportedBook } from "#lib/server/imports/delete-book.js";
 import { handledImportStages } from "#lib/server/imports/stage-runner.js";
+import { IMPORT_POLL_INTERVAL_MS } from "#lib/shared/import-poll.js";
 import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
 
-const POLL_INTERVAL_MS = 5000;
 const importIdSchema = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/, "Import id must be a positive integer"));
 const stageSchema = v.picklist(IMPORT_STAGES);
 const importIdFormSchema = v.object({ id: importIdSchema });
@@ -55,17 +55,32 @@ export const getImport = query.live(importIdSchema, async function* (importId) {
     requireAdminSession();
 
     const { request } = getRequestEvent();
+    let loaded = false;
+    let signature = null;
 
     while (!request.signal.aborted) {
-        const [row] = await sql.unsafe(
-            `SELECT get_import_page_data(
+        const [signatureRow] = await sql.unsafe(
+            `SELECT get_import_page_signature(
                 _import_id => $1::bigint
-            ) AS data`,
+            ) AS signature`,
             [importId],
         );
+        const nextSignature = signatureRow.signature;
 
-        yield row.data;
-        await sleep(POLL_INTERVAL_MS, request.signal);
+        if (!loaded || nextSignature !== signature) {
+            const [row] = await sql.unsafe(
+                `SELECT get_import_page_data(
+                    _import_id => $1::bigint
+                ) AS data`,
+                [importId],
+            );
+
+            loaded = true;
+            signature = nextSignature;
+            yield row.data;
+        }
+
+        await sleep(IMPORT_POLL_INTERVAL_MS, request.signal);
     }
 });
 

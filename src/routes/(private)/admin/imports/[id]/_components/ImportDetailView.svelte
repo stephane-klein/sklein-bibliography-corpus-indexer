@@ -7,6 +7,7 @@
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactPreviewUrl, importArtifactUrl } from "#lib/shared/import-artifacts.js";
+    import { IMPORT_POLL_INTERVAL_SECONDS } from "#lib/shared/import-poll.js";
     import { isCacheClearableImportStage } from "#lib/shared/import-stages.js";
     import {
         cancelImport,
@@ -560,7 +561,9 @@
                 class={connected ? "h-1.5 w-1.5 rounded-full bg-green-500" : "h-1.5 w-1.5 rounded-full bg-amber-500"}
                 aria-hidden="true"
             ></span>
-            {connected ? m.admin_import_live_connected() : m.admin_import_live_disconnected()}
+            {connected
+                ? m.admin_import_live_connected({ seconds: IMPORT_POLL_INTERVAL_SECONDS })
+                : m.admin_import_live_disconnected()}
         </span>
         {#if !connected}
             <button
