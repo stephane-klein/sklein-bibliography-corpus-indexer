@@ -60,6 +60,17 @@ function reportCostUsd(report) {
     return report.cost_usd === null || report.cost_usd === undefined ? null : Number(report.cost_usd);
 }
 
+function cachedTaskResult(task, stats) {
+    if (!stats) return task.result;
+
+    return {
+        ...task.result,
+        input_tokens: Number(stats.input_tokens ?? 0),
+        output_tokens: Number(stats.output_tokens ?? 0),
+        cost_usd: stats.cost_priced === false ? null : Number(stats.cost_usd ?? 0),
+    };
+}
+
 function readReport(document) {
     if (!document || typeof document !== "object" || Array.isArray(document)) {
         throw new Error("markdown_clean report is not a YAML object");
@@ -440,6 +451,10 @@ async function cleanFile({
             })),
         );
 
+        const batchUsage = cacheHit ? null : (entry.usage ?? null);
+        const batchInputTokens = Number(batchUsage?.input_tokens ?? 0);
+        const batchOutputTokens = Number(batchUsage?.output_tokens ?? 0);
+
         await finishImportTask({
             stageId: stageRecord.id,
             position: batchTask.position,
@@ -452,7 +467,9 @@ async function cleanFile({
                 cache_hit: cacheHit,
                 edits_applied: applied.applied.length,
                 edits_rejected: applied.rejected.length,
-                tokens: entry.usage ? (entry.usage.input_tokens ?? 0) + (entry.usage.output_tokens ?? 0) : 0,
+                tokens: batchInputTokens + batchOutputTokens,
+                input_tokens: batchInputTokens,
+                output_tokens: batchOutputTokens,
                 cost_usd: cacheHit ? 0 : (entry.usage?.cost_usd ?? null),
             },
         });
@@ -503,6 +520,9 @@ async function cleanFile({
             paragraphs: paragraphs.length,
             batches: batches.length,
             cache_hit: false,
+            input_tokens: stats.input_tokens,
+            output_tokens: stats.output_tokens,
+            cost_usd: stats.costPriced ? roundUsd(stats.costUsd) : null,
         },
     });
 
@@ -561,8 +581,25 @@ export async function runMarkdownCleanStage({ importRecord, stageRecord, checkpo
             author,
             cached: true,
         });
+        const statsByPosition = new Map(
+            await Promise.all(
+                planned.filePlans.map(async ({ parentTask }) => {
+                    const key = fileStatsKey(cache.artifactPrefix, parentTask.position);
 
-        await planImportTasks({ stageId: stageRecord.id, tasks: planned.tasks });
+                    return [
+                        parentTask.position,
+                        existingKeys.has(key) ? JSON.parse(await readImportObjectText(key)) : null,
+                    ];
+                }),
+            ),
+        );
+        const tasks = planned.tasks.map((task) =>
+            task.parent_position === undefined
+                ? { ...task, result: cachedTaskResult(task, statsByPosition.get(task.position)) }
+                : task,
+        );
+
+        await planImportTasks({ stageId: stageRecord.id, tasks });
         await checkpoint();
 
         return {

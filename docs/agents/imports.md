@@ -505,9 +505,11 @@ and completes the stage through `complete_import_stage_and_enqueue_next`. It
 marks the stage failed when a child job failed for good.
 
 Each Markdown file has one parent `import_tasks` row; each LLM batch is a child
-row with its paragraph count, applied and rejected edits, tokens and cost. A
-stage cache hit reuses the cleaned files and report without a provider call and
-marks all tasks succeeded. The result lists the provider, model, reasoning
+row with its paragraph count, applied and rejected edits, input tokens, output
+tokens and cost. The parent row stores the same input tokens, output tokens and
+cost for the file. A stage cache hit reuses the cleaned files and report without
+a provider call, marks all tasks succeeded and copies the per-file statistics
+into the parent task results. The result lists the provider, model, reasoning
 effort, prompt version, files, paragraphs, batches, edits applied and rejected,
 LLM cache hits, `cache_hit`, tokens, cost and the `markdown/` and
 `clean-report.yaml` artifacts.
