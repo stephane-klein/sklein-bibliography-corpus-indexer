@@ -18,7 +18,7 @@ Files are loaded on demand by the agent toolchain.
 - [`activity.md`](./activity.md) — consent-gated activity audit: tables, capture, deletion, admin and user pages
 - [`agent-documentation.md`](./agent-documentation.md) — where agent rules, skills and reference docs live
 - [`api-schemas.md`](./api-schemas.md) — request-body schemas (valibot) shared by the REST API routes and the OpenAPI generator
-- [`application-architecture.md`](./application-architecture.md) — the application architecture: label truth, the graph, writes, database schema, naming
+- [`application-architecture.md`](./application-architecture.md) — the application architecture: label truth, the graph, writes, database schema, naming and SvelteKit forms
 - [`cli.md`](./cli.md) — the published corpus CLI package and its import commands
 - [`collections.md`](./collections.md) — user collection pages, the imported HTML body and the MCP collection scope
 - [`consent.md`](./consent.md) — consent collection: the YAML input, the database configuration, grace, defaults, the banner and the effective contract

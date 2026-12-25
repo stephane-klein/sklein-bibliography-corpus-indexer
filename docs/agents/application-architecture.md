@@ -44,6 +44,25 @@ A page load runs on the server (`+page.server.js`), calls its stored function,
 and returns the data the page needs. The browser receives HTML and hydrates it;
 it does not fetch the page data through the public API.
 
+## Forms
+
+A `<form method="POST" action="?/actionName">` that changes data on the current
+page uses `use:enhance` from `$app/forms`. Without it, the browser sends a native
+POST and reloads the whole page. SvelteKit's client router intercepts only GET
+forms; a POST form is enhanced only when the form uses `use:enhance`.
+
+With SvelteKit 3.5.3, write `use:enhance`. The attachment form
+`{@attach enhance()}` requires SvelteKit 3.7.
+
+An inline control that submits on change, such as a checkbox, calls
+`event.currentTarget.form.requestSubmit()` from `onchange`. The enhanced submit
+handler catches that submit event. Keep the checked state bound from `data` and
+pass `reset: false` to `update`. When the action fails, restore the input from
+`data`, because `enhance` does not refresh the data after a failure.
+
+A plain POST stays correct for an action that should navigate to another page or
+reload the document on purpose.
+
 ## Live data
 
 Some pages need data that changes while the page is open. For those pages I accept
