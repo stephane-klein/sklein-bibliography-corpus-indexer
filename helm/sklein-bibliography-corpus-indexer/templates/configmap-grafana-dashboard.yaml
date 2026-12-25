@@ -14,5 +14,5 @@ data:
     {{- $origin = printf "https://%s" .Values.ingress.host }}
   {{- end }}
 {{- end }}
-{{ .Files.Get "dashboards/sveltekit-metrics.json" | replace "PLACEHOLDER_NAMESPACE" .Release.Namespace | replace "PLACEHOLDER_URL" $origin | indent 4 }}
+{{ .Files.Get "dashboards/sveltekit-metrics.json" | replace "PLACEHOLDER_NAMESPACE" .Release.Namespace | replace "PLACEHOLDER_URL" $origin | replace "PLACEHOLDER_TITLE" .Values.metrics.grafanaDashboard.title | replace "PLACEHOLDER_UID" .Values.metrics.grafanaDashboard.uid | indent 4 }}
 {{- end }}

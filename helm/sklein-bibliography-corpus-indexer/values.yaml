@@ -310,7 +310,7 @@ resources:
     cpu: 200m
     memory: 256Mi
 
-# Prometheus metrics — exposed at /metrics via prom-client.
+# Prometheus metrics — exposed at /-/metrics via prom-client.
 # The pod template is annotated with prometheus.io/* so that
 # Prometheus / VictoriaMetrics with kubernetes_sd_configs
 # auto-discovers and scrapes the targets.
@@ -320,6 +320,11 @@ metrics:
   # the Grafana sidecar auto-imports it.
   grafanaDashboard:
     enabled: false
+    # Dashboard title shown in Grafana.
+    title: "SvelteKit App Metrics"
+    # Dashboard UID. Keep it unique per deployment when several instances
+    # share one Grafana.
+    uid: "sveltekit-metrics"
 
 # Pod and container security context. The image runs as the `node` user
 # (UID/GID 1000) and needs no privileges. Set either table to {} to disable it.

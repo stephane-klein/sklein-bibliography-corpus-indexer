@@ -1,6 +1,6 @@
 {
-    "title": "SvelteKit App Metrics",
-    "uid": "sveltekit-metrics",
+    "title": "PLACEHOLDER_TITLE",
+    "uid": "PLACEHOLDER_UID",
     "version": 1,
     "schemaVersion": 39,
     "tags": ["sveltekit"],
@@ -24,7 +24,7 @@
             },
             "options": {
                 "mode": "markdown",
-                "content": "# SvelteKit SSR Skeleton\n\n- **URL:** PLACEHOLDER_URL\n- **GitHub:** https://github.com/stephane-klein/sklein-bibliography-corpus-indexer\n- **Namespace:** PLACEHOLDER_NAMESPACE"
+                "content": "# PLACEHOLDER_TITLE\n\n- **URL:** PLACEHOLDER_URL\n- **GitHub:** https://github.com/stephane-klein/sklein-bibliography-corpus-indexer\n- **Namespace:** PLACEHOLDER_NAMESPACE"
             }
         },
         {

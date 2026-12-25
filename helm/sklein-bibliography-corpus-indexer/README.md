@@ -112,6 +112,33 @@ scheduling. Several workers can run at once by raising
 `worker.deployment.replicas`; the PostgreSQL queue claims jobs with
 `FOR UPDATE SKIP LOCKED`.
 
+### Prometheus metrics and Grafana dashboard
+
+The application exposes Prometheus metrics at `/-/metrics`. Set
+`metrics.enabled` to `true` to add the `prometheus.io/scrape`,
+`prometheus.io/port` and `prometheus.io/path` annotations to the application
+pod. A Prometheus or VictoriaMetrics agent with a Kubernetes pod discovery job
+can then scrape the application.
+
+Set `metrics.grafanaDashboard.enabled` to `true` to create the ConfigMap
+`<release>-grafana-dashboard` with the label `grafana_dashboard: "1"`. The
+Grafana dashboard sidecar imports this ConfigMap when it watches the release
+namespace. Set `metrics.grafanaDashboard.title` and
+`metrics.grafanaDashboard.uid` when several deployments share one Grafana. The
+title is the dashboard name shown in Grafana. The UID must be unique per
+dashboard.
+
+```yaml
+metrics:
+  enabled: true
+  grafanaDashboard:
+    enabled: true
+    title: "corpus.stephane-klein.info App Metrics"
+    uid: "corpus-stephane-klein-info-app-metrics"
+```
+
+The dashboard filters metrics by the release namespace.
+
 ### RustFS object storage
 
 The chart deploys RustFS in single-node single-disk mode. It stores the EPUB and
