@@ -1,4 +1,5 @@
 <script>
+    import { enhance } from "$app/forms";
     import { onMount } from "svelte";
     import { afterNavigate } from "$app/navigation";
     import { m } from "#lib/paraglide/messages.js";
@@ -11,6 +12,7 @@
 
     const navigation = $derived(data.navigation);
     let articleElement = $state(null);
+    let verifiedCheckbox = $state(null);
     let activeAnchor = null;
     let highlightTimer = null;
     const copiedTimers = new WeakMap();
@@ -504,12 +506,21 @@
             <form
                 method="POST"
                 action="?/setVerification"
+                use:enhance={() =>
+                    async ({ result, update }) => {
+                        await update({ reset: false });
+
+                        if (result.type !== "success" && verifiedCheckbox) {
+                            verifiedCheckbox.checked = data.contentNode.verified;
+                        }
+                    }}
             >
                 <label
                     class="inline-flex cursor-pointer items-center gap-2 text-sm text-gray-700"
                     title={data.contentNode.verified ? m.documents_unverify_action() : m.documents_verify_action()}
                 >
                     <input
+                        bind:this={verifiedCheckbox}
                         type="checkbox"
                         name="verified"
                         value="1"
