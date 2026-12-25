@@ -32,7 +32,7 @@ test("chunks and sidecars match the existing CLI corpus files", () => {
         .sort();
 
     assert.equal(documents.length, 66);
-    assert.equal(sidecarPaths.length, 58);
+    assert.equal(sidecarPaths.length, 59);
     let limitedDocumentCount = 0;
 
     for (const document of documents) {

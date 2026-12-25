@@ -48,3 +48,16 @@ test("copies quotation metadata to every chunk of a long quotation", () => {
         assert.equal(chunk.quote_attribution, "Auteur");
     }
 });
+
+test("does not mark a callout as a quotation", () => {
+    const chunks = chunkMarkdown(
+        ["> [!ENCADRÉ]", ">", "> Un encadré de l’auteur.", "", "> Une citation.", ">", "> — Auteur", ""].join("\n"),
+        "Titre",
+    );
+
+    assert.equal(chunks.length, 2);
+    assert.equal(chunks[0].quote_kind, undefined);
+    assert.equal("quote_attribution" in chunks[0], false);
+    assert.equal(chunks[1].quote_kind, "citation");
+    assert.equal(chunks[1].quote_attribution, "Auteur");
+});

@@ -83,7 +83,8 @@ Quotations: a chunk with quote_kind = 'exergue' or 'citation' contains quoted
 words, not the document author's own speech. Attribute it to quote_attribution
 when that field is not null; do not present the quotation as the document
 author's claim. In Markdown, lines starting with > form a blockquote and a final
-paragraph starting with — names the quoted person.
+paragraph starting with — names the quoted person. A blockquote whose first line
+starts with [!TYPE] is a callout from the document, not a quotation.
 
 Citation: a semanticSearch result carries an absolute url that opens the cited
 passage on the site, anchored at its chunk. A readDocument header carries the url
@@ -363,7 +364,8 @@ export async function createMcpReadonlyServer({ context }) {
                     "offset, next_offset, total_chars, container, video_duration_seconds (when the " +
                     "document has a video source) and url. When next_offset is not null, call " +
                     "readDocument again with that offset. A blockquote (lines starting with >) is quoted " +
-                    "speech; a final paragraph starting with — names the quoted person, not the document " +
+                    "speech unless its first line starts with [!TYPE]; a callout is document prose. " +
+                    "A final paragraph starting with — names the quoted person, not the document " +
                     "author. A container (a book or a part) has no text of " +
                     "its own: the result is a table of its sections; read a section with readDocument. " +
                     "The tool reads one node, not its subtree. The frontmatter is not part of content; it " +

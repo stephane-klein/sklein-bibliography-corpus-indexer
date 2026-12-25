@@ -128,3 +128,53 @@
     color: #475569;
     font-style: normal;
 }
+
+/* Shared corpus prose: callouts rendered from Markdown alerts. */
+.markdown-prose .callout {
+    margin: 1.5em 0;
+    padding: 0.95em 1.1em;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #64748b;
+    border-radius: 0.5rem;
+    background: #f8fafc;
+    color: #1f2937;
+}
+
+.markdown-prose .callout-title {
+    margin: 0 0 0.6em;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1.4;
+    text-transform: uppercase;
+    color: #475569;
+}
+
+.markdown-prose .callout > p:last-child {
+    margin-bottom: 0;
+}
+
+.markdown-prose .callout-note {
+    border-left-color: #60a5fa;
+}
+
+.markdown-prose .callout-tip {
+    border-left-color: #34d399;
+}
+
+.markdown-prose .callout-important {
+    border-left-color: #a78bfa;
+}
+
+.markdown-prose .callout-warning {
+    border-left-color: #f59e0b;
+}
+
+.markdown-prose .callout-caution {
+    border-left-color: #ef4444;
+}
+
+.markdown-prose .callout-encadre {
+    border-color: #94a3b8;
+    border-left-color: #64748b;
+}

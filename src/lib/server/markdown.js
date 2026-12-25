@@ -11,6 +11,22 @@ const DEFAULT_PARAGRAPH_ANCHOR_LABEL = "Copy the link to this paragraph";
 const DEFAULT_HEADING_ANCHOR_LABEL = "Copy the link to this section";
 const DEFAULT_TIMECODE_LABEL = (time) => `Open the video at ${time}`;
 
+const CALLOUT_MARKER = /^\[!([A-Za-zÀ-ÿ]+)\](?:[ \t]+([^\n]*))?[ \t]*(?:\n|$)/u;
+const CALLOUT_TYPES = new Map([
+    ["note", { type: "note", title: "Note" }],
+    ["tip", { type: "tip", title: "Tip" }],
+    ["important", { type: "important", title: "Important" }],
+    ["warning", { type: "warning", title: "Warning" }],
+    ["caution", { type: "caution", title: "Caution" }],
+    ["encadre", { type: "encadre", title: "Encadré" }],
+]);
+
+const normalizeCalloutType = (value) =>
+    value
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase();
+
 const SLIDE_IMAGE_OPTIONS = new Set(["frame", "stretch", "cover", "contain"]);
 const SLIDE_IMAGE_OPTION_BLOCK = /^\{([^{}]*)\}(?=\s|$)/u;
 const SLIDE_CENTER_DIRECTIVE = "{center}";
@@ -34,6 +50,19 @@ md.renderer.rules.table_close = () => "</table></div>\n";
 
 // The ref is already wrapped in <sup>, so the caption is a bare number.
 md.renderer.rules.footnote_caption = (tokens, idx) => String(tokens[idx].meta.id + 1);
+
+md.renderer.rules.callout_open = (tokens, idx, _options, _env, self) => {
+    const token = tokens[idx];
+    const callout = token.meta?.callout ?? { type: "note", title: "Note" };
+    const attrs = self.renderAttrs(token);
+
+    return (
+        `<aside class="callout callout-${callout.type}" data-callout="${callout.type}"${attrs}>\n` +
+        `<p class="callout-title">${md.utils.escapeHtml(callout.title)}</p>\n`
+    );
+};
+
+md.renderer.rules.callout_close = () => "</aside>\n";
 
 const renderLinkOpen =
     md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
@@ -88,6 +117,7 @@ function prepareTokens(source, options) {
     const normalized = source.replaceAll("\r\n", "\n");
     const tokens = md.parse(normalized, env);
 
+    transformCallouts(tokens, env);
     annotateQuoteBlocks(tokens);
 
     if (resolveImage) {
@@ -112,6 +142,70 @@ function prepareTokens(source, options) {
     }
 
     return { tokens, env };
+}
+
+function findBlockquoteClose(tokens, start) {
+    let depth = 0;
+
+    for (let index = start; index < tokens.length; index += 1) {
+        if (tokens[index].type === "blockquote_open") depth += 1;
+        if (tokens[index].type === "blockquote_close") {
+            depth -= 1;
+            if (depth === 0) return index;
+        }
+    }
+
+    return -1;
+}
+
+// A callout uses the blockquote alert syntax:
+//
+// > [!ENCADRÉ]
+// > body
+//
+// The marker paragraph becomes the callout title and the remaining block stays
+// ordinary Markdown content.
+function transformCallouts(tokens, env) {
+    for (let index = 0; index < tokens.length; index += 1) {
+        if (tokens[index].type !== "blockquote_open") continue;
+
+        const paragraphOpen = tokens[index + 1];
+        const inline = tokens[index + 2];
+        const paragraphClose = tokens[index + 3];
+
+        if (
+            paragraphOpen?.type !== "paragraph_open" ||
+            inline?.type !== "inline" ||
+            paragraphClose?.type !== "paragraph_close"
+        ) {
+            continue;
+        }
+
+        const match = CALLOUT_MARKER.exec(inline.content);
+        if (!match) continue;
+
+        const callout = CALLOUT_TYPES.get(normalizeCalloutType(match[1]));
+        if (!callout) continue;
+
+        const closeIndex = findBlockquoteClose(tokens, index);
+        if (closeIndex < 0) continue;
+
+        const title = match[2]?.trim() || callout.title;
+        const rest = inline.content.slice(match[0].length).replace(/^\n/, "");
+
+        tokens[index].type = "callout_open";
+        tokens[index].tag = "aside";
+        tokens[index].meta = { ...(tokens[index].meta ?? {}), callout: { ...callout, title } };
+        tokens[closeIndex].type = "callout_close";
+        tokens[closeIndex].tag = "aside";
+
+        if (rest.trim() === "") {
+            tokens.splice(index + 1, 3);
+        } else {
+            inline.content = rest;
+            inline.children = md.parseInline(rest, env)[0]?.children ?? [];
+        }
+    }
 }
 
 const QUOTE_ATTRIBUTION = /^—\s+/u;
@@ -186,6 +280,7 @@ function annotateQuoteBlocks(tokens) {
             token.type === "fence" ||
             token.type === "code_block" ||
             token.type === "hr" ||
+            token.type === "callout_open" ||
             token.type === "table_open" ||
             token.type === "bullet_list_open" ||
             token.type === "ordered_list_open"
@@ -529,8 +624,29 @@ function annotateHeadingBlocks(tokens) {
     });
 }
 
+function calloutFirstInline(tokens, openIndex) {
+    for (let index = openIndex + 1; index < tokens.length; index += 1) {
+        if (tokens[index].type === "callout_close") return null;
+        if (tokens[index].type !== "paragraph_open") continue;
+
+        const inline = tokens[index + 1];
+        if (inline?.type === "inline" && Array.isArray(inline.children)) return inline;
+    }
+
+    return null;
+}
+
 function appendAnchorLinks(tokens, labels) {
     tokens.forEach((token, index) => {
+        if (token.type === "callout_open") {
+            const id = token.attrGet("id");
+            const inline = id ? calloutFirstInline(tokens, index) : null;
+            if (!id || !inline) return;
+
+            inline.children.push(anchorLinkToken(id, labels.paragraph ?? DEFAULT_PARAGRAPH_ANCHOR_LABEL));
+            return;
+        }
+
         if (token.type !== "paragraph_open" && token.type !== "heading_open") {
             return;
         }

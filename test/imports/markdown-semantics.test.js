@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { convertBookToMarkdown } from "../../src/lib/server/imports/markdown/book.js";
+import { htmlToMarkdown } from "../../src/lib/server/imports/markdown/html-to-markdown.js";
 
 const page = (html) => `<!doctype html><html><body>${html}</body></html>`;
 
@@ -189,4 +190,52 @@ test("drops the residual period from footnote definitions", () => {
     assert.match(chapter, /Texte\[\^1\]\./);
     assert.match(chapter, /\[\^1\]: Une note\./);
     assert.doesNotMatch(chapter, /\[\^1\]: \./);
+});
+
+test("keeps the body of a parent section that also has children", () => {
+    const converted = convertBook(
+        {
+            "book.xhtml": page(`
+                <h1 id="parent">Partie parente</h1>
+                <p>Texte de la partie parente.</p>
+                <h2 id="child">Chapitre enfant</h2>
+                <p>Texte de l'enfant.</p>
+            `),
+        },
+        [
+            {
+                title: "Partie parente",
+                slug: "partie-parente",
+                path: "partie-parente",
+                href: "book.xhtml#parent",
+                children: [
+                    {
+                        title: "Chapitre enfant",
+                        slug: "1-chapitre-enfant",
+                        path: "partie-parente/1-chapitre-enfant",
+                        href: "book.xhtml#child",
+                    },
+                ],
+            },
+        ],
+        { max_split_depth: 2, max_line_length: 120 },
+    );
+
+    const parent = converted.files.find((file) => file.path === "partie-parente/00-index.md");
+
+    assert.ok(parent);
+    assert.match(parent.content, /# Partie parente\n\nTexte de la partie parente\./);
+    assert.match(
+        converted.files.find((file) => file.path === "partie-parente/1-chapitre-enfant.md").content,
+        /Texte de l'enfant/,
+    );
+});
+
+test("converts a callout HTML block into a Markdown callout", () => {
+    const markdown = htmlToMarkdown(
+        '<aside class="callout" data-callout="encadre"><p>Un <em>mot</em>.</p><p>Deux.</p></aside>',
+        { maxLineLength: 0 },
+    );
+
+    assert.equal(markdown, "> [!ENCADRÉ]\n>\n> Un _mot_.\n>\n> Deux.");
 });

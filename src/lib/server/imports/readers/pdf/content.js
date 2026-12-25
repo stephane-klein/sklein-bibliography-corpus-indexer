@@ -1,30 +1,34 @@
-import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
+import { getDocumentProxy, registerImageDecoders } from "unpdf";
 
-import { createArtifactFilter, measureBodySize } from "./lines.js";
+import { createArtifactFilter, measureBodyColumn, measureBodySize } from "./lines.js";
+import { extractPdfFootnotes } from "./footnotes.js";
 import { extractPdfImages } from "./images.js";
-import { readPdfPages } from "./index.js";
+import { readPdfPagesWithStyles } from "./index.js";
 import { renderBookHtml } from "./render.js";
 import { outlineToToc, readPdfOutline } from "./toc.js";
 
+registerImageDecoders();
+
 // Builds the in-memory book used by the Markdown stage. Text pages are rendered
 // with the ported PDF layout and embedded images are extracted to PNG files
-// attached after their page.
+// attached to their position on the page.
 export async function readPdfContent({ bytes, toc }) {
-    const pdf = await getDocumentProxy(new Uint8Array(bytes));
+    const pdf = await getDocumentProxy(new Uint8Array(bytes), { fontExtraProperties: true });
 
     try {
-        const pages = await readPdfPages(pdf);
+        const pages = await readPdfPagesWithStyles(pdf);
         const bodySize = measureBodySize(pages, (line) => line.artifact);
         const isArtifact = createArtifactFilter(pages, bodySize);
-        const pdfjs = await getResolvedPDFJS();
-        const images = await extractPdfImages({ pdf, pdfjs });
+        const bodyColumn = measureBodyColumn(pages, isArtifact, bodySize);
+        extractPdfFootnotes({ pages, isArtifact, bodySize });
+        const images = await extractPdfImages({ pdf });
         const imagesByPage = new Map();
         const entries = {};
 
         for (const [pageNumber, pageImages] of images.byPage) {
             imagesByPage.set(
                 pageNumber,
-                pageImages.map((image) => ({ src: image.src, alt: image.alt })),
+                pageImages.map((image) => ({ src: image.src, alt: image.alt, bounds: image.bounds })),
             );
 
             for (const image of pageImages) {
@@ -42,6 +46,7 @@ export async function readPdfContent({ bytes, toc }) {
             bodySize,
             endAnchor,
             imagesByPage,
+            bodyColumn,
         });
 
         return {

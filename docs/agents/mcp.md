@@ -243,7 +243,8 @@ writing a `readOnlySqlQuery` BM25 query, use
 `content_chunks` still has a single `content` field. A video transcript may also
 keep an inline `[mm:ss]` marker in `content`; `start_seconds` holds the same
 position as an integer. Quoted chunks carry `quote_kind` (`exergue` or
-`citation`) and `quote_attribution` when the quotation names its source.
+`citation`) and `quote_attribution` when the quotation names its source. Callout
+blocks do not carry these quotation fields.
 
 The tool accepts:
 
@@ -324,8 +325,9 @@ the reader role and one or two fixed queries; it never accepts SQL.
 - `purpose` (required): recorded in `mcp_access_log`.
 
 The response is raw Markdown. A blockquote starts with `>`; a final paragraph
-starting with `— ` names the quoted person, not the document author. Its first
-line is an HTML comment:
+starting with `— ` names the quoted person, not the document author. A blockquote
+whose first line starts with `[!TYPE]` is a callout from the document, not a
+quotation. Its first line is an HTML comment:
 `<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false url=https://.../documents/.../ -->`.
 The header also carries `video_duration_seconds=819` when the document has a
 video source. The `url` field is present when the public origin is known. When

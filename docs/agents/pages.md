@@ -289,8 +289,11 @@ current language wins. Otherwise the other language provides the title.
 The page body goes through `renderMarkdown`. Raw HTML stays escaped, as in the
 corpus. The renderer adds `quote` to every blockquote, `exergue` to opening
 blockquotes before the first body paragraph, and `quote-source` to a last
-paragraph that starts with `— `. The shared `.markdown-prose` blockquote rules
-in `src/app.css` style document pages, collection and public pages, and slides.
+paragraph that starts with `— `. A blockquote whose first line is a callout
+marker such as `> [!ENCADRÉ]` becomes an `<aside class="callout">` block with a
+title paragraph instead. The shared `.markdown-prose` blockquote and callout
+rules in `src/app.css` style document pages, collection and public pages, and
+slides.
 
 The application loads the content once and keeps it in memory. The cache holds
 pages and slideshows: the parsed frontmatter, the body and the rendered HTML.

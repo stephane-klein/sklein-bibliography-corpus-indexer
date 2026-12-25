@@ -37,3 +37,12 @@ test("extracts quotation metadata from blockquotes", () => {
     assert.equal(chunks[0].quote_attribution, "Joë BOUSQUET");
     assert.equal(chunks[1].quote_kind, undefined);
 });
+
+test("does not mark a callout as a quotation", () => {
+    const chunks = chunkMarkdown("> [!NOTE]\n>\n> Un encadré.\n\nTexte.\n", "Titre");
+
+    assert.equal(chunks.length, 2);
+    assert.equal(chunks[0].quote_kind, undefined);
+    assert.equal("quote_attribution" in chunks[0], false);
+    assert.equal(chunks[1].quote_kind, undefined);
+});

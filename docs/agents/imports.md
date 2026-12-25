@@ -370,20 +370,44 @@ otherwise (a disabled or skipped review) it falls back to `toc.raw.yaml`. It
 splits the EPUB spine or rendered PDF pages into Markdown files with the ported
 `epub-to-markdown` algorithm, writes a deterministic `toc.yaml` copy of the
 selected TOC, and extracts referenced images to `markdown/images/`. EPUB images
-are read from the archive; PDF image XObjects with plain grayscale, RGB or RGBA
-pixels are encoded as PNG and attached to their page. Each output file is
-cached and tracked by one `import_tasks` row. A cached file is reused without
-being rewritten.
+are read from the archive. The PDF reader extracts visible images as PNG with
+their page bounds and uses the embedded font names to keep italic and bold text.
+It also reads stroked rectangles drawn around text to turn boxed passages into
+callouts. Headings are placed at their real position on the page, including
+wrapped headings below the top of the page. Internal link annotations pair
+footnote markers with small-font note blocks such as `[1] ↑ ...`. The PDF reader
+emits the references and definitions for the shared footnote collector, which
+turns them into Markdown footnotes. Each output file is cached and tracked by
+one `import_tasks` row. A cached file is reused without being rewritten.
 
 The markdown stage runs the deterministic EPUB structure analysis described
 below. When ambiguous blocks remain, it may call the LLM fallback. The stage
 result stores the structure counts under `structure` and the fallback summary
 under `structure.llm`.
 
+### Callouts
+
+A callout uses the blockquote alert syntax. The marker is the first line of the
+blockquote:
+
+```markdown
+> [!ENCADRÉ]
+>
+> Texte de l'encadré.
+```
+
+The renderer supports `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` and
+`ENCADRÉ`. A title can follow the marker on the same line. An unknown marker
+stays a normal blockquote. The renderer emits an `<aside class="callout">`
+block with a title paragraph. Callouts do not receive `quote_kind` or
+`quote_attribution`, and `markdown_clean` leaves their lines unchanged because
+they start with `>`. The PDF reader emits `ENCADRÉ` for text inside a stroked
+box. Other indented PDF blocks become standard blockquotes.
+
 ### EPUB semantic conversion
 
 The EPUB converter keeps the document structure in standard Markdown. It uses
-no callout syntax, custom container or raw HTML.
+no custom container or raw HTML.
 
 Before conversion, the stage reads the EPUB stylesheets, the `<style>` blocks
 and the inline `style` attributes. It computes the style of each block and

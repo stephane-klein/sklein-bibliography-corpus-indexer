@@ -1,6 +1,5 @@
 import { titleKey } from "./title-key.js";
 
-const HEADING_SEARCH_START = 0.35;
 const NUMERAL_SCAN = 5;
 const HEADING_GAP_RATIO = 1.8;
 
@@ -11,21 +10,38 @@ const TABLE_LINE = /\.{3,}|…|\s\d{1,4}$/;
 
 const isPunctuationOnly = (text) => !/[\p{L}\p{N}]/u.test(text);
 
-export const findHeadingBlock = (lines, title, pageHeight, bodySize = 10) => {
+const headingStyleScore = (line, bodySize) => {
+    const larger = line.size >= bodySize * 1.25;
+    const slightlyLarger = line.size >= bodySize * 1.05;
+
+    return (larger ? 4 : slightlyLarger ? 2 : 0) + (line.allBold ? 1 : 0) + (line.centered ? 1 : 0);
+};
+
+export const findHeadingBlock = (lines, title, _pageHeight, bodySize = 10) => {
     const expected = titleKey(title);
     if (!expected) return { start: -1, count: 0 };
 
-    let match = -1;
-    for (let index = 0; index < lines.length; index++) {
-        const line = lines[index];
-        if (line.y < pageHeight * HEADING_SEARCH_START) break;
-        const key = titleKey(line.text);
-        if (key.length >= 8 && expected.includes(key)) {
-            match = index;
-            break;
-        }
-    }
-    if (match < 0) return { start: -1, count: 0 };
+    const candidates = lines
+        .map((line, index) => {
+            const key = titleKey(line.text);
+            if (key.length < 8 || !expected.includes(key)) return null;
+
+            const exact = key === expected;
+            const prefix = expected.startsWith(key);
+            const style = headingStyleScore(line, bodySize);
+            if (!exact && !prefix && style === 0) return null;
+
+            return {
+                index,
+                score: (exact ? 4 : prefix ? 2 : 0) + style,
+            };
+        })
+        .filter((candidate) => candidate !== null)
+        .sort((left, right) => right.score - left.score || left.index - right.index);
+
+    if (candidates.length === 0) return { start: -1, count: 0 };
+
+    const match = candidates[0].index;
 
     let start = match;
     for (let index = match - 1; index >= Math.max(0, match - NUMERAL_SCAN); index--) {
@@ -43,7 +59,10 @@ export const findHeadingBlock = (lines, title, pageHeight, bodySize = 10) => {
         const line = lines[index];
         const previous = lines[index - 1];
         const gap = previous.y - line.y;
-        if (!line.upper || !line.centered || line.text.length >= 90) break;
+        const sameHeadingSize =
+            Math.abs(line.size - previous.size) <= Math.max(1, previous.size * 0.1) && previous.size >= bodySize * 1.25;
+        if ((!line.upper || !line.centered) && !sameHeadingSize) break;
+        if (line.text.length >= 90) break;
         if (gap > Math.max(bodySize, line.size) * HEADING_GAP_RATIO) break;
         end = index;
     }

@@ -8,6 +8,24 @@ const LIST_MARKER = /^(\s*(?:[-*+]|\d+[.)])\s+)/;
 const QUOTE_MARKER = /^(\s*(?:>\s?)+)/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 
+const CALLOUT_MARKERS = new Map([
+    ["note", "NOTE"],
+    ["tip", "TIP"],
+    ["important", "IMPORTANT"],
+    ["warning", "WARNING"],
+    ["caution", "CAUTION"],
+    ["encadre", "ENCADRÉ"],
+]);
+
+const calloutMarkerOf = (type) => {
+    const normalized = String(type)
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase();
+
+    return CALLOUT_MARKERS.get(normalized) ?? String(type).toUpperCase();
+};
+
 const BASE_HEADING_LEVELS = new Map([["pre-title", 2]]);
 
 const semanticHeadingRole = (node) => {
@@ -117,6 +135,20 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
             replacement: () => "",
         });
     }
+
+    service.addRule("callout", {
+        filter: (node) =>
+            (node.nodeName === "ASIDE" || node.nodeName === "DIV") && Boolean(node.getAttribute?.("data-callout")),
+        replacement: (_content, node) => {
+            const type = node.getAttribute("data-callout") ?? "note";
+            const title = (node.getAttribute("data-callout-title") ?? "").trim();
+            const inner = service.turndown(node.innerHTML).trim();
+            const header = `[!${calloutMarkerOf(type)}]${title ? ` ${title}` : ""}`;
+            const body = inner ? `${header}\n\n${inner}` : header;
+
+            return `\n\n${blockquoteOf(body)}\n\n`;
+        },
+    });
 
     if (headingLevel) {
         service.addRule("tocHeading", {

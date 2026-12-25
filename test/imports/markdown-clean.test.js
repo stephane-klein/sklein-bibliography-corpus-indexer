@@ -418,3 +418,12 @@ test("plans markdown clean files and batches in deterministic positions", () => 
         cache_hit: true,
     });
 });
+
+test("leaves callout blocks out of cleanable paragraphs", () => {
+    const paragraphs = extractCleanableParagraphs("> [!ENCADRÉ]\n>\n> Texte de l'encadré.\n\nUn paragraphe.\n");
+
+    assert.deepEqual(
+        paragraphs.map((paragraph) => paragraph.text),
+        ["Un paragraphe."],
+    );
+});

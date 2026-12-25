@@ -247,8 +247,7 @@ const missingParents = (sections, entries) => {
     return [...missing.values()].sort((left, right) => order.get(left.path) - order.get(right.path));
 };
 
-const isSplitEntry = (entry, maxSplitDepth, documentLevel = false) =>
-    documentLevel || entry.depth === maxSplitDepth || (entry.depth < maxSplitDepth && !entry.hasChildren);
+const isSplitEntry = (entry, maxSplitDepth, documentLevel = false) => documentLevel || entry.depth <= maxSplitDepth;
 
 export const splitIntoSections = ({ toc, maxSplitDepth, documents, endAnchor }) => {
     const entries = flattenToc(toc);

@@ -304,3 +304,46 @@ test("leaves a blockquote without a dash attribution unmarked as source", () => 
     assert.match(html, /<blockquote class="quote exergue">/);
     assert.doesNotMatch(html, /quote-source/);
 });
+
+test("renders a callout alert with its title and content", () => {
+    const html = renderMarkdown("> [!ENCADRÉ]\n>\n> En 1977, un économiste.\n");
+
+    assert.match(html, /<aside class="callout callout-encadre" data-callout="encadre">/);
+    assert.match(html, /<p class="callout-title">Encadré<\/p>/);
+    assert.match(html, /<p>En 1977, un économiste\.<\/p>/);
+    assert.doesNotMatch(html, /blockquote/);
+});
+
+test("reads a callout title on the marker line and keeps the body paragraph", () => {
+    const html = renderMarkdown("> [!NOTE] Précision\n> Le texte du callout.\n");
+
+    assert.match(html, /<aside class="callout callout-note" data-callout="note">/);
+    assert.match(html, /<p class="callout-title">Précision<\/p>/);
+    assert.match(html, /<p>Le texte du callout\.<\/p>/);
+});
+
+test("keeps an unknown alert marker as a blockquote", () => {
+    const html = renderMarkdown("> [!BOGUS]\n> Texte.\n");
+
+    assert.match(html, /<blockquote class="quote exergue">/);
+    assert.match(html, /\[!BOGUS\]/);
+});
+
+test("does not count a callout as a quotation or as an exergue", () => {
+    const html = renderMarkdown("> [!NOTE]\n> Un encadré.\n\n> Une citation.\n");
+
+    assert.match(html, /<aside class="callout callout-note"/);
+    assert.match(html, /<blockquote class="quote">/);
+    assert.doesNotMatch(html, /exergue/);
+    assert.doesNotMatch(html, /quote-source/);
+});
+
+test("anchors a callout chunk on its container", () => {
+    const html = renderMarkdown("> [!ENCADRÉ]\n>\n> En 1977, un économiste.\n", {
+        chunks: [{ chunk_index: 4, content: "> [!ENCADRÉ]\n>\n> En 1977, un économiste." }],
+    });
+
+    assert.match(html, /<aside class="callout callout-encadre" data-callout="encadre" id="chunk-4"/);
+    assert.match(html, /data-chunk-start="4"/);
+    assert.match(html, /href="#chunk-4"/);
+});
