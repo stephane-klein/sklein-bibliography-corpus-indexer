@@ -10,4 +10,6 @@ export const variables = defineEnvVars({
     PUBLIC_BUILD_STAMP: { public: true, schema: v.optional(v.string()) },
     PUBLIC_GIT_HASH: { public: true, schema: v.optional(v.string()) },
     PUBLIC_REPO_URL: { public: true, schema: v.optional(v.string()) },
+    PUBLIC_RUSTRAK_DSN: { public: true, schema: v.optional(v.string()) },
+    PUBLIC_RUSTRAK_ENVIRONMENT: { public: true, schema: v.optional(v.string()) },
 });

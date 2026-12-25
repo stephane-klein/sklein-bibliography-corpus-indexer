@@ -239,6 +239,7 @@ decisions live in `docs/decisions/`. See
 [`docs/agents/agent-documentation.md`](docs/agents/agent-documentation.md). Job handlers must be idempotent; the web process starts a worker only with `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_WORKER_MODE=in-process`; the nominal worker is `entrypoint.sh worker`. See [`docs/agents/jobs.md`](docs/agents/jobs.md).
 
 - [`docs/agents/`](docs/agents/) — operational snapshots of subsystems, loaded on demand
+- [`docs/agents/error-tracking.md`](docs/agents/error-tracking.md) — optional Rustrak error tracking: hook, tunnel, data policy and source maps
 - [`docs/decisions/`](docs/decisions/) — architecture decision records
 - [`.agents/skills/new-decision/`](.agents/skills/new-decision/) — skill for creating new decision records
 - [`instances/AGENTS.md`](instances/AGENTS.md) — local working copies of deployment repositories; read it and the instance `AGENTS.md` before touching one.

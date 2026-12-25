@@ -1,0 +1,121 @@
+{{- if .Values.rustrak.enabled }}
+{{- $projectName := include "sklein-bibliography-corpus-indexer.rustrakProjectName" . }}
+{{- $projectSlug := include "sklein-bibliography-corpus-indexer.rustrakProjectSlug" . }}
+{{- $tokenSecretName := required "rustrak.tokenSecret.name is required when rustrak.enabled is true" .Values.rustrak.tokenSecret.name }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-rustrak-hook
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rustrak-hook
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-rustrak-hook
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rustrak-hook
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["{{ .Release.Name }}-rustrak-dsn"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-rustrak-hook
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rustrak-hook
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-rustrak-hook
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-rustrak-hook
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-rustrak-hook
+  labels:
+    {{- include "sklein-bibliography-corpus-indexer.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rustrak-hook
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sklein-bibliography-corpus-indexer
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: rustrak-hook
+    spec:
+      serviceAccountName: {{ .Release.Name }}-rustrak-hook
+      restartPolicy: Never
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: rustrak-hook
+          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          imagePullPolicy: {{ .Values.app.image.pullPolicy }}
+          command: ["node", "src/rustrak-deploy-hook.js"]
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: RUSTRAK_INTERNAL_URL
+              value: {{ .Values.rustrak.internalUrl | quote }}
+            - name: RUSTRAK_PROJECT_NAME
+              value: {{ $projectName | quote }}
+            - name: RUSTRAK_PROJECT_SLUG
+              value: {{ $projectSlug | quote }}
+            - name: RUSTRAK_PROJECT_PLATFORM
+              value: {{ .Values.rustrak.project.platform | quote }}
+            - name: RUSTRAK_DSN_SECRET_NAME
+              value: "{{ .Release.Name }}-rustrak-dsn"
+            - name: KUBERNETES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: RUSTRAK_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $tokenSecretName }}
+                  key: {{ .Values.rustrak.tokenSecret.key | quote }}
+            - name: HOME
+              value: /tmp
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

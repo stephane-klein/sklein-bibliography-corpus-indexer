@@ -5,6 +5,16 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
+{{- define "sklein-bibliography-corpus-indexer.rustrakProjectName" -}}
+{{- default .Release.Name .Values.rustrak.project.name -}}
+{{- end }}
+
+{{- define "sklein-bibliography-corpus-indexer.rustrakProjectSlug" -}}
+{{- $name := include "sklein-bibliography-corpus-indexer.rustrakProjectName" . -}}
+{{- $slug := trimAll "-" (regexReplaceAll "[^a-z0-9]+" (lower $name) "-") -}}
+{{- default $slug .Values.rustrak.project.slug -}}
+{{- end }}
+
 {{- define "sklein-bibliography-corpus-indexer.appEnv" -}}
 {{- if .Values.secrets.existingSecret }}
 envFrom:
@@ -155,6 +165,17 @@ env:
   {{- if .Values.smtp.testTo }}
   - name: TEST_EMAIL_TO
     value: {{ .Values.smtp.testTo }}
+  {{- end }}
+  {{- if .Values.rustrak.enabled }}
+  - name: PUBLIC_RUSTRAK_DSN
+    valueFrom:
+      secretKeyRef:
+        name: {{ .Release.Name }}-rustrak-dsn
+        key: dsn
+  - name: PUBLIC_RUSTRAK_ENVIRONMENT
+    value: {{ .Values.rustrak.environment | quote }}
+  - name: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_RUSTRAK_INGEST_URL
+    value: {{ .Values.rustrak.internalUrl | quote }}
   {{- end }}
   {{- if .Values.optimizeForMemorySize }}
   - name: OPTIMIZE_FOR_MEMORY_SIZE

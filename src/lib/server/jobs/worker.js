@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 
 import { logger } from "#lib/server/logger.js";
 import { onShutdown } from "#lib/server/lifecycle.js";
+import { captureRustrakException } from "#lib/server/rustrak.js";
 import { JOB_HANDLERS, JOB_RETRY_POLICIES } from "./handlers.js";
 import { queueForJobKind, resolveQueueConcurrencies } from "./queues.js";
 import { SCHEDULES } from "./schedules.js";
@@ -110,10 +111,20 @@ export async function startJobWorker(options = {}) {
     }
 
     const schedulerTimer = setInterval(() => {
-        void runSchedulerTick().catch((error) => logger.error({ error }, "Job scheduler tick failed"));
+        void runSchedulerTick().catch((error) => {
+            logger.error({ error }, "Job scheduler tick failed");
+            captureRustrakException(error, {
+                tags: { service: "worker", component: "scheduler" },
+            });
+        });
     }, SCHEDULER_TICK_MS);
     const recoveryTimer = setInterval(() => {
-        void requeueExpiredJobs(lockTimeoutMs).catch((error) => logger.error({ error }, "Job recovery tick failed"));
+        void requeueExpiredJobs(lockTimeoutMs).catch((error) => {
+            logger.error({ error }, "Job recovery tick failed");
+            captureRustrakException(error, {
+                tags: { service: "worker", component: "recovery" },
+            });
+        });
     }, RECOVERY_TICK_MS);
 
     let loopsDone = null;
@@ -142,9 +153,12 @@ export async function startJobWorker(options = {}) {
 
     const loops = Object.entries(queueConcurrency).flatMap(([queue, concurrency]) =>
         Array.from({ length: concurrency }, (_, slot) =>
-            runLoop({ workerId, queue, heartbeatMs, pollMs, wake, signal: abort.signal, activeJobs }).catch((error) =>
-                logger.error({ error, queue, slot }, "Job worker loop stopped"),
-            ),
+            runLoop({ workerId, queue, heartbeatMs, pollMs, wake, signal: abort.signal, activeJobs }).catch((error) => {
+                logger.error({ error, queue, slot }, "Job worker loop stopped");
+                captureRustrakException(error, {
+                    tags: { service: "worker", component: "queue_loop", queue, slot: String(slot) },
+                });
+            }),
         ),
     );
 
@@ -269,6 +283,9 @@ async function runLoop({ workerId, queue, heartbeatMs, pollMs, wake, signal, act
             await runJob(job, { workerId, heartbeatMs, activeJobs });
         } catch (error) {
             logger.error({ error, queue }, "Job worker loop failed");
+            captureRustrakException(error, {
+                tags: { service: "worker", component: "queue_loop", queue },
+            });
             await wake.wait(pollMs, signal);
         }
     }
@@ -321,6 +338,19 @@ async function runJob(job, { workerId, heartbeatMs, activeJobs }) {
         }
     } catch (error) {
         const retryAt = nextRetryAt(job.attempts, new Date(), JOB_RETRY_POLICIES[job.kind]);
+
+        captureRustrakException(error, {
+            tags: {
+                service: "worker",
+                component: "job",
+                job_kind: job.kind,
+                job_id: String(job.id),
+                queue: job.queue,
+                attempt: String(job.attempts),
+                retry_at: retryAt.toISOString(),
+            },
+        });
+
         const failedState = await failJob(job.id, workerId, job.attempts, formatError(error), retryAt);
 
         logger.warn({ error, failedState, jobId: job.id }, "Job failed");

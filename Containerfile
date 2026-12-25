@@ -18,7 +18,10 @@ ENV PUBLIC_GIT_HASH=$GIT_HASH \
     PUBLIC_BUILD_STAMP=$BUILD_STAMP
 
 COPY . .
-RUN pnpm build
+RUN pnpm build \
+    && mkdir -p /app/sourcemaps \
+    && cp -a /app/build /app/sourcemaps/build \
+    && find /app/build -name '*.map' -delete
 
 # ─────────────────────────────────────────────────────
 FROM ghcr.io/betterleaks/betterleaks:v2.0.3 AS betterleaks
@@ -54,6 +57,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
 COPY --from=build /app/build/ ./build/
+COPY --from=build /app/sourcemaps/ ./sourcemaps/
 COPY src/ ./src/
 COPY sqls/ ./sqls/
 COPY cache/ ./cache/

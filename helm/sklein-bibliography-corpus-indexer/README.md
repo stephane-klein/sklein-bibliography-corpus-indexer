@@ -139,6 +139,57 @@ metrics:
 
 The dashboard filters metrics by the release namespace.
 
+### Rustrak error tracking
+
+Error tracking is off by default. Set `rustrak.enabled` to `true` to send
+errors from the webapp, the browser and the worker to a Rustrak instance.
+
+The chart needs an existing Secret with a Rustrak API token. The token must be
+allowed to read, create and update projects and to read client keys. Create the
+Secret in the release namespace:
+
+```bash
+$ kubectl create secret generic rustrak-api \
+    --namespace sklein-bibliography-corpus-indexer \
+    --from-literal=token="<rustrak-api-token>"
+```
+
+Then configure the chart:
+
+```yaml
+rustrak:
+  enabled: true
+  internalUrl: "http://rustrak.rustrak.svc.cluster.local:8080"
+  environment: production
+  project:
+    name: sklein-bibliography-corpus-indexer.example.com
+    slug: sklein-bibliography-corpus-indexer-example-com
+    platform: javascript-sveltekit
+  tokenSecret:
+    name: rustrak-api
+    key: token
+```
+
+A pre-install and pre-upgrade hook Job runs with the application image. It
+finds or creates the Rustrak project, sets `scrub_ip_addresses` to `true`,
+writes the DSN to the Secret `<release>-rustrak-dsn` and uploads the source maps
+from the image. The webapp and the worker read the DSN from this Secret and
+receive `PUBLIC_RUSTRAK_DSN`, `PUBLIC_RUSTRAK_ENVIRONMENT` and
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_RUSTRAK_INGEST_URL`.
+
+The hook fails and blocks the deployment when the Rustrak API is unreachable or
+rejects the token. A source map upload failure only logs a warning.
+
+The browser sends errors to the same-origin route `POST /-/sentry-tunnel`. The
+route forwards them to `rustrak.internalUrl`. When `rustrak.enabled` is false,
+the chart injects no variable, creates no hook and the application works without
+Rustrak.
+
+Set `rustrak.project.name` and `rustrak.project.slug` when several releases
+share one Rustrak instance. Empty values use the release name and its slug.
+See [`docs/agents/error-tracking.md`](../../docs/agents/error-tracking.md) for the
+data policy and the local development setup.
+
 ### RustFS object storage
 
 The chart deploys RustFS in single-node single-disk mode. It stores the EPUB and

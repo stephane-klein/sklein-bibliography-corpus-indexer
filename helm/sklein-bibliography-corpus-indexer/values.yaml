@@ -326,6 +326,29 @@ metrics:
     # share one Grafana.
     uid: "sveltekit-metrics"
 
+# Rustrak error tracking through the official Sentry SDKs.
+# Disabled by default. When enabled, a pre-install/pre-upgrade hook Job ensures
+# the Rustrak project, stores its DSN in the Secret <release>-rustrak-dsn and
+# uploads the source maps from the application image. The webapp and the worker
+# receive the DSN, the environment and the internal ingest URL.
+rustrak:
+  enabled: false
+  # Internal URL of the Rustrak service. It serves the API and the envelope
+  # ingest endpoint. The browser sends its events through /-/sentry-tunnel.
+  internalUrl: "http://rustrak.rustrak.svc.cluster.local:8080"
+  environment: "production"
+  project:
+    # Empty uses the release name.
+    name: ""
+    # Empty derives the slug from the project name.
+    slug: ""
+    platform: "javascript-sveltekit"
+  # Existing Secret in the release namespace holding a Rustrak API token.
+  # Only the hook Job reads it; the webapp and worker never receive it.
+  tokenSecret:
+    name: ""
+    key: "token"
+
 # Pod and container security context. The image runs as the `node` user
 # (UID/GID 1000) and needs no privileges. Set either table to {} to disable it.
 podSecurityContext:

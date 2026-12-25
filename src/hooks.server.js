@@ -1,6 +1,8 @@
 import { sequence } from "@sveltejs/kit/hooks";
 import { redirect } from "@sveltejs/kit";
+import * as Sentry from "@sentry/sveltekit";
 import { dev } from "$app/env";
+import { PUBLIC_RUSTRAK_DSN } from "$app/env/public";
 import { getTextDirection, serverAsyncLocalStorage, toLocale } from "#lib/paraglide/runtime.js";
 import { paraglideMiddleware } from "#lib/paraglide/server.js";
 import { SESSION_COOKIE_NAME, setSessionCookie, validateApiToken, validateSession } from "#lib/server/auth/index.js";
@@ -21,14 +23,18 @@ import { validateOAuthAccessToken } from "#lib/server/oauth/store.js";
 import { sql } from "#lib/server/pg.js";
 import { runWithMetrics as runWithPgMetrics, summarize as summarizePgMetrics } from "#lib/server/pg-metrics.js";
 import { runWithMetrics as runWithS3Metrics, summarize as summarizeS3Metrics } from "#lib/server/s3-metrics.js";
-import { installShutdown } from "#lib/server/lifecycle.js";
+import { installShutdown, onShutdown } from "#lib/server/lifecycle.js";
 import { startJobWorker } from "#lib/server/jobs/worker.js";
+import { isRustrakConfigured, shouldCaptureRustrakStatus } from "#lib/shared/rustrak.js";
 import { logAutheliaConfig } from "#lib/server/auth/oidc.js";
 import { problem } from "#lib/server/problem.js";
 import { verifySmtpConnection } from "#lib/server/email/mailer.js";
 
 export const init = async () => {
     installShutdown({ dev });
+    if (isRustrakConfigured(PUBLIC_RUSTRAK_DSN)) {
+        onShutdown(() => Sentry.flush(2000).catch(() => false));
+    }
     logAutheliaConfig();
     verifySmtpConnection();
 
@@ -86,6 +92,10 @@ function csrfHandle({ event, resolve }) {
 }
 
 async function authHandle({ event, resolve }) {
+    if (event.route.id?.includes("(infra)")) {
+        return resolve(event);
+    }
+
     event.locals.user = null;
     event.locals.authMethod = null;
     event.locals.authKind = null;
@@ -391,7 +401,7 @@ async function requestHandler({ event, resolve }) {
     return response;
 }
 
-export const handle = sequence(
+const serverHandlers = [
     requestHandler,
     csrfHandle,
     metricsHandle,
@@ -400,6 +410,10 @@ export const handle = sequence(
     consentWelcomeHandle,
     consentHandle,
     paraglideHandle,
+];
+
+export const handle = sequence(
+    ...(isRustrakConfigured(PUBLIC_RUSTRAK_DSN) ? [Sentry.sentryHandle(), ...serverHandlers] : serverHandlers),
 );
 
 export function handleError({ kind, error, event }) {
@@ -412,6 +426,10 @@ export function handleError({ kind, error, event }) {
     if (dev && status === 404) {
         logger.warn({ url: event.url.toString() }, "Not found");
         return { message: "Not Found" };
+    }
+
+    if (kind !== "validation" && shouldCaptureRustrakStatus(status) && isRustrakConfigured(PUBLIC_RUSTRAK_DSN)) {
+        Sentry.captureException(error);
     }
 
     logger.error({ error, url: event.url.toString() }, "Unhandled error");

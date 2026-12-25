@@ -1,5 +1,6 @@
 import adapter from "@sveltejs/adapter-node";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
+import { sentrySvelteKit } from "@sentry/sveltekit/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { svelteDevtools } from "@sveltejs/vite-devtools-svelte";
 import UnoCSS from "unocss/vite";
@@ -22,6 +23,13 @@ const config = {
         allowedOrigins: devtoolsAllowedOrigins,
     },
     plugins: [
+        sentrySvelteKit({
+            telemetry: false,
+            sourcemaps: {
+                upload: false,
+                delete: false,
+            },
+        }),
         UnoCSS(),
         svelteDevtools(),
         sveltekit({
