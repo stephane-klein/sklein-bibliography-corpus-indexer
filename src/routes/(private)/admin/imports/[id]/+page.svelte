@@ -6,6 +6,7 @@
     let { data } = $props();
 
     const detail = $derived.by(() => getImport(data.importId));
+    const currentDetail = $derived(detail.ready ? detail.current : data.initialImport);
 </script>
 
 <svelte:head>
@@ -36,17 +37,14 @@
                 {m.admin_import_live_reconnect()}
             </button>
         </div>
+    {:else if currentDetail === null}
+        <h1 class="text-xl font-bold">{m.admin_import_not_found_title()}</h1>
+        <p class="mt-2 text-sm text-gray-600">{m.admin_import_not_found_body()}</p>
     {:else}
-        {@const current = await detail}
-        {#if current === null}
-            <h1 class="text-xl font-bold">{m.admin_import_not_found_title()}</h1>
-            <p class="mt-2 text-sm text-gray-600">{m.admin_import_not_found_body()}</p>
-        {:else}
-            <ImportDetailView
-                document={current}
-                connected={detail.connected}
-                onreconnect={() => detail.reconnect()}
-            />
-        {/if}
+        <ImportDetailView
+            document={currentDetail}
+            connected={detail.connected}
+            onreconnect={() => detail.reconnect()}
+        />
     {/if}
 </main>

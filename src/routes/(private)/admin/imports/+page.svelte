@@ -16,7 +16,10 @@
         validateUploadCandidate,
     } from "./_components/upload.js";
 
+    let { data } = $props();
+
     const imports = getImports();
+    const currentImports = $derived(imports.ready ? imports.current : data.imports);
     const locale = $derived(getLocale());
 
     let selectedFile = $state(null);
@@ -521,13 +524,11 @@
             >
                 {m.admin_imports_load_error()}
             </p>
-        {:else if !imports.ready}
-            <p class="text-sm text-gray-500">{m.admin_imports_loading()}</p>
-        {:else if imports.current.imports.length === 0}
+        {:else if currentImports.imports.length === 0}
             <p class="text-sm text-gray-500 italic">{m.admin_imports_empty()}</p>
         {:else}
             <p class="mb-2 text-sm text-gray-600">
-                {m.admin_imports_total({ count: imports.current.total })}
+                {m.admin_imports_total({ count: currentImports.total })}
             </p>
             <div class="overflow-x-auto">
                 <table class="w-full min-w-[760px] border-collapse text-sm">
@@ -567,7 +568,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {#each imports.current.imports as item (item.id)}
+                        {#each currentImports.imports as item (item.id)}
                             <tr class="align-top hover:bg-gray-50">
                                 <td class="border-b border-gray-200 py-2.5 pr-3 pl-2">
                                     <a

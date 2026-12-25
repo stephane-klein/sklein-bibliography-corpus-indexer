@@ -1,5 +1,7 @@
 import { error } from "@sveltejs/kit";
 
+import { sql } from "#lib/server/pg.js";
+
 const IMPORT_ID = /^[1-9][0-9]*$/;
 
 export async function load({ params, locals }) {
@@ -11,5 +13,12 @@ export async function load({ params, locals }) {
         error(404, "Import not found");
     }
 
-    return { importId: params.id };
+    const [row] = await sql.unsafe(
+        `SELECT get_import_page_data(
+            _import_id => $1::bigint
+        ) AS data`,
+        [params.id],
+    );
+
+    return { importId: params.id, initialImport: row.data };
 }
