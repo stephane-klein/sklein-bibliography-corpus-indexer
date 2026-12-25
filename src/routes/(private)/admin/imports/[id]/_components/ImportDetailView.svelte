@@ -10,6 +10,7 @@
     import { isCacheClearableImportStage } from "#lib/shared/import-stages.js";
     import {
         cancelImport,
+        clearAllImportCache,
         clearImportCacheAndRerun,
         confirmImport,
         deleteBookForm,
@@ -27,6 +28,8 @@
         document.stages.filter((stage) => !(stage.state === "skipped" && stage.result?.reason === "option_disabled")),
     );
     const activeJob = $derived(document.has_active_job || importRecord.state === "running");
+    const hasAnyStageCache = $derived(document.stages.some((stage) => Boolean(stage.artifact_prefix)));
+    let confirmingClearAllCache = $state(false);
     let confirmingDelete = $state(false);
     let deleteTriggerButton = $state(null);
     let deleteConfirmButton = $state(null);
@@ -205,9 +208,23 @@
         return (stage.tasks ?? []).map((task) => task.title);
     }
 
+    function askClearAllCache() {
+        confirmingClearAllCache = true;
+    }
+
+    function cancelClearAllCache() {
+        confirmingClearAllCache = false;
+    }
+
     $effect(() => {
         if (clearImportCacheAndRerun.result) {
             confirmingCacheClear = null;
+        }
+    });
+
+    $effect(() => {
+        if (clearAllImportCache.result) {
+            confirmingClearAllCache = false;
         }
     });
 </script>
@@ -586,6 +603,72 @@
             </div>
         {/if}
 
+        {#if hasAnyStageCache}
+            <div class="border-t border-gray-200 pt-3">
+                {#if !confirmingClearAllCache}
+                    <button
+                        class="cursor-pointer rounded-sm border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="button"
+                        disabled={activeJob || clearAllImportCache.pending > 0}
+                        onclick={askClearAllCache}
+                    >
+                        {clearAllImportCache.pending > 0
+                            ? m.admin_import_action_pending()
+                            : m.admin_import_cache_clear_all_action()}
+                    </button>
+                {:else}
+                    <div
+                        class="rounded-sm border border-amber-200 bg-amber-50 px-3 py-2.5"
+                        role="alertdialog"
+                        aria-labelledby="clear-all-cache-confirm-title"
+                    >
+                        <p
+                            id="clear-all-cache-confirm-title"
+                            class="text-xs font-semibold text-amber-900"
+                        >
+                            {m.admin_import_cache_clear_all_confirm()}
+                        </p>
+                        <p class="mt-1 text-[11px] text-amber-800">
+                            {m.admin_import_cache_clear_all_hint()}
+                        </p>
+                        <form
+                            {...clearAllImportCache}
+                            class="mt-2 flex flex-col gap-2"
+                        >
+                            <input {...clearAllImportCache.fields.id.as("hidden", importRecord.id)} />
+                            <label class="flex items-start gap-2 text-xs text-amber-900">
+                                <input
+                                    {...clearAllImportCache.fields.llm.as("checkbox")}
+                                    class="mt-0.5"
+                                    disabled={clearAllImportCache.pending > 0}
+                                />
+                                <span>{m.admin_import_cache_clear_llm_label()}</span>
+                            </label>
+                            <p class="text-[11px] text-amber-800">{m.admin_import_cache_clear_llm_hint()}</p>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                    class="cursor-pointer rounded-sm bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    type="submit"
+                                    disabled={activeJob || clearAllImportCache.pending > 0}
+                                >
+                                    {clearAllImportCache.pending > 0
+                                        ? m.admin_import_action_pending()
+                                        : m.admin_import_cache_clear_all_confirm_button()}
+                                </button>
+                                <button
+                                    class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                    type="button"
+                                    onclick={cancelClearAllCache}
+                                >
+                                    {m.admin_import_action_cancel()}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                {/if}
+            </div>
+        {/if}
+
         {#if canCancelImport()}
             <div class="border-t border-gray-200 pt-3">
                 <h3 class="text-sm font-bold text-red-800">{m.admin_import_action_cancel_import_title()}</h3>
@@ -717,6 +800,14 @@
             clearImportCacheAndRerun.result?.ok && clearImportCacheAndRerun.result.from_stage
                 ? m.admin_import_cache_clear_success({
                       stage: stageLabel(clearImportCacheAndRerun.result.from_stage),
+                  })
+                : "",
+        )}
+        {@render actionFeedback(
+            clearAllImportCache.result,
+            clearAllImportCache.result?.ok
+                ? m.admin_import_cache_clear_all_success({
+                      count: clearAllImportCache.result.deleted_objects ?? 0,
                   })
                 : "",
         )}

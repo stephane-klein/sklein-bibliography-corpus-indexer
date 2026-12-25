@@ -1,10 +1,19 @@
 import { createApiClient, resolveApiOptions } from "./api-client.js";
 import { logger } from "./logger.js";
 
-export async function runBetaImportCacheClear({ id, stage, file = null, llm = false, dryRun = false, url, token }) {
+export async function runBetaImportCacheClear({
+    id,
+    stage = null,
+    all = false,
+    file = null,
+    llm = false,
+    dryRun = false,
+    url,
+    token,
+}) {
     const api = createApiClient(resolveApiOptions({ url, token }));
     const body = {
-        stage,
+        ...(all ? { all: true } : { stage }),
         ...(file ? { file } : {}),
         ...(llm ? { llm: true } : {}),
         ...(dryRun ? { dry_run: true } : {}),
@@ -14,7 +23,8 @@ export async function runBetaImportCacheClear({ id, stage, file = null, llm = fa
     logger.info(
         {
             importId: id,
-            stage,
+            stage: result.stage,
+            all: result.all,
             file: result.file,
             llm: result.llm,
             dryRun: result.dry_run,

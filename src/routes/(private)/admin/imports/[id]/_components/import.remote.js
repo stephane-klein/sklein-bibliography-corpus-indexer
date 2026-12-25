@@ -29,6 +29,10 @@ const cacheClearFormSchema = v.object({
     file: v.optional(v.string()),
     llm: v.optional(v.boolean()),
 });
+const cacheClearAllFormSchema = v.object({
+    id: importIdSchema,
+    llm: v.optional(v.boolean()),
+});
 const deleteFormSchema = v.object({
     nanoid: v.pipe(v.string(), v.regex(/^[0-9a-z]{10}$/, "Book nanoid must be 10 lowercase base36 characters")),
 });
@@ -175,6 +179,27 @@ export const clearImportCacheAndRerun = form(cacheClearFormSchema, async ({ id, 
         from_stage: stage,
         file: targetFile,
         llm: llm === true,
+        deleted_objects: cleared.deleted_objects,
+        deleted_llm_entries: cleared.deleted_llm_entries,
+    };
+});
+
+export const clearAllImportCache = form(cacheClearAllFormSchema, async ({ id, llm }) => {
+    requireAdminSession();
+
+    const cleared = await clearImportCache({
+        importId: id,
+        all: true,
+        llm: llm === true,
+    });
+
+    if (!cleared.ok) return failure(cleared);
+
+    return {
+        ok: true,
+        action: "clear-all-cache",
+        llm: llm === true,
+        stages: cleared.stages,
         deleted_objects: cleared.deleted_objects,
         deleted_llm_entries: cleared.deleted_llm_entries,
     };

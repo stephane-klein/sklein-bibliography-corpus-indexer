@@ -18,6 +18,7 @@ const ACTION_ERRORS = {
         detail: "Import has an active job; wait or pause it before rerunning or clearing its cache",
     },
     stage_cache_not_supported: { status: 422, detail: "This stage has no cache that can be cleared" },
+    invalid_cache_scope: { status: 422, detail: "Provide either stage or all, not both" },
     stage_cache_missing: { status: 409, detail: "The stage has no recorded cache prefix" },
     stage_file_not_found: { status: 422, detail: "The file is not part of the markdown stage" },
     invalid_cache_file: { status: 422, detail: "Cache file path is invalid" },

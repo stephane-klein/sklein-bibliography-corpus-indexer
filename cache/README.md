@@ -73,5 +73,8 @@ admin import page and `beta import cache-clear` delete the stage prefix and
 the later output caches: the `chunks` sidecars and the `embeddings` sidecars
 and binaries. They keep the content-addressed `embeddings/batches/` entries
 and, unless `--llm` is passed for `markdown_clean`, the shared LLM responses.
-A failed or interrupted stage never deletes cache entries, so a retry resumes
-from the work already done.
+The import page also offers a clear-all action, and `beta import cache-clear`
+accepts `--all`: both delete every recorded stage prefix of the import,
+including the `embeddings/batches/` entries and the `index` summary, without
+changing the import state. A failed or interrupted stage never deletes cache
+entries, so a retry resumes from the work already done.

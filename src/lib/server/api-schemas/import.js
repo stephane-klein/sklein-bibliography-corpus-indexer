@@ -12,7 +12,8 @@ export const importRerunSchema = object({
 });
 
 export const importCacheClearSchema = object({
-    stage,
+    stage: optional(stage),
+    all: optional(boolean()),
     file: optional(string()),
     llm: optional(boolean()),
     dry_run: optional(boolean()),

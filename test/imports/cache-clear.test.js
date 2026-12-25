@@ -5,6 +5,7 @@ import {
     buildMarkdownCleanLlmCachePaths,
     clearImportCache,
     isValidCacheFilePath,
+    planImportAllCacheClear,
     planImportStageCacheClear,
     planMarkdownCleanFileCacheClear,
 } from "../../src/lib/server/imports/cache-clear.js";
@@ -107,6 +108,20 @@ test("rejects the index stage and a stage without a recorded prefix", () => {
     });
 });
 
+test("plans every recorded stage prefix for an all-cache clear", () => {
+    assert.deepEqual(planImportAllCacheClear({ stages: STAGES }), {
+        ok: true,
+        targets: [
+            { stage: "metadata", prefix: "cache/source/metadata/metadata/" },
+            { stage: "markdown", prefix: "cache/source/markdown/markdown/" },
+            { stage: "markdown_clean", prefix: "cache/source/markdown_clean/clean/" },
+            { stage: "chunks", prefix: "cache/source/chunks/chunks/" },
+            { stage: "embeddings", prefix: "cache/source/embeddings/embeddings/" },
+            { stage: "index", prefix: "cache/source/index/index/" },
+        ],
+    });
+});
+
 test("plans one markdown_clean file and its chunks and embeddings outputs", () => {
     assert.deepEqual(planMarkdownCleanFileCacheClear({ stages: STAGES, file: "chapter/01.md" }), {
         ok: true,
@@ -153,6 +168,18 @@ test("validates cache file paths", () => {
 });
 
 test("rejects unsupported cache clear arguments before loading the import", async () => {
+    assert.deepEqual(await clearImportCache({ importId: "42" }), {
+        ok: false,
+        reason: "invalid_cache_scope",
+    });
+    assert.deepEqual(await clearImportCache({ importId: "42", stage: "metadata", all: true }), {
+        ok: false,
+        reason: "invalid_cache_scope",
+    });
+    assert.deepEqual(await clearImportCache({ importId: "42", all: true, file: "01.md" }), {
+        ok: false,
+        reason: "file_cache_not_supported",
+    });
     assert.deepEqual(await clearImportCache({ importId: "42", stage: "markdown", file: "01.md" }), {
         ok: false,
         reason: "file_cache_not_supported",

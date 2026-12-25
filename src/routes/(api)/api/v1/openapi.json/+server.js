@@ -1322,7 +1322,7 @@ export function GET() {
                 post: {
                     summary: "Delete cached import artifacts and optionally LLM responses (admin)",
                     description:
-                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages. The chunks sidecars and the embeddings sidecars and binaries are cleared, while the content-addressed embeddings batches stay. For markdown_clean, file targets one Markdown file only, and llm=true also deletes the shared LLM response cache entries for the affected batches. Refused while an import job is active.",
+                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages, or every stage cache prefix when all=true. The stage mode clears the chunks sidecars and the embeddings sidecars and binaries while keeping the content-addressed embeddings batches. The all mode also clears the embeddings batches and the index summary. For markdown_clean, file targets one Markdown file only, and llm=true also deletes the shared LLM response cache entries for the affected markdown_clean batches. The operation does not change the import state or enqueue a rerun. Refused while an import job is active.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     requestBody: {
@@ -1346,7 +1346,8 @@ export function GET() {
                                                 properties: {
                                                     ok: { type: "boolean" },
                                                     import_id: { type: "string" },
-                                                    stage: { type: "string" },
+                                                    stage: { type: "string", nullable: true },
+                                                    all: { type: "boolean" },
                                                     file: { type: "string", nullable: true },
                                                     llm: { type: "boolean" },
                                                     dry_run: { type: "boolean" },

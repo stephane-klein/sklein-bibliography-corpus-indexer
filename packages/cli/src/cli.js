@@ -272,7 +272,11 @@ const betaImportCommands = (yargs) =>
                         describe: "Stage whose cache is cleared",
                         type: "string",
                         choices: CACHE_CLEARABLE_IMPORT_STAGES,
-                        demandOption: true,
+                    })
+                    .option("all", {
+                        describe: "Clear the cache of every stage of the import",
+                        type: "boolean",
+                        default: false,
                     })
                     .option("file", {
                         describe: "Markdown file relative path for markdown_clean",
@@ -287,11 +291,19 @@ const betaImportCommands = (yargs) =>
                         describe: "List what would be deleted without deleting",
                         type: "boolean",
                         default: false,
+                    })
+                    .check((argv) => {
+                        if (Boolean(argv.all) === Boolean(argv.stage)) {
+                            throw new Error("Choose either --stage <stage> or --all");
+                        }
+
+                        return true;
                     }),
             handle((argv) =>
                 runBetaImportCacheClear({
                     id: argv.id,
-                    stage: argv.stage,
+                    stage: argv.stage ?? null,
+                    all: argv.all,
                     file: argv.file ?? null,
                     llm: argv.llm,
                     dryRun: argv.dryRun,

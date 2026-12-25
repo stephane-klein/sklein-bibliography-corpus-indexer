@@ -203,15 +203,19 @@ stage prefix forces the stage to run again.
   its next checkpoint; `/resume` clears the request or resumes a paused import;
   `/cancel` cancels the import permanently; `/rerun` with `{ from_stage }`
   resets from a stage and enqueues it again.
-- `POST /api/v1/admin/imports/<id>/cache/clear` with `{ stage, file?, llm?, dry_run? }`
-  deletes the chosen stage cache prefix and the later cached outputs. It
-  clears the `chunks` sidecars and the `embeddings` sidecars and binaries,
-  while keeping the content-addressed `embeddings/batches/`. `file` is only
-  accepted for `markdown_clean` and removes one Markdown file from
-  `markdown_clean`, `chunks` and `embeddings`. `llm=true` is only accepted
-  for `markdown_clean` and removes the shared `cache/llm/...` entries of the
-  affected batches. The import must have no active job. The admin import page
-  calls this operation and then requests a rerun from the chosen stage.
+- `POST /api/v1/admin/imports/<id>/cache/clear` with
+  `{ stage, file?, llm?, dry_run? }` or `{ all: true, llm?, dry_run? }`
+  deletes the cache without changing the import state. The stage mode removes
+  the chosen stage cache prefix and the later cached outputs: the `chunks`
+  sidecars and the `embeddings` sidecars and binaries, while keeping the
+  content-addressed `embeddings/batches/`. The `all` mode removes every
+  recorded stage prefix of the import, including `embeddings/batches/` and
+  the `index` summary. `file` is only accepted for `markdown_clean` and
+  removes one Markdown file from `markdown_clean`, `chunks` and `embeddings`.
+  `llm=true` removes the shared `cache/llm/...` entries of the affected
+  `markdown_clean` batches. The import must have no active job. The admin
+  import page offers both a per-stage action that clears and reruns, and a
+  clear-all button that only deletes the cache.
 - `DELETE /api/v1/admin/imports/books/<nanoid>` deletes one imported book by
   its root nanoid. `src/lib/server/imports/delete-book.js` deletes the final
   folder and source copy from RustFS, then calls `delete_imported_book` to
@@ -224,7 +228,8 @@ stage prefix forces the stage to run again.
   `beta import pause <id> --at <stage>`, `beta import pause <id> --now`,
   `beta import resume <id>`, `beta import cancel <id>`,
   `beta import rerun <id> [--from <stage>]`,
-  `beta import cache-clear <id> --stage <stage> [--file <chemin>] [--llm] [--dry-run]`,
+  `beta import cache-clear <id> --stage <stage> [--file <chemin>] [--llm] [--dry-run]`
+  or `beta import cache-clear <id> --all [--llm] [--dry-run]`,
   `beta book delete <nanoid>`.
 
 ## Slug conflict

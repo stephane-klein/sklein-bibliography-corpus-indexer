@@ -64,6 +64,18 @@ export function planImportStageCacheClear({ stages, stage }) {
     return { ok: true, targets };
 }
 
+export function planImportAllCacheClear({ stages }) {
+    const targets = stages
+        .filter((row) => isImportStage(row.stage) && hasArtifactPrefix(row))
+        .sort((left, right) => stagePosition(left) - stagePosition(right))
+        .map((row) => ({
+            stage: row.stage,
+            prefix: row.artifact_prefix,
+        }));
+
+    return { ok: true, targets };
+}
+
 export function planMarkdownCleanFileCacheClear({ stages, file }) {
     if (!isValidCacheFilePath(file)) {
         return { ok: false, reason: "invalid_cache_file" };
@@ -214,18 +226,32 @@ async function loadImportCacheContext(importId) {
     return { ok: true, stages };
 }
 
-export async function clearImportCache({ importId, stage, file = null, llm = false, dryRun = false }) {
+export async function clearImportCache({
+    importId,
+    stage = null,
+    all = false,
+    file = null,
+    llm = false,
+    dryRun = false,
+}) {
     if (!IMPORT_ID.test(String(importId ?? ""))) {
         return { ok: false, reason: "import_not_found" };
     }
 
-    if (!isImportStage(stage)) {
+    const clearAll = all === true;
+    const hasStage = typeof stage === "string" && stage.length > 0;
+
+    if (clearAll === hasStage) {
+        return { ok: false, reason: "invalid_cache_scope" };
+    }
+
+    if (!clearAll && !isImportStage(stage)) {
         return { ok: false, reason: "unknown_stage" };
     }
 
     const targetFile = file ?? null;
 
-    if (targetFile !== null && stage !== "markdown_clean") {
+    if (targetFile !== null && (clearAll || stage !== "markdown_clean")) {
         return { ok: false, reason: "file_cache_not_supported" };
     }
 
@@ -233,7 +259,7 @@ export async function clearImportCache({ importId, stage, file = null, llm = fal
         return { ok: false, reason: "invalid_cache_file" };
     }
 
-    if (llm && stage !== "markdown_clean") {
+    if (llm && !clearAll && stage !== "markdown_clean") {
         return { ok: false, reason: "llm_cache_not_supported" };
     }
 
@@ -247,7 +273,9 @@ export async function clearImportCache({ importId, stage, file = null, llm = fal
     let prefixTargets = [];
     let exactStageKeys = [];
 
-    if (targetFile === null) {
+    if (clearAll) {
+        prefixTargets = planImportAllCacheClear({ stages }).targets;
+    } else if (targetFile === null) {
         const planned = planImportStageCacheClear({ stages, stage });
 
         if (!planned.ok) {
@@ -282,7 +310,21 @@ export async function clearImportCache({ importId, stage, file = null, llm = fal
 
     let llmPaths = [];
 
-    if (llm) {
+    if (llm && clearAll) {
+        const inputs = await loadMarkdownCleanInputs(stages);
+
+        if (inputs.ok) {
+            const { bookTitle, author } = markdownCleanBookContext(inputs.config);
+
+            llmPaths = buildMarkdownCleanLlmCachePaths({
+                files: inputs.files,
+                llmConfig: resolveLlmConfig(),
+                bookTitle,
+                author,
+                relativePath: null,
+            });
+        }
+    } else if (llm) {
         const inputs = await loadMarkdownCleanInputs(stages);
 
         if (!inputs.ok) {
@@ -328,7 +370,8 @@ export async function clearImportCache({ importId, stage, file = null, llm = fal
     return {
         ok: true,
         import_id: String(importId),
-        stage,
+        stage: clearAll ? null : stage,
+        all: clearAll,
         file: targetFile,
         llm: llm === true,
         dry_run: dryRun === true,

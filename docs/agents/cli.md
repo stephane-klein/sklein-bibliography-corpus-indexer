@@ -195,8 +195,10 @@ import permanently, cancels waiting jobs and keeps cache, costs and history.
 past costs and cache artifacts stay.
 `beta import cache-clear <id> --stage <stage> [--file <chemin>] [--llm] [--dry-run]`
 deletes the cached stage artifacts and the later chunks and embeddings
-outputs. For `markdown_clean`, `--file` targets one Markdown file and `--llm`
-also deletes the shared LLM responses of the affected batches. Run
+outputs. `--all` deletes every recorded stage prefix of the import, including
+the embeddings batches and the index summary. For `markdown_clean`, `--file`
+targets one Markdown file and `--llm` also deletes the shared LLM responses
+of the affected batches. The command does not change the import state. Run
 `beta import rerun` after it to enqueue the stage again. `beta book delete <nanoid>`
 deletes an imported book, its nodes, chunks, final folder and source copy; the
 import history and cache stay.

@@ -60,6 +60,38 @@ test("clears an import cache with file, LLM and dry-run options", async (t) => {
     assert.equal(result.dry_run, true);
 });
 
+test("clears the cache of every stage of an import", async (t) => {
+    const calls = mockFetch(t, () =>
+        Response.json({
+            data: {
+                ok: true,
+                import_id: "42",
+                stage: null,
+                all: true,
+                file: null,
+                llm: false,
+                dry_run: false,
+                matched_objects: 10,
+                deleted_objects: 10,
+                matched_llm_entries: 0,
+                deleted_llm_entries: 0,
+            },
+        }),
+    );
+
+    const result = await runBetaImportCacheClear({
+        id: "42",
+        all: true,
+        url: "https://example.test",
+        token: "secret-token",
+    });
+
+    assert.equal(calls[0].url, "https://example.test/api/v1/admin/imports/42/cache/clear");
+    assert.deepEqual(JSON.parse(calls[0].options.body), { all: true });
+    assert.equal(result.all, true);
+    assert.equal(result.deleted_objects, 10);
+});
+
 test("cache clear without optional options sends only the stage", async (t) => {
     const calls = mockFetch(t, () =>
         Response.json({

@@ -12,6 +12,7 @@ const KNOWN_REASONS = new Set([
     "unknown_stage",
     "stage_disabled",
     "stage_cache_not_supported",
+    "invalid_cache_scope",
     "stage_cache_missing",
     "stage_file_not_found",
     "invalid_cache_file",
