@@ -3,7 +3,7 @@ import { getRequestEvent, query } from "$app/server";
 import { sql } from "#lib/server/pg.js";
 import { requireAdminSession } from "#lib/server/imports/remote-session.js";
 
-const POLL_INTERVAL_MS = 2000;
+const POLL_INTERVAL_MS = 5000;
 const PAGE_SIZE = 50;
 
 function sleep(ms, signal) {

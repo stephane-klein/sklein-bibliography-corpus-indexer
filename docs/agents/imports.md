@@ -616,7 +616,7 @@ The private admin pages live under `/admin/imports/` and inherit the admin
 layout guard. Remote functions live in each page's `_components/*.remote.js`
 and also check `locals.user.is_admin === true`.
 
-- `/admin/imports/` uses `getImports` with `query.live` (two-second poll) over
+- `/admin/imports/` uses `getImports` with `query.live` (five-second poll) over
   `get_imports_page_data`. It lists the latest 50 imports with state, stage
   progress, total duration from `requested_at` to `finished_at` (or now while
   unfinished), creation date and an amber partial import label when a test
@@ -630,7 +630,7 @@ and also check `locals.user.is_admin === true`.
   owner. The form has an amber administrator-only test mode box; enabling it
   sends editable limits prefilled with 4 content documents and 2 chunks per
   document.
-- `/admin/imports/<id>/` uses `getImport` with `query.live` (one-second poll)
+- `/admin/imports/<id>/` uses `getImport` with `query.live` (five-second poll)
   over `get_import_page_data`. The page shows the import identity, global error,
   a partial import badge and limits when test limits are set, the seven stages
   with nested task trees, cost totals and cost lines, and artifact download

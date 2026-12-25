@@ -17,7 +17,7 @@ import { deleteImportedBook } from "#lib/server/imports/delete-book.js";
 import { handledImportStages } from "#lib/server/imports/stage-runner.js";
 import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
 
-const POLL_INTERVAL_MS = 1000;
+const POLL_INTERVAL_MS = 5000;
 const importIdSchema = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/, "Import id must be a positive integer"));
 const stageSchema = v.picklist(IMPORT_STAGES);
 const importIdFormSchema = v.object({ id: importIdSchema });
