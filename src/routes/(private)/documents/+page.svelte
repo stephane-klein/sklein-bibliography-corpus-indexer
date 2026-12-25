@@ -831,6 +831,7 @@
             bind:value={authors}
             multiple
             clearable
+            closeAfterSelect
             strictMode={false}
             placeholder={m.documents_filter_authors_placeholder()}
             i18n={authorPickerI18n()}
