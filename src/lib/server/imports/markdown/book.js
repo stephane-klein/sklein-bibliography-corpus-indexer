@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import * as yaml from "js-yaml";
 
+import { convertBulletParagraphsToLists } from "./bullet-lists.js";
 import { createFootnoteTracker, collectFootnotes, footnoteRemover } from "./footnotes.js";
 import { htmlToMarkdown } from "./html-to-markdown.js";
 import { directoryPathsOf, splitIntoSections, stripLeadingTitle, stripRepeatedTitle } from "./sections.js";
@@ -206,6 +207,10 @@ export function convertPreparedBook(prepared, options = {}) {
     }
 
     for (const section of preparedSections) {
+        if (section.root) {
+            convertBulletParagraphsToLists(section.root);
+        }
+
         const resolveImage = imageResolver(book, images);
         const footnoteTracker = createFootnoteTracker(footnotes.references);
         const body = htmlToMarkdown(section.root ?? section.strippedHtml, {

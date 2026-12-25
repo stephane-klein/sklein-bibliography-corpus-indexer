@@ -128,6 +128,45 @@ test("keeps multi-paragraph quotes in one blockquote and leaves citations outsid
     assert.doesNotMatch(markdown, /— Hors citation/);
 });
 
+test("converts consecutive bullet-glyph paragraphs into a Markdown list", () => {
+    const content = convertPage(`
+        <p>Je soutiendrai dans tout ce qui suit que</p>
+        <p class="txt_courant_justif">•\u00a0premier point avec <i>Kehre</i>.</p>
+        <p class="txt_courant_justif">• second point avec <em>Gestell</em>.</p>
+        <p>Suite du texte.</p>
+    `);
+    const markdown = markdownBody(content);
+
+    assert.match(
+        markdown,
+        /Je soutiendrai dans tout ce qui suit que\n\n-\s+premier point avec _Kehre_\.\n-\s+second point avec _Gestell_\.\n\nSuite du texte\./,
+    );
+    assert.doesNotMatch(markdown, /•/);
+});
+
+test("leaves an isolated bullet paragraph as text", () => {
+    const content = convertPage(`
+        <p>Avant.</p>
+        <p>• point unique.</p>
+        <p>Après.</p>
+    `);
+    const markdown = markdownBody(content);
+
+    assert.match(markdown, /Avant\.\n\n• point unique\.\n\nAprès\./);
+});
+
+test("keeps an existing semantic list unchanged", () => {
+    const content = convertPage(`
+        <ul>
+          <li>premier point</li>
+          <li>second point</li>
+        </ul>
+    `);
+    const markdown = markdownBody(content);
+
+    assert.match(markdown, /-\s+premier point\n-\s+second point/);
+});
+
 test("drops the residual period from footnote definitions", () => {
     const converted = convertBook(
         {
