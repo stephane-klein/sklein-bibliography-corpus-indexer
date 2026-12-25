@@ -1075,9 +1075,19 @@ $ mise run ci-build-push-image --wait
 $ mise run deploy-prod
 ```
 
-This task publishes `main`, builds and pushes the image through CI with
-`--wait`, restarts the `webapp` and `worker` production deployments and waits
-for their rollouts to finish.
+The task first reads the chart version in `Chart.yaml` and compares it with the
+latest published chart on GHCR. When the chart files changed since `main`
+without a version bump, the task stops before it pushes `main`. When the local
+chart is older than the published chart, the task stops with an error.
+
+When the local chart version is newer, the task builds and pushes the image
+through CI with `--wait`, publishes the chart with `mise run publish-chart`,
+and stops. Update the instance chart version and configuration, then deploy the
+instance. The task does not restart the production deployments.
+
+When the chart versions are equal, the task builds and pushes the image through
+CI with `--wait`, restarts the `webapp` and `worker` production deployments and
+waits for their rollouts to finish.
 
 It then reads the host from the production ingress and requests
 `https://<host>/-/version.json`. The task succeeds when the response is HTTP 200

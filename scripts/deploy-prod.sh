@@ -5,13 +5,70 @@ cd "$(dirname "$0")/.."
 
 namespace="${PROD_NAMESPACE:?Set PROD_NAMESPACE in mise.local.toml}"
 
-if ! command -v kubectl >/dev/null 2>&1; then
-    echo "kubectl not found; run this script through 'mise run deploy-prod'." >&2
+for command_name in kubectl helm; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+        echo "${command_name} not found; run this script through 'mise run deploy-prod'." >&2
+        exit 1
+    fi
+done
+
+chart_dir="helm/sklein-bibliography-corpus-indexer"
+chart_file="${chart_dir}/Chart.yaml"
+chart_ref="oci://ghcr.io/stephane-klein/charts/sklein-bibliography-corpus-indexer"
+
+local_chart_version="$(awk '$1 == "version:" { print $2; exit }' "$chart_file")"
+
+if [ -z "$local_chart_version" ]; then
+    echo "Unable to read the chart version from ${chart_file}." >&2
     exit 1
+fi
+
+if [ -n "$(jj diff --from main --to '@-' --name-only -- "$chart_dir")" ]; then
+    previous_chart_version="$(jj file show -r main "$chart_file" | awk '$1 == "version:" { print $2; exit }')"
+
+    if [ "$previous_chart_version" = "$local_chart_version" ]; then
+        echo "The Helm chart changed since main, but ${chart_file} stays at version ${local_chart_version}." >&2
+        echo "Bump the chart version before deploying." >&2
+        exit 1
+    fi
+fi
+
+if ! remote_chart="$(helm show chart "$chart_ref" 2>&1)"; then
+    echo "Unable to read the latest published Helm chart from ${chart_ref}: ${remote_chart}" >&2
+    echo "Run 'mise run login-ghcr-helm' if the Helm registry session expired." >&2
+    exit 1
+fi
+
+published_chart_version="$(awk '$1 == "version:" { print $2; exit }' <<<"$remote_chart")"
+
+if [ -z "$published_chart_version" ]; then
+    echo "Unable to read the published chart version from ${chart_ref}." >&2
+    exit 1
+fi
+
+chart_changed=false
+
+if [ "$local_chart_version" != "$published_chart_version" ]; then
+    newest_chart_version="$(printf '%s\n%s\n' "$local_chart_version" "$published_chart_version" | sort -V | tail -n 1)"
+
+    if [ "$newest_chart_version" != "$local_chart_version" ]; then
+        echo "The published Helm chart (${published_chart_version}) is newer than the local chart (${local_chart_version})." >&2
+        exit 1
+    fi
+
+    chart_changed=true
 fi
 
 mise run publish-on-main-branch
 mise run ci-build-push-image --wait
+
+if [ "$chart_changed" = true ]; then
+    mise run publish-chart
+    echo "Published Helm chart ${local_chart_version}."
+    echo "Update the instance chart version and configuration, then deploy the instance."
+    echo "The production rollout restart and version check are skipped."
+    exit 0
+fi
 
 deployments=(deploy/webapp)
 
