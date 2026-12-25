@@ -4,7 +4,7 @@ import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
 import { contentChunkStartSecondsSchema, contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
-import { importPauseSchema, importRerunSchema } from "#lib/server/api-schemas/import.js";
+import { importCacheClearSchema, importPauseSchema, importRerunSchema } from "#lib/server/api-schemas/import.js";
 import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
 
 // Request-body schemas are derived from the valibot schemas that actually
@@ -157,6 +157,9 @@ const importPauseJson = stripSchemaMeta(
 );
 const importRerunJson = stripSchemaMeta(
     toJsonSchema(importRerunSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+const importCacheClearJson = stripSchemaMeta(
+    toJsonSchema(importCacheClearSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
 
 export function GET() {
@@ -1315,6 +1318,65 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/{id}/cache/clear": {
+                post: {
+                    summary: "Delete cached import artifacts and optionally LLM responses (admin)",
+                    description:
+                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages. The chunks sidecars and the embeddings sidecars and binaries are cleared, while the content-addressed embeddings batches stay. For markdown_clean, file targets one Markdown file only, and llm=true also deletes the shared LLM response cache entries for the affected batches. Refused while an import job is active.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/ImportCacheClearRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Import cache cleared or previewed",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    import_id: { type: "string" },
+                                                    stage: { type: "string" },
+                                                    file: { type: "string", nullable: true },
+                                                    llm: { type: "boolean" },
+                                                    dry_run: { type: "boolean" },
+                                                    stages: {
+                                                        type: "array",
+                                                        items: { type: "string" },
+                                                    },
+                                                    matched_stage_objects: { type: "integer" },
+                                                    deleted_stage_objects: { type: "integer" },
+                                                    matched_llm_entries: { type: "integer" },
+                                                    deleted_llm_entries: { type: "integer" },
+                                                    matched_objects: { type: "integer" },
+                                                    deleted_objects: { type: "integer" },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                    },
+                },
+            },
             "/api/v1/admin/imports/books/{nanoid}": {
                 delete: {
                     summary: "Delete an imported book (admin)",
@@ -1885,6 +1947,9 @@ export function GET() {
                 },
                 ImportRerunRequest: {
                     ...importRerunJson,
+                },
+                ImportCacheClearRequest: {
+                    ...importCacheClearJson,
                 },
                 ImportDetail: {
                     type: "object",

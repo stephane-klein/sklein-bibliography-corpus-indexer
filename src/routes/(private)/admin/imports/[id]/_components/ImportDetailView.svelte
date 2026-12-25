@@ -7,8 +7,10 @@
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactPreviewUrl, importArtifactUrl } from "#lib/shared/import-artifacts.js";
+    import { isCacheClearableImportStage } from "#lib/shared/import-stages.js";
     import {
         cancelImport,
+        clearImportCacheAndRerun,
         confirmImport,
         deleteBookForm,
         pauseImport,
@@ -31,6 +33,7 @@
     let confirmingCancel = $state(false);
     let cancelTriggerButton = $state(null);
     let cancelConfirmButton = $state(null);
+    let confirmingCacheClear = $state(null);
     const locale = $derived(getLocale());
     const dateTimeFormatter = $derived(new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }));
     const integerFormatter = $derived(new Intl.NumberFormat(locale));
@@ -185,6 +188,28 @@
         await tick();
         cancelTriggerButton?.focus();
     }
+
+    function askCacheClear(stage) {
+        confirmingCacheClear = stage;
+    }
+
+    function cancelCacheClear() {
+        confirmingCacheClear = null;
+    }
+
+    function markdownFilesOf(stage) {
+        if (stage.stage !== "markdown_clean") {
+            return [];
+        }
+
+        return (stage.tasks ?? []).map((task) => task.title);
+    }
+
+    $effect(() => {
+        if (clearImportCacheAndRerun.result) {
+            confirmingCacheClear = null;
+        }
+    });
 </script>
 
 {#snippet taskTree(tasks)}
@@ -687,6 +712,14 @@
                 ? m.admin_import_action_rerun_success({ stage: stageLabel(rerunImport.result.from_stage) })
                 : "",
         )}
+        {@render actionFeedback(
+            clearImportCacheAndRerun.result,
+            clearImportCacheAndRerun.result?.ok && clearImportCacheAndRerun.result.from_stage
+                ? m.admin_import_cache_clear_success({
+                      stage: stageLabel(clearImportCacheAndRerun.result.from_stage),
+                  })
+                : "",
+        )}
         {@render actionFeedback(deleteBookForm.result, "")}
     </div>
 </section>
@@ -834,6 +867,88 @@
                                 2,
                             )}</pre>
                     </details>
+                {/if}
+
+                {#if !activeJob && isCacheClearableImportStage(stage.stage) && stage.artifact_prefix}
+                    <div class="mt-2 border-t border-gray-100 pt-2">
+                        {#if confirmingCacheClear !== stage.stage}
+                            <button
+                                class="cursor-pointer rounded-sm border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                type="button"
+                                disabled={clearImportCacheAndRerun.pending > 0}
+                                onclick={() => askCacheClear(stage.stage)}
+                            >
+                                {m.admin_import_cache_clear_action()}
+                            </button>
+                        {:else}
+                            <div
+                                class="rounded-sm border border-amber-200 bg-amber-50 px-3 py-2.5"
+                                role="alertdialog"
+                                aria-labelledby={`cache-clear-confirm-title-${stage.stage}`}
+                            >
+                                <p
+                                    id={`cache-clear-confirm-title-${stage.stage}`}
+                                    class="text-xs font-semibold text-amber-900"
+                                >
+                                    {m.admin_import_cache_clear_confirm({ stage: stageLabel(stage.stage) })}
+                                </p>
+                                <p class="mt-1 text-[11px] text-amber-800">
+                                    {m.admin_import_cache_clear_hint()}
+                                </p>
+                                <form
+                                    {...clearImportCacheAndRerun}
+                                    class="mt-2 flex flex-col gap-2"
+                                >
+                                    <input {...clearImportCacheAndRerun.fields.id.as("hidden", importRecord.id)} />
+                                    <input {...clearImportCacheAndRerun.fields.stage.as("hidden", stage.stage)} />
+                                    {#if stage.stage === "markdown_clean"}
+                                        <label class="flex flex-col gap-1 text-xs font-semibold text-amber-900">
+                                            <span>{m.admin_import_cache_clear_file_label()}</span>
+                                            <select
+                                                {...clearImportCacheAndRerun.fields.file.as("select")}
+                                                class="rounded-sm border border-amber-300 bg-white px-2 py-1 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-amber-600"
+                                                disabled={clearImportCacheAndRerun.pending > 0}
+                                            >
+                                                <option value="">{m.admin_import_cache_clear_file_all()}</option>
+                                                {#each markdownFilesOf(stage) as file (file)}
+                                                    <option value={file}>{file}</option>
+                                                {/each}
+                                            </select>
+                                        </label>
+                                        <label class="flex items-start gap-2 text-xs text-amber-900">
+                                            <input
+                                                {...clearImportCacheAndRerun.fields.llm.as("checkbox")}
+                                                class="mt-0.5"
+                                                disabled={clearImportCacheAndRerun.pending > 0}
+                                            />
+                                            <span>{m.admin_import_cache_clear_llm_label()}</span>
+                                        </label>
+                                        <p class="text-[11px] text-amber-800">
+                                            {m.admin_import_cache_clear_llm_hint()}
+                                        </p>
+                                    {/if}
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <button
+                                            class="cursor-pointer rounded-sm bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                            type="submit"
+                                            disabled={clearImportCacheAndRerun.pending > 0}
+                                        >
+                                            {clearImportCacheAndRerun.pending > 0
+                                                ? m.admin_import_action_pending()
+                                                : m.admin_import_cache_clear_confirm_button()}
+                                        </button>
+                                        <button
+                                            class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                            type="button"
+                                            onclick={cancelCacheClear}
+                                        >
+                                            {m.admin_import_action_cancel()}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        {/if}
+                    </div>
                 {/if}
             </li>
         {/each}

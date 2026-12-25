@@ -12,6 +12,7 @@ import {
     runRerunImportFromStage,
     runResumeImportStage,
 } from "#lib/server/imports/actions.js";
+import { clearImportCache } from "#lib/server/imports/cache-clear.js";
 import { deleteImportedBook } from "#lib/server/imports/delete-book.js";
 import { handledImportStages } from "#lib/server/imports/stage-runner.js";
 import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
@@ -22,6 +23,12 @@ const stageSchema = v.picklist(IMPORT_STAGES);
 const importIdFormSchema = v.object({ id: importIdSchema });
 const pauseFormSchema = v.object({ id: importIdSchema, stage: stageSchema });
 const rerunFormSchema = v.object({ id: importIdSchema, from_stage: v.optional(stageSchema) });
+const cacheClearFormSchema = v.object({
+    id: importIdSchema,
+    stage: stageSchema,
+    file: v.optional(v.string()),
+    llm: v.optional(v.boolean()),
+});
 const deleteFormSchema = v.object({
     nanoid: v.pipe(v.string(), v.regex(/^[0-9a-z]{10}$/, "Book nanoid must be 10 lowercase base36 characters")),
 });
@@ -137,6 +144,40 @@ export const rerunImport = form(rerunFormSchema, async ({ id, from_stage }) => {
 
     void getImport(id).reconnect();
     return { ok: true, action: "rerun", state: data.state, from_stage: fromStage };
+});
+
+export const clearImportCacheAndRerun = form(cacheClearFormSchema, async ({ id, stage, file, llm }) => {
+    requireAdminSession();
+
+    const targetFile = typeof file === "string" && file.length > 0 ? file : null;
+    const cleared = await clearImportCache({
+        importId: id,
+        stage,
+        file: targetFile,
+        llm: llm === true,
+    });
+
+    if (!cleared.ok) return failure(cleared);
+
+    const data = await runRerunImportFromStage({
+        importId: id,
+        fromStage: stage,
+        handledStages: handledImportStages(),
+    });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return {
+        ok: true,
+        action: "clear-cache-and-rerun",
+        state: data.state,
+        from_stage: stage,
+        file: targetFile,
+        llm: llm === true,
+        deleted_objects: cleared.deleted_objects,
+        deleted_llm_entries: cleared.deleted_llm_entries,
+    };
 });
 
 export const deleteBookForm = form(deleteFormSchema, async ({ nanoid }) => {

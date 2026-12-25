@@ -4,6 +4,7 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { runAssignNanoids } from "./assign-nanoids.js";
 import { runBetaBookDelete } from "./beta-book-delete.js";
+import { runBetaImportCacheClear } from "./beta-import-cache-clear.js";
 import { runBetaImportCancel } from "./beta-import-cancel.js";
 import { runBetaImportPauseNow } from "./beta-import-pause-now.js";
 import { runBetaImportPause } from "./beta-import-pause.js";
@@ -15,7 +16,7 @@ import { runBetaImportRerun } from "./beta-import-rerun.js";
 import { runBetaImportShow } from "./beta-import-show.js";
 import { runBetaPricingRefresh } from "./beta-pricing-refresh.js";
 import { runDeleteCollection } from "./delete-collection.js";
-import { IMPORT_STAGES } from "./import-stages.js";
+import { CACHE_CLEARABLE_IMPORT_STAGES, IMPORT_STAGES } from "./import-stages.js";
 import { runGenerateEmbeddings } from "./generate-embeddings.js";
 import { runGenerateSidecars } from "./generate-sidecars.js";
 import { runImportBooks } from "./import-books.js";
@@ -257,6 +258,43 @@ const betaImportCommands = (yargs) =>
                 runBetaImportRerun({
                     id: argv.id,
                     fromStage: argv.from ?? null,
+                    url: argv.url,
+                    token: argv.token,
+                }),
+            ),
+        )
+        .command(
+            "cache-clear <id>",
+            "Delete cached stage artifacts and optionally LLM responses",
+            (yargs) =>
+                yargs
+                    .option("stage", {
+                        describe: "Stage whose cache is cleared",
+                        type: "string",
+                        choices: CACHE_CLEARABLE_IMPORT_STAGES,
+                        demandOption: true,
+                    })
+                    .option("file", {
+                        describe: "Markdown file relative path for markdown_clean",
+                        type: "string",
+                    })
+                    .option("llm", {
+                        describe: "Also delete cached LLM responses (new paid calls)",
+                        type: "boolean",
+                        default: false,
+                    })
+                    .option("dry-run", {
+                        describe: "List what would be deleted without deleting",
+                        type: "boolean",
+                        default: false,
+                    }),
+            handle((argv) =>
+                runBetaImportCacheClear({
+                    id: argv.id,
+                    stage: argv.stage,
+                    file: argv.file ?? null,
+                    llm: argv.llm,
+                    dryRun: argv.dryRun,
                     url: argv.url,
                     token: argv.token,
                 }),

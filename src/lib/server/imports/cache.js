@@ -160,9 +160,12 @@ export async function copyImportObject(fromKey, toKey) {
     );
 }
 
-export async function deleteImportObjects({ prefix }) {
+export async function deleteImportObjectKeys(keys) {
+    if (keys.length === 0) {
+        return 0;
+    }
+
     const bucket = importsBucket();
-    const keys = await listImportObjectKeys({ prefix });
 
     for (let offset = 0; offset < keys.length; offset += 1000) {
         const batch = keys.slice(offset, offset + 1000);
@@ -179,4 +182,8 @@ export async function deleteImportObjects({ prefix }) {
     }
 
     return keys.length;
+}
+
+export async function deleteImportObjects({ prefix }) {
+    return await deleteImportObjectKeys(await listImportObjectKeys({ prefix }));
 }

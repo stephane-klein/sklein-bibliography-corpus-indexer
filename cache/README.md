@@ -68,6 +68,10 @@ so the old artifacts stay untouched and the stage runs again.
 A cache hit skips the stage work and reuses the existing artifacts. Rerunning
 an import from a stage reuses every cached stage whose key did not change. To
 force a stage to run again, change an input option or delete its
-`cache/<source-sha256-hex>/<stage>/<cache-hash>/` prefix in this bucket. A
-failed or interrupted stage never deletes cache entries, so a retry resumes
+`cache/<source-sha256-hex>/<stage>/<cache-hash>/` prefix in this bucket. The
+admin import page and `beta import cache-clear` delete the stage prefix and
+the later output caches: the `chunks` sidecars and the `embeddings` sidecars
+and binaries. They keep the content-addressed `embeddings/batches/` entries
+and, unless `--llm` is passed for `markdown_clean`, the shared LLM responses.
+A failed or interrupted stage never deletes cache entries, so a retry resumes
 from the work already done.
