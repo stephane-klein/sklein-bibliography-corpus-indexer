@@ -137,7 +137,7 @@ dump_file="$(scripts/dump-prod-db.sh)" && scripts/import-prod-db.sh "$dump_file"
 """
 
 [tasks.teardown]
-description = "Stop the supervised daemons, then remove containers and volumes, including the local RustFS source files (destructive)"
+description = "Stop the supervised daemons, then remove containers and volumes, including the local RustFS source files and Rustrak database (destructive)"
 run = """
 pitchfork stop --local
 podman compose down -v --remove-orphans
@@ -157,6 +157,10 @@ run = "scripts/upload-dev-pages.sh"
 [tasks.rustfs-console-url]
 description = "Print the RustFS console URL and development credentials, preferring the Pitchfork proxy"
 run = "scripts/rustfs-console-url.sh"
+
+[tasks.rustrak-info]
+description = "Print the local Rustrak dashboard URL, login, MCP endpoint and token"
+run = "scripts/rustrak-info.sh"
 
 [tasks.s3-tui-rustfs]
 description = "Browse the local RustFS buckets with STU"

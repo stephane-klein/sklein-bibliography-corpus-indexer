@@ -61,8 +61,32 @@ services:
         soft: 65535
         hard: 65535
 
+  rustrak:
+    # Optional local error tracker. The bootstrap file creates the dummy
+    # superuser, the project with its fixed DSN and the MCP token. Pitchfork
+    # drives this service; the defaults keep `podman compose up rustrak`
+    # usable outside Pitchfork.
+    image: rustrak/rustrak-server:v0.40.2
+    restart: "no"
+    ports:
+      - "127.0.0.1:${RUSTRAK_HOST_PORT:-18080}:8080"
+    environment:
+      PUBLIC_URL: "${RUSTRAK_PUBLIC_URL:-http://127.0.0.1:18080}"
+      # Development values committed on purpose.
+      SESSION_SECRET_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      RUSTRAK_CONFIG: /etc/rustrak/rustrak.toml
+      RUSTRAK_TELEMETRY: "off"
+      RUSTRAK_SCRUB_IP_ADDRESSES: "on"
+    volumes:
+      - rustrak:/data
+      - ./config/rustrak/rustrak.toml:/etc/rustrak/rustrak.toml:ro
+      - ./config/rustrak/mcp-token:/etc/rustrak/tokens/mcp-token:ro
+    stop_grace_period: 30s
+
 volumes:
   postgres:
     name: ${COMPOSE_PROJECT_NAME}_postgres
   rustfs:
     name: ${COMPOSE_PROJECT_NAME}_rustfs
+  rustrak:
+    name: ${COMPOSE_PROJECT_NAME}_rustrak

@@ -1,0 +1,19 @@
+# Local Rustrak bootstrap file. All values are development-only and committed
+# on purpose. Keep sentry_key and the project id aligned with
+# scripts/rustrak-sync-app-env.sh.
+
+[bootstrap.superuser]
+email = "alice@example.com"
+password = "password123"
+
+[[bootstrap.projects]]
+id = 1
+name = "corpus.stephane-klein.info"
+slug = "corpus-stephane-klein-info"
+sentry_key = "0123456789abcdef0123456789abcdef"
+platform = "javascript-sveltekit"
+
+[[bootstrap.tokens]]
+name = "mcp"
+token_file = "/etc/rustrak/tokens/mcp-token"
+description = "Local development MCP server"

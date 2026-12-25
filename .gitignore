@@ -8,6 +8,7 @@ mise.local.toml
 config/stu/download/
 config/stu/*.log
 .pitchfork-webapp-port
+.pitchfork-rustrak.env
 .secret
 NEXT_STEPS.md
 TODO.md

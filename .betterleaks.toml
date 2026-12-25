@@ -20,6 +20,9 @@ matchesAny(finding.secret, [
     `playground-admin-token-change-me-in-prod`,
     `^(?:password|password123|admin123|change-me-mcp-reader|postgres|node src/hash-password\.js|Forgot password\?|Change password|Mot de passe oublié \?|Changer le mot de passe)$`,
     `^change-me-rustfs-dev-secret$`,
+    `^0123456789abcdef0123456789abcdef$`,
+    `^0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef$`,
+    `^1234567890abcdef1234567890abcdef12345678$`,
 ])
 || (
     matchesAny(attributes["path"], [`(?:^|/)test/`])

@@ -37,6 +37,24 @@ run = "node src/ensure-bucket.js"
 oneshot = true
 depends = ["rustfs"]
 
+[daemons.rustrak]
+# Optional local Rustrak error tracker. Start it with `pitchfork start rustrak`.
+# The ready check enables MCP; on_ready writes .pitchfork-rustrak.env and
+# restarts the running application daemons so they pick up the local DSN.
+run = "RUSTRAK_HOST_PORT=$PORT podman compose up rustrak"
+stop_signal = { signal = "SIGINT", timeout = "30s" }
+port = { expect = [18080], bump = true }
+url = "http://127.0.0.1:{{ port }}"
+ready_cmd = { run = "mise x -- scripts/check-rustrak-ready.sh", timeout = "90s" }
+auto = ["stop"]
+env = {
+    RUSTRAK_PUBLIC_URL = "{{ url }}"
+}
+
+[daemons.rustrak.hooks]
+on_ready = "mise x -- scripts/rustrak-sync-app-env.sh enable"
+on_stop = "mise x -- scripts/rustrak-sync-app-env.sh disable"
+
 [daemons.mailpit]
 # Dev SMTP server + web UI from the mise-managed `mailpit` binary.
 # $PORT0 = SMTP, $PORT1 = web UI; both bump together when occupied.
@@ -52,6 +70,7 @@ auto = ["stop"]
 
 [daemons.worker]
 run = "fnox exec -- pnpm worker"
+env_file = [".pitchfork-rustrak.env"]
 # Restart the separate worker when its source files change so development tests
 # do not keep running the previous code. Active jobs stop through SIGTERM and
 # are retried by the queue.
@@ -67,6 +86,7 @@ auto = ["stop"]
 
 [daemons.webapp]
 run = "fnox exec -- bash scripts/export-git-env.sh vite dev --port=$PORT"
+env_file = [".pitchfork-rustrak.env"]
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
 depends = ["postgres", "seed", "mailpit", "rustfs", "rustfs-bucket", "worker"]
 env = {
@@ -89,6 +109,7 @@ oneshot = true
 
 [daemons.preview]
 run = "fnox exec -- pnpm run preview --port=$PORT"
+env_file = [".pitchfork-rustrak.env"]
 stop_signal = { signal = "SIGTERM", timeout = "10s" }
 env = {
     SMTP_PORT = "{{ daemons.mailpit.ports[0] }}",

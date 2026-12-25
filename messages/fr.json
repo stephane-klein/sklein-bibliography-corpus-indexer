@@ -1376,5 +1376,20 @@
   "admin_import_partial_max_documents": "max {count} documents de contenu",
   "admin_import_partial_max_chunks": "max {count} chunks par document",
   "admin_import_stage_duration_label": "Durée",
-  "admin_import_duration_in_progress": "en cours"
+  "admin_import_duration_in_progress": "en cours",
+  "nav_system": "Système",
+  "admin_system_title": "Système",
+  "admin_system_intro": "Outils pour tester le fonctionnement de l’instance.",
+  "admin_system_generate_error_title": "Générer une erreur",
+  "admin_system_generate_error_description": "Cette action provoque une erreur serveur volontaire pour vérifier que les journaux d’erreur et le suivi d’erreurs fonctionnent. La requête échoue avec le code HTTP 500, c’est attendu.",
+  "admin_system_generate_error_tracking_enabled": "Le suivi d’erreurs est configuré. L’événement est envoyé à l’outil de suivi.",
+  "admin_system_generate_error_tracking_disabled": "Le suivi d’erreurs n’est pas configuré. Seul le journal serveur enregistre l’erreur.",
+  "admin_system_generate_error_button": "Générer une erreur serveur",
+  "admin_system_generate_error_expected_title": "Ce que vous devez voir",
+  "admin_system_generate_error_expected_status": "Le navigateur affiche la page d’erreur ou une réponse HTTP 500.",
+  "admin_system_generate_error_expected_log": "Le journal serveur contient une entrée « Unhandled error » avec le message « Generated error for error tracking test ».",
+  "admin_system_generate_error_expected_tracker": "Quand le suivi d’erreurs est configuré, un nouvel événement apparaît dans l’outil de suivi avec le service webapp et l’environnement courant. Les tests répétés sont regroupés dans la même issue.",
+  "admin_system_generate_error_api_title": "API d’administration",
+  "admin_system_generate_error_api_description": "La même action est disponible sur POST /api/v1/admin/generate-error avec le jeton administrateur Bearer. Elle renvoie HTTP 500, c’est attendu.",
+  "admin_system_generate_error_forbidden": "Un accès administrateur est requis."
 }

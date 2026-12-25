@@ -67,6 +67,34 @@ Five extra demo accounts exist for testing collection sharing:
 To send a test email, run `mise run send-test-mail`. Mailpit captures all the
 emails it sends: run `pitchfork proxy status` to get its URL.
 
+### Local Rustrak error tracking
+
+Rustrak is optional in local development and is not a dependency of `webapp`.
+Start it when you need to capture local errors:
+
+```bash
+$ pitchfork start rustrak
+$ mise run rustrak-info
+```
+
+The daemon runs the `rustrak` service from `compose.yaml` and exposes it through
+the Pitchfork proxy. When it is ready, it writes `.pitchfork-rustrak.env` and
+restarts the running `webapp`, `worker` and `preview` daemons. Those daemons
+read the file through `env_file` in `pitchfork.toml`, so the local application
+connects to Rustrak automatically.
+
+The dashboard login is `alice@example.com` with the password `password123`. The
+MCP endpoint is `<dashboard-url>/mcp`; `mise run rustrak-info` prints the URL and
+the token stored in `config/rustrak/mcp-token`.
+
+When Rustrak is not started, `.pitchfork-rustrak.env` is absent. Sentry is not
+initialized, the tunnel route returns `404` and the application sends nothing.
+Stopping Rustrak removes the file and restarts the running application daemons
+without the DSN.
+
+The local database lives in the `${COMPOSE_PROJECT_NAME}_rustrak` volume.
+`pitchfork stop rustrak` keeps the data and `mise run teardown` removes it.
+
 ### Signup
 
 Public signup is closed by default. The `/signup` page shows a message and the

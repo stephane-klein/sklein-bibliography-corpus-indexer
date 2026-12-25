@@ -1506,6 +1506,31 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/generate-error": {
+                post: {
+                    summary: "Generate a deliberate server error (admin)",
+                    description:
+                        "Throws an unexpected error to check the server logs and error tracking. The request always fails with HTTP 500 when the admin token is valid.",
+                    security: [{ adminBearer: [] }],
+                    responses: {
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        500: {
+                            description: "Generated server error",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            message: { type: "string", example: "Internal Error" },
+                                        },
+                                        required: ["message"],
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
         },
         components: {
             schemas: {

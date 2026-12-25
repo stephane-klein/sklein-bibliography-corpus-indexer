@@ -59,6 +59,18 @@ the deployment.
 The hook uses the internal URL for both the Rustrak API and `SENTRY_URL`. No
 network access from the CI runner is needed.
 
+## Generate a test error
+
+An administrator can open `/admin/system` and click **Generate a server error**.
+The page explains what the action does and what should appear. The same action
+is available at `POST /api/v1/admin/generate-error` with the admin Bearer token.
+
+Both paths throw `Generated error for error tracking test`. The global
+`handleError` hook writes an `Unhandled error` log entry and captures the error
+when error tracking is configured. The response is HTTP 500 by design. Repeated
+calls share one issue because the message is identical; the request path tells
+the admin page and the API apart.
+
 ## Data policy
 
 The SDK uses `RUSTRAK_DATA_COLLECTION` in `src/lib/shared/rustrak.js`. All
@@ -103,9 +115,38 @@ its production dependencies.
 
 ## Local development
 
-Without `PUBLIC_RUSTRAK_DSN`, no `Sentry.init` runs and the tunnel route returns
-`404`. `pnpm dev` and `pnpm test` send nothing.
+A local Rustrak instance is optional. Start it with `pitchfork start rustrak`.
+The `rustrak` service in `compose.yaml` uses the same image version as the
+homelab and stores its data in the `${COMPOSE_PROJECT_NAME}_rustrak` volume.
+The bootstrap file `config/rustrak/rustrak.toml` creates the dummy superuser
+`alice@example.com` with the password `password123`, the project
+`corpus.stephane-klein.info` with id `1` and a fixed `sentry_key`, and the MCP
+token from `config/rustrak/mcp-token`.
 
-To test against a Rustrak instance locally, set `PUBLIC_RUSTRAK_DSN` and
+The `rustrak` daemon in `pitchfork.toml` publishes the service on a Pitchfork
+port and exposes it through the Pitchfork proxy. Its `ready_cmd` runs
+`scripts/check-rustrak-ready.sh`, which waits for `/health/ready`, enables the
+MCP server with `PUT /api/settings/mcp` and sets `scrub_ip_addresses` on the
+project.
+
+When Rustrak is ready, the `on_ready` hook runs
+`scripts/rustrak-sync-app-env.sh enable`. The script writes
+`.pitchfork-rustrak.env` with `PUBLIC_RUSTRAK_DSN`,
+`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_RUSTRAK_INGEST_URL` and
+`PUBLIC_RUSTRAK_ENVIRONMENT=development` using the resolved port. It restarts
+the running `webapp`, `worker` and `preview` daemons so they read the file.
+Those daemons declare `env_file = [".pitchfork-rustrak.env"]` in
+`pitchfork.toml`, and Pitchfork skips a missing file.
+
+When Rustrak stops, the `on_stop` hook removes `.pitchfork-rustrak.env` and
+restarts the running application daemons. Without the file, `PUBLIC_RUSTRAK_DSN`
+is unset, `Sentry.init` is not called, the tunnel route returns `404` and
+nothing is sent to Rustrak. `pnpm test` never loads this file and sends nothing.
+
+`mise run rustrak-info` prints the dashboard URL, the dummy login, the MCP URL
+and the token. `pitchfork stop rustrak` keeps the database volume, and
+`mise run teardown` removes it.
+
+To test against another Rustrak instance locally, set `PUBLIC_RUSTRAK_DSN` and
 optionally `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_RUSTRAK_INGEST_URL` in the local
 environment. Without the second variable, the SDK uses the DSN host directly.

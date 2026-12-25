@@ -1376,5 +1376,20 @@
   "admin_import_partial_max_documents": "max {count} content documents",
   "admin_import_partial_max_chunks": "max {count} chunks per document",
   "admin_import_stage_duration_label": "Duration",
-  "admin_import_duration_in_progress": "in progress"
+  "admin_import_duration_in_progress": "in progress",
+  "nav_system": "System",
+  "admin_system_title": "System",
+  "admin_system_intro": "Tools to test the instance and check its operation.",
+  "admin_system_generate_error_title": "Generate an error",
+  "admin_system_generate_error_description": "This action triggers a deliberate server error to check that error logs and error tracking work. The request fails with HTTP 500 on purpose.",
+  "admin_system_generate_error_tracking_enabled": "Error tracking is configured. The event is sent to the error tracker.",
+  "admin_system_generate_error_tracking_disabled": "Error tracking is not configured. Only the server log records the error.",
+  "admin_system_generate_error_button": "Generate a server error",
+  "admin_system_generate_error_expected_title": "What you should see",
+  "admin_system_generate_error_expected_status": "The browser shows the error page or an HTTP 500 response.",
+  "admin_system_generate_error_expected_log": "The server log contains an “Unhandled error” entry with the message “Generated error for error tracking test”.",
+  "admin_system_generate_error_expected_tracker": "When error tracking is configured, a new event appears in the error tracker with the service webapp and the current environment. Repeated tests are grouped in the same issue.",
+  "admin_system_generate_error_api_title": "Admin API",
+  "admin_system_generate_error_api_description": "The same action is available at POST /api/v1/admin/generate-error with the admin bearer token. It returns HTTP 500 by design.",
+  "admin_system_generate_error_forbidden": "Administrator access is required."
 }
