@@ -65,7 +65,7 @@
     "svelecte": "~5.4.1",
     "svelte-floating-attach": "~1.0.7",
     "turndown": "~7.2.5",
-    "unpdf": "~1.9.1",
+    "unpdf": "~3.1.0",
     "valibot": "~1.6.0",
     "voyage-ai-provider": "~5.0.0",
     "yargs": "~18.2.1"
