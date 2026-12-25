@@ -714,7 +714,10 @@
             {#if data.outline.children.length === 0}
                 <p class="text-sm text-gray-500 italic">{m.documents_outline_empty()}</p>
             {:else}
-                <div class="overflow-x-auto">
+                <div
+                    class="overflow-x-auto"
+                    data-sveltekit-preload-data="hover"
+                >
                     <table class="w-full text-sm border-collapse">
                         <colgroup>
                             <col />
