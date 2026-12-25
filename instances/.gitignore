@@ -1,4 +1,5 @@
 *
 !.gitignore
 !.ignore
+!.miserc.toml
 !AGENTS.md

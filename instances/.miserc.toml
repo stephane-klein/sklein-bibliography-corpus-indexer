@@ -1,0 +1,2 @@
+# Hide the source repository configuration when mise runs inside an instance.
+ignored_config_paths = ["../mise.toml", "../mise.local.toml"]
