@@ -209,7 +209,7 @@
     }
 
     function stageArtifacts(stage) {
-        if (importRecord?.root_deleted_at && stage.stage === "index") return [];
+        if (!document.has_book && stage.stage === "index") return [];
         return Array.isArray(stage.result?.artifacts) ? stage.result.artifacts : [];
     }
 
@@ -547,7 +547,7 @@
                 {m.admin_import_partial_badge()}
             </span>
         {/if}
-        {#if importRecord.root_deleted_at}
+        {#if importRecord.root_deleted_at && !document.has_book}
             <span class="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-700">
                 {m.admin_imports_deleted()}
             </span>
@@ -595,7 +595,7 @@
         </dt>
         <dd class="mt-0.5 flex flex-wrap items-baseline gap-2 text-xs text-gray-800">
             <code class="font-mono text-[11px]">{importRecord.root_nanoid}</code>
-            {#if document.has_book && !importRecord.root_deleted_at}
+            {#if document.has_book}
                 <a
                     class="text-blue-700 no-underline hover:underline"
                     href={`/documents/${importRecord.root_nanoid}/`}
@@ -963,7 +963,7 @@
             </div>
         {/if}
 
-        {#if document.has_book && importRecord.root_nanoid && !importRecord.root_deleted_at}
+        {#if document.has_book && importRecord.root_nanoid}
             <div class="border-t border-gray-200 pt-3">
                 <h3 class="text-sm font-bold text-red-800">{m.admin_import_action_delete_title()}</h3>
                 <p class="mt-1 text-xs text-gray-600">{m.admin_import_action_delete_hint()}</p>

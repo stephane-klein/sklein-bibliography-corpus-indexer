@@ -606,7 +606,9 @@ from the sources bucket. It then calls the stored function
 row, walks the rooted subtree, deletes the subtree nodes (cascading chunks and
 source links), deletes the `content_node_source_files` rows and stores
 `imports.root_deleted_at`. Import history, stages, tasks, cost entries and cache
-prefixes remain, and the same source SHA-256 can be imported again.
+prefixes remain, and the same source SHA-256 can be imported again. When the
+index stage succeeds again after a rerun, `complete_import_stage_and_enqueue_next`
+clears `root_deleted_at` so the import stops showing as deleted.
 
 ## Admin web interface
 

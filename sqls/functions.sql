@@ -5641,6 +5641,13 @@ BEGIN
            updated_at = v_now
      WHERE id = v_stage.id;
 
+    IF _stage = 'index' THEN
+        UPDATE imports
+           SET root_deleted_at = NULL
+         WHERE id = _import_id
+           AND root_deleted_at IS NOT NULL;
+    END IF;
+
     IF _stage = 'metadata' THEN
         UPDATE imports
            SET title = COALESCE(_title, title),
@@ -5700,7 +5707,7 @@ $$;
 COMMENT ON FUNCTION complete_import_stage_and_enqueue_next(
     BIGINT, TEXT, TEXT, TEXT, JSONB, TEXT[], TEXT, TEXT, TEXT, TEXT
 )
-    IS 'Marks a running import stage succeeded with its cache key, artifact prefix and result JSONB. For the metadata stage it stores title, title_slug, root_slug and slug_conflict_root_nanoid, clears slug_confirmed_at, and sets the import waiting_confirmation when a conflict exists. Otherwise it calls schedule_next_import_stage in the same transaction. When the completed index stage makes the import succeed, it also inserts a bm25.reindex job and stores its id on the stage result. Returns the scheduling JSONB summary with ok and stage.';
+    IS 'Marks a running import stage succeeded with its cache key, artifact prefix and result JSONB. For the metadata stage it stores title, title_slug, root_slug and slug_conflict_root_nanoid, clears slug_confirmed_at, and sets the import waiting_confirmation when a conflict exists. Otherwise it calls schedule_next_import_stage in the same transaction. When the completed index stage makes the import succeed, it also clears imports.root_deleted_at, inserts a bm25.reindex job and stores its id on the stage result. Returns the scheduling JSONB summary with ok and stage.';
 
 -- Marks one stage failed and records the failure on the import. The job queue
 -- retries the job according to its attempts and backoff; start_import_stage

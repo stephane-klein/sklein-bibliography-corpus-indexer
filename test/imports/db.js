@@ -1540,6 +1540,60 @@ test("completing the index stage enqueues one BM25 reindex job", { skip: !hasDat
     });
 });
 
+test(
+    "completing the index stage clears root_deleted_at after a rerun recreates the book",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "reindex-after-delete");
+            const created = await createImport(tx, { ownerUserId, sha: sourceSha("reindex-after-delete") });
+            const rootSlug = `${created.root_nanoid}-reindex-after-delete`;
+
+            await tx`
+            INSERT INTO hierarchical_content_nodes (
+                nanoid,
+                slug,
+                depth,
+                position,
+                title,
+                markdown_source_file_estimate_token_count,
+                owner_user_id
+            )
+            VALUES (
+                ${created.root_nanoid},
+                ${rootSlug},
+                0,
+                0,
+                'Reindex After Delete',
+                0,
+                ${ownerUserId}
+            )
+        `;
+            await tx`
+            UPDATE imports
+               SET root_deleted_at = now()
+             WHERE id = ${created.id}::bigint
+        `;
+
+            await startStage(tx, created.id, "index");
+            await completeStage(tx, created.id, "index", { handledStages: null });
+
+            const [importRow] = await tx`
+            SELECT root_deleted_at
+              FROM imports
+             WHERE id = ${created.id}::bigint
+        `;
+            const [pageRow] = await tx.unsafe(`SELECT get_import_page_data(_import_id => $1::bigint) AS data`, [
+                created.id,
+            ]);
+
+            assert.equal(importRow.root_deleted_at, null);
+            assert.equal(pageRow.data.has_book, true);
+            assert.equal(pageRow.data.import.root_deleted_at, null);
+        });
+    },
+);
+
 test("delete_imported_book removes the subtree and source rows and keeps history", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const ownerUserId = await createUser(tx, "delete-book");

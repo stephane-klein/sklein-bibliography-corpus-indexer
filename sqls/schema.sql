@@ -1580,7 +1580,7 @@ COMMENT ON COLUMN imports.slug_conflict_root_nanoid IS
 COMMENT ON COLUMN imports.slug_confirmed_at IS
     'When the admin confirmed that the readable slug conflict may continue; NULL after metadata until confirmed.';
 COMMENT ON COLUMN imports.root_deleted_at IS
-    'When the imported book was deleted; the import, its stages and its cache remain as history.';
+    'When the imported book was deleted; cleared when the index stage recreates the book. The import, its stages and its cache remain as history.';
 COMMENT ON COLUMN imports.last_error IS
     'Last failure message of the import, truncated to 2000 characters.';
 COMMENT ON COLUMN imports.requested_at IS
