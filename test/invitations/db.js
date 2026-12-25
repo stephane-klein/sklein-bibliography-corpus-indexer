@@ -147,12 +147,14 @@ test("an unlimited inviter can grant unlimited", { skip: !hasDatabase }, async (
 test("accepting an invitation creates the account with the granted quota once", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const inviterId = await createUser(tx, { quota: 5 });
-        const invitation = await createInvitation(tx, inviterId, { email: "bob@example.com", granted: 2 });
+        const inviteeEmail = `${generateId()}@example.com`;
+        const otherEmail = `${generateId()}@example.com`;
+        const invitation = await createInvitation(tx, inviterId, { email: inviteeEmail, granted: 2 });
 
-        const mismatch = await acceptInvitation(tx, invitation.invitation.token, { email: "eve@example.com" });
+        const mismatch = await acceptInvitation(tx, invitation.invitation.token, { email: otherEmail });
         assert.equal(mismatch.data.reason, "email_mismatch");
 
-        const accepted = await acceptInvitation(tx, invitation.invitation.token, { email: "bob@example.com" });
+        const accepted = await acceptInvitation(tx, invitation.invitation.token, { email: inviteeEmail });
         assert.equal(accepted.data.ok, true);
 
         const [user] = await tx`
@@ -160,11 +162,11 @@ test("accepting an invitation creates the account with the granted quota once", 
             FROM users
             WHERE id = ${accepted.userId}
         `;
-        assert.equal(user.email, "bob@example.com");
+        assert.equal(user.email, inviteeEmail);
         assert.equal(user.invitation_quota, 2);
         assert.equal(user.consent_welcome_completed_at, null);
 
-        const again = await acceptInvitation(tx, invitation.invitation.token, { email: "bob@example.com" });
+        const again = await acceptInvitation(tx, invitation.invitation.token, { email: inviteeEmail });
         assert.equal(again.data.reason, "accepted");
     });
 });
