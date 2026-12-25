@@ -21,7 +21,7 @@ COPY . .
 RUN pnpm build
 
 # ─────────────────────────────────────────────────────
-FROM ghcr.io/betterleaks/betterleaks:v2.0.2 AS betterleaks
+FROM ghcr.io/betterleaks/betterleaks:v2.0.3 AS betterleaks
 
 FROM node:26-slim
 
