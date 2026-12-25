@@ -15,8 +15,14 @@ instances of `sklein-bibliography-corpus-indexer`.
   apply, in particular the announce-and-wait rule for `deploy` and `destroy`.
 - The remote repository is the source of truth. The local copy is not a backup.
   Do not run `git clean -ffdx` in the source repository.
-- Run a task of an instance with `mise -C instances/<domain> run <task>`. The
-  instance has its own `mise.toml` and `fnox.toml`.
+- The root `mise.toml` declares this directory as a monorepo with
+  `config_roots = ["instances/*"]`. From the source repository root, list the
+  tasks with `mise tasks --all` and run an instance task with
+  `mise //instances/<domain>:<task>`. From inside an instance, a bare task name
+  such as `mise run deploy` resolves to the instance task; a task of the source
+  repository needs its `//:` path. The instance has its own `mise.toml` and
+  `fnox.toml`; the source configuration is still inherited and the instance
+  overrides tools and environment variables of the same name.
 - `instances/` is local to the current working copy. Other Jujutsu workspaces
   need their own clone, or a symlink to a shared clone.
 - `ripgrep` ignores the instances through `instances/.gitignore`. The
