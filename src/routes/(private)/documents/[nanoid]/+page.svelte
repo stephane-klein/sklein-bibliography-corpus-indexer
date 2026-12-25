@@ -506,14 +506,13 @@
             <form
                 method="POST"
                 action="?/setVerification"
-                use:enhance={() =>
-                    async ({ result, update }) => {
-                        await update({ reset: false });
+                {@attach enhance(() => async ({ result, update }) => {
+                    await update({ reset: false });
 
-                        if (result.type !== "success" && verifiedCheckbox) {
-                            verifiedCheckbox.checked = data.contentNode.verified;
-                        }
-                    }}
+                    if (result.type !== "success" && verifiedCheckbox) {
+                        verifiedCheckbox.checked = data.contentNode.verified;
+                    }
+                })}
             >
                 <label
                     class="inline-flex cursor-pointer items-center gap-2 text-sm text-gray-700"

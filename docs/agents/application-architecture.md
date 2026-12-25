@@ -47,12 +47,10 @@ it does not fetch the page data through the public API.
 ## Forms
 
 A `<form method="POST" action="?/actionName">` that changes data on the current
-page uses `use:enhance` from `$app/forms`. Without it, the browser sends a native
-POST and reloads the whole page. SvelteKit's client router intercepts only GET
-forms; a POST form is enhanced only when the form uses `use:enhance`.
-
-With SvelteKit 3.5.3, write `use:enhance`. The attachment form
-`{@attach enhance()}` requires SvelteKit 3.7.
+page uses the `enhance()` attachment from `$app/forms`: `{@attach enhance()}`.
+Without it, the browser sends a native POST and reloads the whole page.
+SvelteKit's client router intercepts only GET forms; a POST form is enhanced
+only when it attaches `enhance()`.
 
 An inline control that submits on change, such as a checkbox, calls
 `event.currentTarget.form.requestSubmit()` from `onchange`. The enhanced submit
@@ -67,7 +65,7 @@ reload the document on purpose.
 
 Some pages need data that changes while the page is open. For those pages I accept
 SvelteKit remote functions, even though the feature is experimental in SvelteKit
-3.5.3. I enable it with `experimental.remoteFunctions` in `vite.config.js`,
+3.7. I enable it with `experimental.remoteFunctions` in `vite.config.js`,
 together with `compilerOptions.experimental.async`.
 
 A live table uses `query.live`. The remote function lives next to its page in

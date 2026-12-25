@@ -68,10 +68,7 @@
         </p>
         <div class="decile-bars">
             {#each groups as group, index (group.rank)}
-                <div
-                    class:top={index === 0}
-                    class="decile-bar"
-                >
+                <div class={["decile-bar", { top: index === 0 }]}>
                     <span class="decile-value">{shares[index]} %</span>
                     <div
                         class="decile-column"

@@ -155,7 +155,7 @@
         {#snippet tooltip()}
             <Tooltip.Root>
                 {#snippet children({ data })}
-                    {@const point = pointByDay.get(data.day)}
+                    {const point = $derived(pointByDay.get(data.day))}
                     {#if point}
                         <Tooltip.Header>{point.headerLabel}</Tooltip.Header>
                         <Tooltip.List>

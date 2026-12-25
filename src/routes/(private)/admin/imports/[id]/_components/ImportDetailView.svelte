@@ -294,7 +294,7 @@
 {#snippet taskTree(tasks)}
     <ul class="ml-3 mt-1 flex list-none flex-col gap-1 border-l border-gray-200 pl-3">
         {#each tasks as task (task.id)}
-            {@const taskDuration = taskDurationText(task)}
+            {const taskDuration = $derived(taskDurationText(task))}
             <li>
                 <div class="flex flex-wrap items-baseline gap-2">
                     <span
@@ -381,10 +381,10 @@
             </thead>
             <tbody>
                 {#each markdownCleanRows(tasks) as row (row.task.id)}
-                    {@const metrics = taskMetrics(row.task)}
-                    {@const duration = taskDurationText(row.task)}
-                    {@const hasChildren = (row.task.children?.length ?? 0) > 0}
-                    {@const collapsed = collapsedTaskIds.includes(row.task.id)}
+                    {const metrics = $derived(taskMetrics(row.task))}
+                    {const duration = $derived(taskDurationText(row.task))}
+                    {const hasChildren = $derived((row.task.children?.length ?? 0) > 0)}
+                    {const collapsed = $derived(collapsedTaskIds.includes(row.task.id))}
                     <tr class={row.depth > 0 ? "bg-gray-50" : ""}>
                         <td class="border-b border-gray-100 px-2 py-1.5 align-middle whitespace-nowrap">
                             <span
@@ -1065,11 +1065,12 @@
     </h2>
     <ol class="flex list-none flex-col gap-2.5 p-0">
         {#each document.stages as stage (stage.id)}
-            {@const artifacts = stageArtifacts(stage)}
-            {@const duration = stageDurationText(stage)}
-            {@const durationInProgress = stageDurationInProgress(stage)}
-            {@const markdownTaskTotals =
-                stage.stage === "markdown_clean" ? markdownCleanTotals(stage.tasks ?? []) : null}
+            {const artifacts = $derived(stageArtifacts(stage))}
+            {const duration = $derived(stageDurationText(stage))}
+            {const durationInProgress = $derived(stageDurationInProgress(stage))}
+            {const markdownTaskTotals = $derived(
+                stage.stage === "markdown_clean" ? markdownCleanTotals(stage.tasks ?? []) : null,
+            )}
             <li class="rounded-sm border border-gray-200 bg-white px-3 py-2.5">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 class="text-sm font-bold text-gray-900">
@@ -1159,8 +1160,8 @@
                         </h4>
                         <ul class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                             {#each artifacts as artifact (artifact)}
-                                {@const downloadHref = artifactHref(stage.stage, artifact)}
-                                {@const previewHref = artifactPreviewHref(stage.stage, artifact)}
+                                {const downloadHref = $derived(artifactHref(stage.stage, artifact))}
+                                {const previewHref = $derived(artifactPreviewHref(stage.stage, artifact))}
                                 {#if previewHref}
                                     <li>
                                         <a

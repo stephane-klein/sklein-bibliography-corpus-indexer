@@ -161,8 +161,7 @@
                     <a
                         href="/my/profile"
                         bind:this={triggerEl}
-                        class="account-menu-link"
-                        class:is-current={inAccountArea}
+                        class={["account-menu-link", { "is-current": inAccountArea }]}
                         aria-current={inAccountArea ? "true" : undefined}
                         aria-controls="account-menu"
                         aria-expanded={menuOpen}

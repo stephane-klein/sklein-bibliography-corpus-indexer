@@ -349,8 +349,7 @@
         >
             {#each items as item, index (item.id)}
                 <span
-                    class="page-toc__dot"
-                    class:is-active={index === activeIndex}
+                    class={["page-toc__dot", { "is-active": index === activeIndex }]}
                     style:top={`${positions[index] ?? 0}px`}
                 ></span>
             {/each}
@@ -369,10 +368,13 @@
             <div class="page-toc__items">
                 {#each items as item, index (item.id)}
                     <a
-                        class="page-toc__item page-toc__item--level-{item.level}"
+                        class={[
+                            "page-toc__item",
+                            `page-toc__item--level-${item.level}`,
+                            { "is-active": index === activeIndex },
+                        ]}
                         style:top={`${positions[index] ?? 0}px`}
                         href="#{item.id}"
-                        class:is-active={index === activeIndex}
                         aria-current={index === activeIndex ? "location" : undefined}
                         onclick={(event) => handleClick(event, item)}
                     >

@@ -4,8 +4,7 @@
 
 <main class="page px-5 pt-7 pb-16">
     <article
-        class="page-body markdown-prose"
-        class:page-body-wide={wide}
+        class={["page-body markdown-prose", { "page-body-wide": wide }]}
         style:max-width={wide ? "68rem" : null}
         {lang}
     >

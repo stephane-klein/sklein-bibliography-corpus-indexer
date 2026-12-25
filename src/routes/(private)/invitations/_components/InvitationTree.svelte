@@ -59,13 +59,10 @@
 </script>
 
 {#snippet treeNode(node)}
-    {@const parts = noteParts(node)}
+    {const parts = $derived(noteParts(node))}
     <li class="tree-item">
         <div class="tree-line">
-            <span
-                class="tree-name"
-                class:tree-name-me={node.kind === "me"}
-            >
+            <span class={["tree-name", { "tree-name-me": node.kind === "me" }]}>
                 {node.label}
             </span>
 

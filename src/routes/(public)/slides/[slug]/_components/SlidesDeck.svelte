@@ -380,9 +380,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <main
-    class="slides-deck"
-    class:is-fullscreen={isFullscreen}
-    class:controls-hidden={isFullscreen && !controlsVisible}
+    class={["slides-deck", { "is-fullscreen": isFullscreen, "controls-hidden": isFullscreen && !controlsVisible }]}
     bind:this={deck}
     tabindex="-1"
     {lang}
@@ -449,8 +447,7 @@
         >
             {#key index}
                 <article
-                    class="slides-slide markdown-prose"
-                    class:is-centered={current.centered}
+                    class={["slides-slide markdown-prose", { "is-centered": current.centered }]}
                     role="group"
                     aria-roledescription="slide"
                     aria-label={m.slides_position({ position: index + 1, total: count })}

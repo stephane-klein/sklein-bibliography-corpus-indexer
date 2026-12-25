@@ -60,6 +60,9 @@ export default [
         languageOptions: baseLanguageOptions,
         rules: {
             ...baseRules,
+            // Prettier removes the trailing semicolon from `{const ...}` tags,
+            // so the semi rule conflicts with the formatter on Svelte files.
+            semi: "off",
             "svelte/no-navigation-without-resolve": "off",
         },
     },

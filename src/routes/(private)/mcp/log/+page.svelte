@@ -369,8 +369,10 @@
                             <dt>{m.mcp_log_col_query()}</dt>
                             <dd>
                                 <pre
-                                    class="mcp-log-query"
-                                    class:natural={row.tool_name === "semanticSearch"}>{row.query}</pre>
+                                    class={[
+                                        "mcp-log-query",
+                                        { natural: row.tool_name === "semanticSearch" },
+                                    ]}>{row.query}</pre>
                             </dd>
 
                             <dt>{m.mcp_log_col_arguments()}</dt>

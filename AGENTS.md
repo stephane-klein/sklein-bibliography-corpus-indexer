@@ -128,7 +128,7 @@ These files are marked with comments (`-- Example`) at the top. Replace or remov
 ## SvelteKit
 
 This project uses **SvelteKit 3** with `@sveltejs/adapter-node` for SSR.
-Form actions that keep the page in place use `use:enhance`; see
+Form actions that keep the page in place use the `enhance()` attachment; see
 [`docs/agents/application-architecture.md`](docs/agents/application-architecture.md#forms).
 
 ### Standalone endpoints and authentication

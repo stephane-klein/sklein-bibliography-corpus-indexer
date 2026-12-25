@@ -38,14 +38,13 @@
     action={formAction}
     class="border-l-[3px] border-blue-600 bg-blue-50 px-3 py-2.5"
     onkeydown={handleKeydown}
-    use:enhance={() =>
-        async ({ result, update }) => {
-            await update();
+    {@attach enhance(() => async ({ result, update }) => {
+        await update();
 
-            if (result.type === "success") {
-                onclose();
-            }
-        }}
+        if (result.type === "success") {
+            onclose();
+        }
+    })}
 >
     <input
         type="hidden"

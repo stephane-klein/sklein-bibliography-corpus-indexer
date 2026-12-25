@@ -130,7 +130,7 @@
         <form
             method="POST"
             action="?/validate"
-            use:enhance
+            {@attach enhance()}
             class="mt-3"
         >
             <input
