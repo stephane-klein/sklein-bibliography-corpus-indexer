@@ -2,9 +2,10 @@
     import { goto } from "$app/navigation";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { m } from "#lib/paraglide/messages.js";
-    import { formatDate } from "#lib/shared/format-date.js";
+    import { formatDateTime } from "#lib/shared/format-date.js";
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { formatFileSize } from "#lib/shared/format-file-size.js";
+    import { formatRelativeTime } from "#lib/shared/format-relative-time.js";
     import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
     import { getImports } from "./_components/imports.remote.js";
     import {
@@ -35,6 +36,15 @@
     let uploadedBytes = $state(0);
     let uploadTotal = $state(0);
     let uploadPercentValue = $state(0);
+    let now = $state(Date.now());
+
+    $effect(() => {
+        const timer = setInterval(() => {
+            now = Date.now();
+        }, 30_000);
+
+        return () => clearInterval(timer);
+    });
 
     const STATE_KEYS = {
         pending: "admin_imports_state_pending",
@@ -80,6 +90,12 @@
 
     function durationInProgress(item) {
         return item.state === "running" && !item.finished_at;
+    }
+
+    function lastActivityText(item) {
+        return formatRelativeTime(item.last_activity_at, locale, now, {
+            justNow: m.admin_imports_last_activity_just_now(),
+        });
     }
 
     function partialLimitsText(item) {
@@ -563,7 +579,7 @@
                                 class="w-32 border-b border-gray-300 pb-1.5 pr-2 text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"
                                 scope="col"
                             >
-                                {m.admin_imports_column_created()}
+                                {m.admin_imports_column_last_activity()}
                             </th>
                         </tr>
                     </thead>
@@ -631,7 +647,13 @@
                                     {/if}
                                 </td>
                                 <td class="border-b border-gray-200 py-2.5 pr-2 text-xs text-gray-600">
-                                    {formatDate(item.created_at, locale)}
+                                    <time
+                                        class="whitespace-nowrap"
+                                        datetime={item.last_activity_at}
+                                        title={formatDateTime(item.last_activity_at, locale)}
+                                    >
+                                        {lastActivityText(item)}
+                                    </time>
                                 </td>
                             </tr>
                         {/each}

@@ -948,7 +948,8 @@ export function GET() {
             "/api/v1/admin/imports": {
                 get: {
                     summary: "List imports (admin)",
-                    description: "Returns one page of imports ordered newest first, with their stage progress.",
+                    description:
+                        "Returns one page of imports ordered by latest activity first, with their stage progress.",
                     security: [{ adminBearer: [] }],
                     parameters: [
                         {
@@ -1920,6 +1921,7 @@ export function GET() {
                         last_error: { type: "string", nullable: true },
                         requested_at: { type: "string", format: "date-time" },
                         created_at: { type: "string", format: "date-time" },
+                        last_activity_at: { type: "string", format: "date-time" },
                         started_at: { type: "string", format: "date-time", nullable: true },
                         finished_at: { type: "string", format: "date-time", nullable: true },
                         stages_done: { type: "integer", example: 1 },

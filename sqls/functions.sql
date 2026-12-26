@@ -6902,7 +6902,8 @@ $$;
 COMMENT ON FUNCTION delete_imported_book(TEXT)
     IS 'Deletes the root content node named by _nanoid and its descendants (chunks and source links via cascade), deletes content_node_source_files rows of the root slug and marks imports.root_deleted_at. Keeps the import, import_stages, import_tasks, cache artifacts and cost entries. Refuses while any import job is active, a stage is running or the import is running. Returns JSONB {ok:true, nanoid, root_slug, import_id, deleted_nodes, deleted_chunks, deleted_source_files, deleted_at} or {ok:false, reason}.';
 
--- Returns one page of imports as a JSONB document with total and imports.
+-- Returns one page of imports as a JSONB document with total and imports,
+-- ordered by latest activity first.
 CREATE OR REPLACE FUNCTION get_imports_page_data(
     _limit INT DEFAULT 50,
     _offset INT DEFAULT 0
@@ -6937,16 +6938,24 @@ AS $$
             i.started_at,
             i.finished_at,
             stats.stages_done,
-            stats.stages_total
+            stats.stages_total,
+            GREATEST(i.updated_at, stats.stages_updated_at, task_stats.tasks_updated_at) AS last_activity_at
         FROM imports i
         LEFT JOIN LATERAL (
             SELECT
                 count(*) FILTER (WHERE s.state IN ('succeeded', 'skipped'))::int AS stages_done,
-                count(*)::int AS stages_total
+                count(*)::int AS stages_total,
+                max(s.updated_at) AS stages_updated_at
             FROM import_stages s
             WHERE s.import_id = i.id
         ) stats ON true
-        ORDER BY i.created_at DESC, i.id DESC
+        LEFT JOIN LATERAL (
+            SELECT max(task.updated_at) AS tasks_updated_at
+            FROM import_stages s
+            JOIN import_tasks task ON task.stage_id = s.id
+            WHERE s.import_id = i.id
+        ) task_stats ON true
+        ORDER BY last_activity_at DESC, i.id DESC
         LIMIT GREATEST(1, LEAST(COALESCE(_limit, 50), 100))
         OFFSET GREATEST(COALESCE(_offset, 0), 0)
     ),
@@ -6987,6 +6996,7 @@ AS $$
                     'last_error', p.last_error,
                     'requested_at', to_char(p.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                     'created_at', to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'last_activity_at', to_char(p.last_activity_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                     'started_at', CASE
                         WHEN p.started_at IS NULL THEN NULL
                         ELSE to_char(p.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
@@ -6998,7 +7008,7 @@ AS $$
                     'stages_done', p.stages_done,
                     'stages_total', p.stages_total
                 )
-                ORDER BY p.created_at DESC, p.id DESC
+                ORDER BY p.last_activity_at DESC, p.id DESC
             )
             FROM page p
         ), '[]'::jsonb)
@@ -7006,7 +7016,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_imports_page_data(INT, INT)
-    IS 'Returns one page of imports as a JSONB document: total and imports ordered newest first. Each import summary contains integer ids as text, ISO 8601 UTC dates, source metadata, root identity, state, options, pause/conflict fields, last_error and stage progress counts. Limit is clamped to 1..100 and offset to >= 0.';
+    IS 'Returns one page of imports as a JSONB document: total and imports ordered by latest activity first. last_activity_at is the latest of imports.updated_at, the import stages updated_at and the import tasks updated_at. Each import summary contains integer ids as text, ISO 8601 UTC dates, source metadata, root identity, state, options, pause/conflict fields, last_error and stage progress counts. Limit is clamped to 1..100 and offset to >= 0.';
 
 DROP FUNCTION IF EXISTS get_import_task_json(BIGINT);
 

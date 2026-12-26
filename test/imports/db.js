@@ -1319,6 +1319,7 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         assert.equal(found.max_chunks_per_document, 2);
         assert.match(found.created_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
         assert.match(found.requested_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+        assert.match(found.last_activity_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 
         const [detailRow] = await tx.unsafe(
             `SELECT get_import_page_data(
@@ -1350,6 +1351,80 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         assert.equal(missing.data, null);
     });
 });
+
+test(
+    "imports list is ordered by latest activity across imports, stages and tasks",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "activity-order");
+            const importOnly = await createImport(tx, { ownerUserId, sha: sourceSha("activity-import") });
+            const stageOnly = await createImport(tx, { ownerUserId, sha: sourceSha("activity-stage") });
+            const taskOnly = await createImport(tx, { ownerUserId, sha: sourceSha("activity-task") });
+            const idle = await createImport(tx, { ownerUserId, sha: sourceSha("activity-idle") });
+            const taskStageId = await stageId(tx, taskOnly.id, "markdown");
+            await beginTask(tx, taskStageId, 0, "markdown/01-intro.md");
+
+            const importIds = [idle.id, importOnly.id, stageOnly.id, taskOnly.id];
+
+            await tx.unsafe("SET LOCAL session_replication_role = replica");
+            await tx`
+            UPDATE imports
+               SET updated_at = '2020-01-01T00:00:00Z'::timestamptz
+             WHERE id = ANY(${importIds}::bigint[])
+        `;
+            await tx`
+            UPDATE import_stages
+               SET updated_at = '2020-01-01T00:00:00Z'::timestamptz
+             WHERE import_id = ANY(${importIds}::bigint[])
+        `;
+            await tx`
+            UPDATE import_tasks task
+               SET updated_at = '2020-01-01T00:00:00Z'::timestamptz
+              FROM import_stages stage
+             WHERE task.stage_id = stage.id
+               AND stage.import_id = ANY(${importIds}::bigint[])
+        `;
+            await tx`
+            UPDATE imports
+               SET updated_at = '2020-01-02T00:00:00Z'::timestamptz
+             WHERE id = ${importOnly.id}::bigint
+        `;
+            await tx`
+            UPDATE import_stages
+               SET updated_at = '2020-01-03T00:00:00Z'::timestamptz
+             WHERE import_id = ${stageOnly.id}::bigint
+               AND stage = 'metadata'
+        `;
+            await tx`
+            UPDATE import_tasks
+               SET updated_at = '2020-01-04T00:00:00Z'::timestamptz
+             WHERE stage_id = ${taskStageId}::bigint
+               AND position = 0
+        `;
+            await tx.unsafe("SET LOCAL session_replication_role = origin");
+
+            const [listRow] = await tx.unsafe(
+                `SELECT get_imports_page_data(
+                _limit => $1::int,
+                _offset => $2::int
+            ) AS data`,
+                [100, 0],
+            );
+            const idSet = new Set(importIds);
+            const ordered = listRow.data.imports.filter((entry) => idSet.has(entry.id));
+
+            assert.deepEqual(
+                ordered.map((entry) => entry.id),
+                [taskOnly.id, stageOnly.id, importOnly.id, idle.id],
+            );
+            assert.deepEqual(
+                ordered.map((entry) => entry.last_activity_at),
+                ["2020-01-04T00:00:00Z", "2020-01-03T00:00:00Z", "2020-01-02T00:00:00Z", "2020-01-01T00:00:00Z"],
+            );
+        });
+    },
+);
 
 test("import tasks track one unit across begin, finish and retry", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
