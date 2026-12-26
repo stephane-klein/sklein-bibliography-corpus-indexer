@@ -3,6 +3,11 @@ import test from "node:test";
 
 import { POST as uploadPost } from "../../src/routes/(private)/admin/imports/upload/+server.js";
 import {
+    IMPORTS_PAGE_SIZE,
+    importsTotalPages,
+    parseImportsPage,
+} from "../../src/routes/(private)/admin/imports/_components/imports-page.js";
+import {
     MAX_UPLOAD_BYTES,
     parsePositiveIntegerOption,
     parseUploadBody,
@@ -11,6 +16,19 @@ import {
     uploadUrl,
     validateUploadCandidate,
 } from "../../src/routes/(private)/admin/imports/_components/upload.js";
+
+test("parses imports pagination and computes total pages", () => {
+    assert.equal(IMPORTS_PAGE_SIZE, 50);
+    assert.equal(parseImportsPage(null), 1);
+    assert.equal(parseImportsPage("2"), 2);
+    assert.equal(parseImportsPage("0"), 1);
+    assert.equal(parseImportsPage("-3"), 1);
+    assert.equal(parseImportsPage("abc"), 1);
+    assert.equal(importsTotalPages(0), 1);
+    assert.equal(importsTotalPages(50), 1);
+    assert.equal(importsTotalPages(51), 2);
+    assert.equal(importsTotalPages(128), 3);
+});
 
 test("validates the uploaded file name, size and content type", () => {
     assert.deepEqual(validateUploadCandidate({ name: "book.epub", size: 1200 }), {

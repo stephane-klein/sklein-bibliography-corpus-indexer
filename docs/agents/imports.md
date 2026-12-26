@@ -651,20 +651,21 @@ layout guard. Remote functions live in each page's `_components/*.remote.js`
 and also check `locals.user.is_admin === true`.
 
 - `/admin/imports/` uses `getImports` with `query.live` (five-second poll) over
-  `get_imports_page_data`. It lists the latest 50 imports ordered by latest
-  activity first. The activity date is the latest of the import, its stages and
-  its tasks `updated_at`. Each row shows state, stage progress, total duration
-  from `requested_at` to `finished_at` (or now while unfinished), the last
-  activity as a relative time with the full date and time in its title, and an
-  amber partial import label when a test limit is set.
-- The upload form sends the raw EPUB or PDF with `XMLHttpRequest` to
-  `POST /admin/imports/upload`, so the browser reports upload progress. The
-  route requires a signed-in administrator session and calls the same streaming
-  upload helper as the admin API. The server computes the SHA-256 while writing
-  the object. Duplicate SHA-256 content returns a structured `409` and the
-  temporary object is deleted. The signed-in administrator becomes the import
-  owner. The form has an amber administrator-only test mode box; enabling it
-  sends editable limits prefilled with 4 content documents and 2 chunks per
+  `get_imports_page_data`. It lists one page of 50 imports ordered by latest
+  activity first, with `?page=N` pagination and a `Nouvel import` button that
+  links to `/admin/imports/new/`. The activity date is the latest of the import,
+  its stages and its tasks `updated_at`. Each row shows state, stage progress,
+  total duration from `requested_at` to `finished_at` (or now while unfinished),
+  the last activity as a relative time with the full date and time in its title,
+  and an amber partial import label when a test limit is set.
+- `/admin/imports/new/` holds the upload form. It sends the raw EPUB or PDF with
+  `XMLHttpRequest` to `POST /admin/imports/upload`, so the browser reports upload
+  progress. The route requires a signed-in administrator session and calls the
+  same streaming upload helper as the admin API. The server computes the SHA-256
+  while writing the object. Duplicate SHA-256 content returns a structured `409`
+  and the temporary object is deleted. The signed-in administrator becomes the
+  import owner. The form has an amber administrator-only test mode box; enabling
+  it sends editable limits prefilled with 4 content documents and 2 chunks per
   document.
 - `/admin/imports/<id>/` uses `getImport` with `query.live` (five-second poll).
   Each tick calls `get_import_page_signature`; `get_import_page_data` runs and
