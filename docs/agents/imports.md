@@ -327,7 +327,12 @@ with `mistral-5-nano` by default, strict JSON schema output and
 The prompt lists entries in flat pre-order with ids `e0`, `e1`, and so on.
 Raw TOC entries without a title are ignored before the prompt and validation;
 children of an untitled container keep their place at the container's depth.
-The model can change only each entry's title and hierarchy depth. The code
+The model can change only each entry's title and hierarchy depth. The output
+token limit is the larger of 16 384 tokens and 300 tokens per entry, capped at
+65 536 tokens, so the reasoning budget does not consume the whole JSON output
+allowance. A truncated response (`finish_reason = length`) or an empty text is
+rejected with the finish reason, output tokens and token limit in the error.
+The code
 keeps the raw entry order and the original `slug`, `path` and `href` values,
 and rejects missing, duplicate, unknown or empty entries. Titles are whitespace
 normalized; every top-level entry gets depth 1 and a depth jump is capped at one

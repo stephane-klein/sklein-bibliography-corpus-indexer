@@ -5,8 +5,8 @@ export const TOC_REVIEW_SCHEMA_NAME = "toc_review";
 export const TOC_REVIEW_OPERATION = "toc_review";
 
 const MAX_OUTPUT_TOKENS = 65_536;
-const MIN_OUTPUT_TOKENS = 4_096;
-const OUTPUT_TOKENS_PER_ENTRY = 96;
+const MIN_OUTPUT_TOKENS = 16_384;
+const OUTPUT_TOKENS_PER_ENTRY = 300;
 
 const SYSTEM_PROMPT = dedent`
     You review the table of contents that was extracted automatically from a book (EPUB or PDF).
@@ -109,6 +109,18 @@ export function buildTocReviewPrompt({ bookTitle, toc }) {
             },
         ],
     };
+}
+
+export function isTruncatedTocReviewResponse(response) {
+    return response?.finish_reason === "length" || typeof response?.text !== "string" || response.text.trim() === "";
+}
+
+export function truncatedTocReviewError({ finishReason, outputTokens = 0, maxTokens }) {
+    const reason = finishReason === "length" ? "finish_reason=length" : `finish_reason=${finishReason ?? "unknown"}`;
+
+    return new Error(
+        `TOC review response is truncated or empty (${reason}, output_tokens=${outputTokens}, max_tokens=${maxTokens})`,
+    );
 }
 
 export function parseTocReviewJson(text) {

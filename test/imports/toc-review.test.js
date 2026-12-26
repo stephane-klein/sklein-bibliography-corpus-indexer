@@ -6,9 +6,11 @@ import {
     TOC_REVIEW_PROMPT_VERSION,
     TOC_REVIEW_SCHEMA_NAME,
     buildTocReviewPrompt,
+    isTruncatedTocReviewResponse,
     listTocEntries,
     parseTocReviewText,
     tocReviewStats,
+    truncatedTocReviewError,
     validateTocReviewOutput,
 } from "../../src/lib/server/imports/toc-review.js";
 
@@ -145,8 +147,39 @@ test("builds a strict JSON schema prompt without slugs or hrefs", () => {
     assert.equal(prompt.responseFormat.json_schema.strict, true);
     assert.deepEqual(prompt.responseFormat.json_schema.schema.required, ["entries"]);
     assert.equal(prompt.responseFormat.json_schema.schema.properties.entries.items.properties.depth.maximum, 6);
-    assert.ok(prompt.maxTokens >= 4096);
+    assert.equal(prompt.maxTokens, 16_384);
     assert.equal(TOC_REVIEW_PROMPT_VERSION, "toc-review-v1");
+});
+
+test("sizes the TOC review output cap to leave room for reasoning", () => {
+    const tocWithEntries = (count) =>
+        Array.from({ length: count }, (_, index) => ({
+            title: `Chapter ${index + 1}`,
+            href: `chapter-${index + 1}.xhtml`,
+        }));
+
+    assert.equal(buildTocReviewPrompt({ bookTitle: "Small", toc: tocWithEntries(10) }).maxTokens, 16_384);
+    assert.equal(buildTocReviewPrompt({ bookTitle: "Medium", toc: tocWithEntries(100) }).maxTokens, 30_000);
+    assert.equal(buildTocReviewPrompt({ bookTitle: "Large", toc: tocWithEntries(300) }).maxTokens, 65_536);
+});
+
+test("detects truncated or empty TOC review responses with diagnostic details", () => {
+    assert.equal(isTruncatedTocReviewResponse({ finish_reason: "length", text: "partial" }), true);
+    assert.equal(isTruncatedTocReviewResponse({ finish_reason: "stop", text: "" }), true);
+    assert.equal(isTruncatedTocReviewResponse({ finish_reason: "stop", text: "{}" }), false);
+
+    const truncated = truncatedTocReviewError({
+        finishReason: "length",
+        outputTokens: 16_384,
+        maxTokens: 16_384,
+    });
+    assert.match(
+        truncated.message,
+        /TOC review response is truncated or empty \(finish_reason=length, output_tokens=16384, max_tokens=16384\)/,
+    );
+
+    const empty = truncatedTocReviewError({ finishReason: "stop", outputTokens: 0, maxTokens: 16_384 });
+    assert.match(empty.message, /finish_reason=stop, output_tokens=0, max_tokens=16384/);
 });
 
 test("applies title and hierarchy changes while keeping identifiers and order", () => {

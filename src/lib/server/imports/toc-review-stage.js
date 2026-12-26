@@ -18,9 +18,11 @@ import {
     TOC_REVIEW_OPERATION,
     TOC_REVIEW_PROMPT_VERSION,
     buildTocReviewPrompt,
+    isTruncatedTocReviewResponse,
     listTocEntries,
     parseTocReviewJson,
     tocReviewStats,
+    truncatedTocReviewError,
     validateTocReviewOutput,
 } from "./toc-review.js";
 
@@ -188,6 +190,14 @@ async function resolveReviewedToc({
             stageId: stageRecord.id,
         },
     });
+    if (isTruncatedTocReviewResponse(result)) {
+        throw truncatedTocReviewError({
+            finishReason: result.finish_reason,
+            outputTokens: result.usage.output_tokens,
+            maxTokens: prompt.maxTokens,
+        });
+    }
+
     const parsedContent = parseTocReviewJson(result.text);
     const reviewedToc = validateTocReviewOutput(parsedContent, rawToc);
     const usage = {
