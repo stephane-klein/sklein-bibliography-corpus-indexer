@@ -1,5 +1,6 @@
 import dedent from "dedent";
 
+import { NonRetryableJobError } from "#lib/server/jobs/errors.js";
 import { wrapMarkdown } from "./markdown/html-to-markdown.js";
 
 export const MARKDOWN_CLEAN_PROMPT_VERSION = "markdown-clean-v1";
@@ -231,7 +232,7 @@ export function isTruncatedMarkdownCleanResponse(response) {
 export function truncatedMarkdownCleanError({ finishReason, outputTokens = 0, maxTokens }) {
     const reason = finishReason === "length" ? "finish_reason=length" : "empty text";
 
-    return new Error(
+    return new NonRetryableJobError(
         `Markdown clean response is truncated or empty (${reason}, output_tokens=${outputTokens}, max_tokens=${maxTokens})`,
     );
 }

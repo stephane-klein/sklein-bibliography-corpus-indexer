@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { logger } from "#lib/server/logger.js";
 import { onShutdown } from "#lib/server/lifecycle.js";
 import { captureRustrakException } from "#lib/server/rustrak.js";
+import { NonRetryableJobError } from "./errors.js";
 import { JOB_HANDLERS, JOB_RETRY_POLICIES } from "./handlers.js";
 import { queueForJobKind, resolveQueueConcurrencies } from "./queues.js";
 import { SCHEDULES } from "./schedules.js";
@@ -337,7 +338,8 @@ async function runJob(job, { workerId, heartbeatMs, activeJobs }) {
             logger.warn({ jobId: job.id }, "Job completion rejected; the claim was lost");
         }
     } catch (error) {
-        const retryAt = nextRetryAt(job.attempts, new Date(), JOB_RETRY_POLICIES[job.kind]);
+        const retryable = !(error instanceof NonRetryableJobError);
+        const retryAt = retryable ? nextRetryAt(job.attempts, new Date(), JOB_RETRY_POLICIES[job.kind]) : null;
 
         captureRustrakException(error, {
             tags: {
@@ -347,13 +349,19 @@ async function runJob(job, { workerId, heartbeatMs, activeJobs }) {
                 job_id: String(job.id),
                 queue: job.queue,
                 attempt: String(job.attempts),
-                retry_at: retryAt.toISOString(),
+                retryable: String(retryable),
+                ...(retryAt ? { retry_at: retryAt.toISOString() } : {}),
             },
         });
 
-        const failedState = await failJob(job.id, workerId, job.attempts, formatError(error), retryAt);
+        const failedState = retryable
+            ? await failJob(job.id, workerId, job.attempts, formatError(error), retryAt)
+            : await failJobPermanently(job.id, workerId, job.attempts, formatError(error));
 
-        logger.warn({ error, failedState, jobId: job.id }, "Job failed");
+        logger.warn(
+            { error, failedState, jobId: job.id, retryable },
+            retryable ? "Job failed" : "Job failed permanently",
+        );
     } finally {
         clearInterval(heartbeat);
         if (activeJobs.get(job.id) === active) activeJobs.delete(job.id);
@@ -396,6 +404,20 @@ async function failJob(jobId, workerId, attempts, errorMessage, retryAt) {
             _retry_at => $5::timestamptz
         ) AS state`,
         [jobId, workerId, attempts, errorMessage, retryAt],
+    );
+
+    return row?.state ?? null;
+}
+
+async function failJobPermanently(jobId, workerId, attempts, errorMessage) {
+    const [row] = await sql.unsafe(
+        `SELECT fail_job_permanently(
+            _id => $1::bigint,
+            _worker_id => $2::text,
+            _attempts => $3::int,
+            _error => $4::text
+        ) AS state`,
+        [jobId, workerId, attempts, errorMessage],
     );
 
     return row?.state ?? null;

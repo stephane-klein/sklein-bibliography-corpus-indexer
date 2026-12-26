@@ -13,6 +13,7 @@ import {
     truncatedTocReviewError,
     validateTocReviewOutput,
 } from "../../src/lib/server/imports/toc-review.js";
+import { NonRetryableJobError } from "../../src/lib/server/jobs/errors.js";
 
 const RAW_TOC = [
     {
@@ -173,12 +174,14 @@ test("detects truncated or empty TOC review responses with diagnostic details", 
         outputTokens: 16_384,
         maxTokens: 16_384,
     });
+    assert.ok(truncated instanceof NonRetryableJobError);
     assert.match(
         truncated.message,
         /TOC review response is truncated or empty \(finish_reason=length, output_tokens=16384, max_tokens=16384\)/,
     );
 
     const empty = truncatedTocReviewError({ finishReason: "stop", outputTokens: 0, maxTokens: 16_384 });
+    assert.ok(empty instanceof NonRetryableJobError);
     assert.match(empty.message, /finish_reason=stop, output_tokens=0, max_tokens=16384/);
 });
 

@@ -3786,6 +3786,46 @@ $$;
 COMMENT ON FUNCTION fail_job(bigint, text, integer, text, timestamp with time zone)
     IS 'Marks a running job failed; returns pending for a retry or failed when attempts are exhausted. Clears the transient payload on terminal failure.';
 
+-- Marks a running job failed immediately, without scheduling a retry. The
+-- worker uses it for deterministic errors that a new attempt cannot fix, such
+-- as a truncated LLM response.
+CREATE OR REPLACE FUNCTION fail_job_permanently(
+    _id bigint,
+    _worker_id text,
+    _attempts integer,
+    _error text
+) RETURNS text
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_job_id bigint;
+BEGIN
+    UPDATE jobs
+    SET state = 'failed',
+        last_error = left(_error, 2000),
+        locked_at = NULL,
+        locked_by = NULL,
+        finished_at = now(),
+        transient_payload = '{}'::jsonb
+    WHERE id = _id
+      AND state = 'running'
+      AND locked_by = _worker_id
+      AND attempts = _attempts
+    RETURNING id INTO v_job_id;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    PERFORM settle_job_batch_after_terminal(v_job_id);
+
+    RETURN 'failed';
+END;
+$$;
+
+COMMENT ON FUNCTION fail_job_permanently(bigint, text, integer, text)
+    IS 'Marks a running job failed without a retry, clears its transient payload and settles its job batch; returns failed, or no row when the worker no longer owns that attempt.';
+
 CREATE OR REPLACE FUNCTION heartbeat_job(
     _id bigint,
     _worker_id text

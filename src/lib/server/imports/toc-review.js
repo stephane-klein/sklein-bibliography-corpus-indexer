@@ -1,5 +1,7 @@
 import dedent from "dedent";
 
+import { NonRetryableJobError } from "#lib/server/jobs/errors.js";
+
 export const TOC_REVIEW_PROMPT_VERSION = "toc-review-v1";
 export const TOC_REVIEW_SCHEMA_NAME = "toc_review";
 export const TOC_REVIEW_OPERATION = "toc_review";
@@ -118,7 +120,7 @@ export function isTruncatedTocReviewResponse(response) {
 export function truncatedTocReviewError({ finishReason, outputTokens = 0, maxTokens }) {
     const reason = finishReason === "length" ? "finish_reason=length" : `finish_reason=${finishReason ?? "unknown"}`;
 
-    return new Error(
+    return new NonRetryableJobError(
         `TOC review response is truncated or empty (${reason}, output_tokens=${outputTokens}, max_tokens=${maxTokens})`,
     );
 }

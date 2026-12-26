@@ -23,6 +23,7 @@ import {
 } from "../../src/lib/server/imports/markdown-clean.js";
 import { selectMarkdownSource } from "../../src/lib/server/imports/markdown-source.js";
 import { buildMarkdownCleanTaskPlan } from "../../src/lib/server/imports/markdown-clean-stage.js";
+import { NonRetryableJobError } from "../../src/lib/server/jobs/errors.js";
 import { buildChatBody, buildLlmCacheKey, resolveLlmConfig } from "../../src/lib/server/llm.js";
 
 const RAW_DOCUMENT = `---
@@ -142,6 +143,7 @@ test("detects truncated or empty Mistral responses with an explicit error", () =
 
     const error = truncatedMarkdownCleanError({ finishReason: "length", outputTokens: 8192, maxTokens: 16384 });
 
+    assert.ok(error instanceof NonRetryableJobError);
     assert.match(error.message, /finish_reason=length/);
     assert.match(error.message, /output_tokens=8192/);
     assert.match(error.message, /max_tokens=16384/);

@@ -22,6 +22,7 @@ no pub/sub.
 | [`sqls/migrations/00063_import_stage_batches.sql`](../../sqls/migrations/00063_import_stage_batches.sql) | `import_stages.batch_id`                                |
 | [`sqls/functions.sql`](../../sqls/functions.sql)                                                         | SQL functions                                           |
 | [`src/lib/server/jobs/enqueue.js`](../../src/lib/server/jobs/enqueue.js)                                 | `enqueueJob`, the server-side enqueue function          |
+| [`src/lib/server/jobs/errors.js`](../../src/lib/server/jobs/errors.js)                                   | `NonRetryableJobError` for deterministic job failures   |
 | [`src/lib/server/jobs/batches.js`](../../src/lib/server/jobs/batches.js)                                 | `loadJobBatch` and `cancelJobBatch` helpers             |
 | [`src/lib/server/jobs/handlers.js`](../../src/lib/server/jobs/handlers.js)                               | `JOB_HANDLERS` and the example handler                  |
 | [`src/lib/server/jobs/queues.js`](../../src/lib/server/jobs/queues.js)                                   | Queue definitions, kind routing and concurrency         |
@@ -79,7 +80,9 @@ null `batch_id`. The generic design is in
    `succeeded` and settles the job batch. On failure, `fail_job` sets `pending`
    with a backoff delay and keeps `transient_payload` for the retry, or sets
    `failed` when `attempts >= max_attempts`, clears `transient_payload` and
-   settles the job batch.
+   settles the job batch. When the handler throws `NonRetryableJobError`, the
+   worker calls `fail_job_permanently` instead, so the job becomes `failed`
+   immediately with no retry date and settles its batch.
 6. `requeue_expired_jobs` runs at worker start and every minute. It releases rows
    whose heartbeat is older than the lock timeout. When attempts are exhausted,
    it marks the row `failed`, clears `transient_payload` and settles the job
@@ -87,6 +90,13 @@ null `batch_id`. The generic design is in
 
 `fail_job` receives the retry time from `nextRetryAt`: 30 seconds after the first
 failure, then 60, 120, and so on, capped at one hour.
+
+A `NonRetryableJobError` marks a deterministic failure that a new attempt cannot
+fix, such as an LLM response truncated at its output token limit. The worker
+does not compute a retry time for it. It sets the job `failed`, clears
+`transient_payload`, settles the job batch and tags the Rustrak event with
+`retryable=false`. Network errors, timeouts and provider server errors stay
+retryable.
 
 `stop_job` also clears `transient_payload` when an operator stops a job, because
 the stopped job is failed for good; it settles the job batch too.

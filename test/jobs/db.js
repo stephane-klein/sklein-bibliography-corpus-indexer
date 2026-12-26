@@ -306,6 +306,92 @@ test("complete_job rejects a stale attempt", { skip: !hasDatabase }, async () =>
     });
 });
 
+test("fail_job_permanently fails a running job before attempts are exhausted", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+
+        const [job] = await tx`
+            INSERT INTO jobs (
+                kind,
+                transient_payload,
+                max_attempts
+            )
+            VALUES (
+                'test.permanent',
+                '{"secret":"token"}'::jsonb,
+                5
+            )
+            RETURNING id
+        `;
+
+        const [claimed] = await tx.unsafe("SELECT * FROM claim_job(_worker_id => $1::text)", ["test-worker"]);
+        const [failed] = await tx.unsafe(
+            `SELECT fail_job_permanently(
+                _id => $1::bigint,
+                _worker_id => $2::text,
+                _attempts => $3::int,
+                _error => $4::text
+            ) AS state`,
+            [claimed.id, "test-worker", claimed.attempts, "truncated response"],
+        );
+
+        assert.equal(failed.state, "failed");
+
+        const [row] = await tx`
+            SELECT state, attempts, last_error, finished_at, locked_at, locked_by, transient_payload
+            FROM jobs
+            WHERE id = ${job.id}::bigint
+        `;
+
+        assert.equal(row.state, "failed");
+        assert.equal(row.attempts, 1);
+        assert.match(row.last_error, /truncated response/);
+        assert.notEqual(row.finished_at, null);
+        assert.equal(row.locked_at, null);
+        assert.equal(row.locked_by, null);
+        assert.deepEqual(row.transient_payload, {});
+    });
+});
+
+test("fail_job_permanently cancels pending batch siblings", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        await tx`DELETE FROM jobs`;
+        await tx`DELETE FROM job_batches`;
+
+        const batch = await enqueueTestBatch(tx, {
+            key: "test-permanent-batch",
+            payloads: [{ n: 1 }, { n: 2 }],
+        });
+        const failed = await claimTestJob(tx, "import", "worker-a");
+
+        await tx.unsafe(
+            `SELECT fail_job_permanently(
+                _id => $1::bigint,
+                _worker_id => $2::text,
+                _attempts => $3::int,
+                _error => $4::text
+            ) AS state`,
+            [failed.id, "worker-a", failed.attempts, "truncated response"],
+        );
+
+        const jobs = await tx`
+            SELECT state, last_error
+            FROM jobs
+            WHERE batch_id = ${batch.id}::bigint
+            ORDER BY id
+        `;
+
+        assert.equal(jobs[0].state, "failed");
+        assert.match(jobs[0].last_error, /truncated response/);
+        assert.equal(jobs[1].state, "failed");
+        assert.match(jobs[1].last_error, /cancelled because a batch sibling failed/);
+
+        const [after] = await tx.unsafe("SELECT get_job_batch(_batch_id => $1::bigint) AS data", [batch.id]);
+        assert.equal(after.data.state, "finalizing");
+        assert.equal(after.data.result.failed, 2);
+    });
+});
+
 test("stop_job marks a running job failed", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         await tx`DELETE FROM jobs`;

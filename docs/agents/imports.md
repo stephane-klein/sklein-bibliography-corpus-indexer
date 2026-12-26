@@ -332,6 +332,8 @@ token limit is the larger of 16 384 tokens and 300 tokens per entry, capped at
 65 536 tokens, so the reasoning budget does not consume the whole JSON output
 allowance. A truncated response (`finish_reason = length`) or an empty text is
 rejected with the finish reason, output tokens and token limit in the error.
+The error is non-retryable, so the worker marks the stage and job failed
+without repeating the paid call.
 The code
 keeps the raw entry order and the original `slug`, `path` and `href` values,
 and rejects missing, duplicate, unknown or empty entries. Titles are whitespace
@@ -506,7 +508,8 @@ maximum of 65536 tokens. When Mistral returns `finish_reason = length` or no
 text chunk, the stage retries once with the cap doubled (up to 65536). Each
 provider call records its cost. If the second response is still truncated or
 empty, the stage fails with an explicit error showing the finish reason,
-output tokens and cap.
+output tokens and cap. That error is non-retryable at the job level, so the
+worker does not repeat the paid call.
 
 LLM responses use the shared `cache/llm/...` cache and the same Mistral
 provider, model, `reasoning_effort` and JSON chunk parser as `toc_review`. The
