@@ -171,9 +171,32 @@ export const renderBookHtml = ({
     bodyColumn = null,
 }) => {
     const entries = flattenToc(toc);
+    const pagesByNumber = new Map(pages.map((page) => [page.page, page]));
+    const contentLinesOf = (page) => page.lines.filter((line) => !isArtifact(line) && /[\p{L}\p{N}]/u.test(line.text));
+    const pageHasContent = (page) => contentLinesOf(page).length > 0 || (imagesByPage.get(page.page)?.length ?? 0) > 0;
+    const resolveRenderPage = (entry) => {
+        const originalPageNumber = entryPage(entry);
+        const startPage = pagesByNumber.get(originalPageNumber);
+        if (!startPage) return originalPageNumber;
+
+        if (findHeadingBlock(contentLinesOf(startPage), entry.title, startPage.height, bodySize).count > 0) {
+            return originalPageNumber;
+        }
+
+        for (let pageNumber = originalPageNumber + 1; pageNumber <= pages.length; pageNumber += 1) {
+            const page = pagesByNumber.get(pageNumber);
+            if (!page) break;
+
+            const lines = contentLinesOf(page);
+            if (findHeadingBlock(lines, entry.title, page.height, bodySize).count > 0) return page.page;
+            if (pageHasContent(page)) break;
+        }
+
+        return originalPageNumber;
+    };
     const entriesByPage = new Map();
     for (const entry of entries) {
-        const page = entryPage(entry);
+        const page = resolveRenderPage(entry);
         if (!Number.isInteger(page)) continue;
         if (!entriesByPage.has(page)) entriesByPage.set(page, []);
         entriesByPage.get(page).push(entry);
@@ -222,6 +245,7 @@ export const renderBookHtml = ({
             page: line.page,
             y: line.y,
             size: line.size,
+            x0: line.x0,
             runs: runsOfLine(line),
             ended: line.text,
         };
@@ -238,15 +262,29 @@ export const renderBookHtml = ({
         );
     };
 
-    const appendParagraphLine = (line) => {
+    const appendParagraphLine = (line, nextLine) => {
         const pageChanged = line.page !== paragraph.page;
         const gap = paragraph.y - line.y;
         const gapLimit = sameLargeStyle(line)
             ? Math.max(bodySize, Math.max(paragraph.size, line.size)) * 1.7
             : bodySize * 1.7;
-        const startsNew = pageChanged
-            ? !TRAILING_HYPHEN.test(paragraph.ended) && SENTENCE_END.test(paragraph.ended)
-            : gap > gapLimit;
+        const nextStartsAtBodyLeft =
+            bodyColumn !== null &&
+            nextLine !== null &&
+            nextLine !== undefined &&
+            nextLine.x0 - bodyColumn.left <= bodySize * 0.5;
+        const indentedStart =
+            bodyColumn !== null &&
+            nextStartsAtBodyLeft &&
+            Math.abs(line.size - bodySize) <= bodySize * 0.2 &&
+            SENTENCE_END.test(paragraph.ended) &&
+            line.x0 - bodyColumn.left > bodySize * 0.7 &&
+            (paragraph.x0 ?? bodyColumn.left) - bodyColumn.left <= bodySize * 0.5;
+        const startsNew = indentedStart
+            ? true
+            : pageChanged
+              ? !TRAILING_HYPHEN.test(paragraph.ended) && SENTENCE_END.test(paragraph.ended)
+              : gap > gapLimit;
 
         if (startsNew) {
             pushParagraph();
@@ -257,6 +295,7 @@ export const renderBookHtml = ({
         paragraph.runs = appendLineRuns(paragraph.runs, line, paragraph.ended);
         paragraph.y = line.y;
         paragraph.size = line.size;
+        paragraph.x0 = line.x0;
         paragraph.page = line.page;
         paragraph.ended = line.text;
     };
@@ -320,7 +359,7 @@ export const renderBookHtml = ({
         special.y = line.y;
     };
 
-    const handleLine = (line, specialAllowed) => {
+    const handleLine = (line, specialAllowed, nextLine) => {
         if (line.footnoteDefinition) {
             pushParagraph();
             flushSpecial();
@@ -346,7 +385,7 @@ export const renderBookHtml = ({
         flushSpecial();
 
         if (paragraph) {
-            appendParagraphLine(line);
+            appendParagraphLine(line, nextLine);
         } else {
             startParagraph(line);
         }
@@ -369,14 +408,18 @@ export const renderBookHtml = ({
             inContents = false;
         }
 
+        const pageEntries = entriesByPage.get(page.page) ?? [];
+
         if (lines.length === 0) {
             pushParagraph();
             flushSpecial();
+            for (const anchor of new Set(pageEntries.map((entry) => anchorOf(entry)))) {
+                blocks.push({ type: "raw", html: `<span id="${escapeAttribute(anchor)}"></span>\n` });
+            }
             for (const image of pageImages) blocks.push({ type: "image", image });
             continue;
         }
 
-        const pageEntries = entriesByPage.get(page.page) ?? [];
         const specialAllowed = !inContents && !looksLikePrintedTable(page, isArtifact);
         const pageAnchor = `p${String(page.page).padStart(4, "0")}`;
         const consumedLineIndexes = new Set();
@@ -437,6 +480,18 @@ export const renderBookHtml = ({
             })),
         ].sort((left, right) => right.y - left.y || left.order - right.order);
 
+        const nextLineByLine = new Map();
+        let followingLine = null;
+        for (let index = elements.length - 1; index >= 0; index -= 1) {
+            const element = elements[index];
+            if (element.type === "line") {
+                nextLineByLine.set(element.line, followingLine);
+                followingLine = element.line;
+            } else {
+                followingLine = null;
+            }
+        }
+
         for (const element of elements) {
             if (element.type === "heading") {
                 pushParagraph();
@@ -447,7 +502,7 @@ export const renderBookHtml = ({
                 flushSpecial();
                 blocks.push({ type: "image", image: element.image });
             } else {
-                handleLine(element.line, specialAllowed);
+                handleLine(element.line, specialAllowed, nextLineByLine.get(element.line));
             }
         }
     }

@@ -80,23 +80,43 @@ const groupFlatOutline = (entries, pages, isArtifact, bodySize) => {
     return works.map((work) => (work.children.length > 0 ? work : { ...work, children: undefined }));
 };
 
+const pageHasContent = (page, isArtifact) =>
+    page.lines.some((line) => !isArtifact(line) && /[\p{L}\p{N}]/u.test(line.text));
+
+const resolveEntryPage = ({ entry, title, pages, isArtifact, bodySize }) => {
+    const startPage = Number.isInteger(entry.page) && entry.page > 0 ? pages[entry.page - 1] : null;
+    if (!startPage) return { page: null, block: { start: -1, count: 0 } };
+
+    const startLines = startPage.lines.filter((line) => !isArtifact(line));
+    const block = findHeadingBlock(startLines, title, startPage.height, bodySize);
+    if (block.count > 0) return { page: startPage, block };
+
+    for (let pageNumber = startPage.page + 1; pageNumber <= pages.length; pageNumber++) {
+        const page = pages[pageNumber - 1];
+        const lines = page.lines.filter((line) => !isArtifact(line));
+        const nextBlock = findHeadingBlock(lines, title, page.height, bodySize);
+        if (nextBlock.count > 0) return { page, block: nextBlock };
+        if (pageHasContent(page, isArtifact)) break;
+    }
+
+    return { page: startPage, block };
+};
+
 const buildToc = (entries, pages, isArtifact, bodySize, level = 1, blockIndexByPage = new Map()) => {
     const nodes = [];
     for (const entry of entries) {
         const title = cleanTitle(entry.title);
         if (!title || ARTIFACT_TITLE.test(title) || BACK_MATTER_TITLE.test(title)) continue;
 
-        const page = Number.isInteger(entry.page) && entry.page > 0 ? pages[entry.page - 1] : null;
+        const { page, block } = resolveEntryPage({ entry, title, pages, isArtifact, bodySize });
         let href = null;
         if (page) {
-            const lines = page.lines.filter((line) => !isArtifact(line));
-            const block = findHeadingBlock(lines, title, page.height, bodySize);
             if (block.count > 0) {
-                const index = (blockIndexByPage.get(entry.page) ?? 0) + 1;
-                blockIndexByPage.set(entry.page, index);
-                href = `book.xhtml#${pageAnchor(entry.page)}-b${index}`;
+                const index = (blockIndexByPage.get(page.page) ?? 0) + 1;
+                blockIndexByPage.set(page.page, index);
+                href = `book.xhtml#${pageAnchor(page.page)}-b${index}`;
             } else {
-                href = `book.xhtml#${pageAnchor(entry.page)}`;
+                href = `book.xhtml#${pageAnchor(page.page)}`;
             }
         }
 

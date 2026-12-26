@@ -7,8 +7,9 @@ import { convertBookToMarkdown } from "../../src/lib/server/imports/markdown/boo
 import { findStrokedBoxes } from "../../src/lib/server/imports/readers/pdf/boxes.js";
 import { extractPdfFootnotes } from "../../src/lib/server/imports/readers/pdf/footnotes.js";
 import { findHeadingBlock } from "../../src/lib/server/imports/readers/pdf/headings.js";
-import { extractPageLines } from "../../src/lib/server/imports/readers/pdf/lines.js";
+import { extractPageLines, measureBodyColumn } from "../../src/lib/server/imports/readers/pdf/lines.js";
 import { renderBookHtml } from "../../src/lib/server/imports/readers/pdf/render.js";
+import { outlineToToc } from "../../src/lib/server/imports/readers/pdf/toc.js";
 import { readPdfContent } from "../../src/lib/server/imports/readers/pdf/content.js";
 import { extractPdfMetadata, readPdfBook } from "../../src/lib/server/imports/readers/pdf/index.js";
 
@@ -362,4 +363,463 @@ test("joins wrapped lines of a large display title into one paragraph", () => {
 
     assert.equal((html.match(/<p>/g) ?? []).length, 1);
     assert.match(html, /<em><strong>1\) Une partie de la biologie est une sociologie qui s’ignore<\/strong><\/em>/);
+});
+
+const blankPageFixture = () => ({
+    page: 1,
+    height: 792,
+    lines: [],
+});
+
+test("moves an outline entry from a blank page to the page with its heading", () => {
+    const pages = [
+        blankPageFixture(),
+        {
+            page: 2,
+            height: 792,
+            lines: [
+                {
+                    text: "Introduction",
+                    y: 700,
+                    size: 30,
+                    allBold: false,
+                    centered: true,
+                    upper: false,
+                },
+            ],
+        },
+    ];
+
+    const result = outlineToToc({
+        outline: [{ title: "Introduction", page: 1 }],
+        pages,
+        isArtifact: () => false,
+        bodySize: 15,
+    });
+
+    assert.equal(result.toc[0].page, 2);
+    assert.equal(result.toc[0].href, "book.xhtml#p0002-b1");
+});
+
+test("keeps a section whose TOC anchor points to a blank page before its heading", () => {
+    const line = (text, y, size = 15, extra = {}) => ({
+        page: 2,
+        text,
+        runs: [{ text, italic: false, bold: false }],
+        x0: 45,
+        x1: 550,
+        y,
+        size,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+        ...extra,
+    });
+    const pages = [
+        { page: 1, height: 792, lines: [] },
+        {
+            page: 2,
+            height: 792,
+            lines: [line("Introduction", 700, 30, { centered: true }), line("Texte de l’introduction.", 650)],
+        },
+        {
+            page: 3,
+            height: 792,
+            lines: [line("Qu’est-ce qu’une idéologie ?", 700, 21, { allBold: true }), line("Texte de l’enfant.", 650)],
+        },
+    ];
+    const toc = [
+        {
+            title: "Introduction",
+            path: "2-introduction",
+            href: "book.xhtml#p0001",
+            children: [
+                {
+                    title: "Qu’est-ce qu’une idéologie ?",
+                    path: "2-introduction/01-ideologie",
+                    href: "book.xhtml#p0003",
+                },
+            ],
+        },
+    ];
+    const html = renderBookHtml({
+        pages,
+        toc,
+        isArtifact: () => false,
+        bodySize: 15,
+        endAnchor: null,
+        bodyColumn: { left: 45, right: 551 },
+    });
+    const book = {
+        kind: "pdf",
+        opfDir: "",
+        entries: {},
+        spineHrefs: ["book.xhtml"],
+        endAnchor: null,
+        readText: () => `<!doctype html><html><body>${html}</body></html>`,
+        readBytes: () => new Uint8Array(),
+    };
+    const converted = convertBookToMarkdown({
+        book,
+        config: { max_split_depth: 2, max_line_length: 120 },
+        toc,
+        sourceFileName: "test.pdf",
+    });
+    const introduction = converted.files.find((file) => file.path === "2-introduction/00-index.md");
+    const child = converted.files.find((file) => file.path === "2-introduction/01-ideologie.md");
+
+    assert.match(introduction.content, /# Introduction\n\nTexte de l’introduction\./);
+    assert.match(child.content, /Texte de l’enfant\./);
+});
+
+test("ignores an outlier right edge when measuring the PDF body column", () => {
+    const lines = Array.from({ length: 20 }, () => ({
+        text: "Une ligne de texte courante assez longue.",
+        x0: 45,
+        x1: 551,
+        size: 15,
+        artifact: false,
+    }));
+    lines.push({
+        text: "Une ligne exceptionnellement large du livre.",
+        x0: 45,
+        x1: 560,
+        size: 15,
+        artifact: false,
+    });
+
+    const column = measureBodyColumn([{ page: 1, lines }], () => false, 15);
+
+    assert.equal(column.left, 45);
+    assert.ok(column.right <= 552);
+});
+
+test("does not turn an indented first paragraph line into a quote", () => {
+    const line = (text, y, x0) => ({
+        page: 1,
+        text,
+        runs: [{ text, italic: false, bold: false }],
+        x0,
+        x1: 551,
+        y,
+        size: 15,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    });
+    const html = renderBookHtml({
+        pages: [
+            {
+                page: 1,
+                height: 792,
+                lines: [
+                    line("L’inégalité moderne se caractérise par un ensemble de pratiques", 650, 70),
+                    line("discriminatoires et d’inégalités statutaires.", 629, 45),
+                ],
+            },
+        ],
+        toc: [],
+        isArtifact: () => false,
+        bodySize: 15,
+        endAnchor: null,
+        bodyColumn: { left: 45, right: 551 },
+    });
+
+    assert.equal((html.match(/<p>/g) ?? []).length, 1);
+    assert.doesNotMatch(html, /<blockquote/);
+    assert.match(html, /L’inégalité moderne se caractérise par un ensemble de pratiques discriminatoires/);
+});
+
+test("starts a new PDF paragraph on a first-line indent", () => {
+    const line = (text, y, x0) => ({
+        page: 1,
+        text,
+        runs: [{ text, italic: false, bold: false }],
+        x0,
+        x1: 551,
+        y,
+        size: 15,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    });
+    const html = renderBookHtml({
+        pages: [
+            {
+                page: 1,
+                height: 792,
+                lines: [
+                    line("Premier paragraphe sur une ligne.", 700, 45),
+                    line("Deuxième paragraphe avec une première ligne indentée.", 679, 70),
+                    line("Suite du deuxième paragraphe.", 658, 45),
+                ],
+            },
+        ],
+        toc: [],
+        isArtifact: () => false,
+        bodySize: 15,
+        endAnchor: null,
+        bodyColumn: { left: 45, right: 551 },
+    });
+
+    assert.equal((html.match(/<p>/g) ?? []).length, 2);
+    assert.match(html, /<p>Premier paragraphe sur une ligne\.<\/p>/);
+    assert.match(html, /<p>Deuxième paragraphe avec une première ligne indentée\. Suite du deuxième paragraphe\.<\/p>/);
+});
+
+test("does not split a paragraph on an indented continuation line", () => {
+    const line = (text, y, x0) => ({
+        page: 1,
+        text,
+        runs: [{ text, italic: false, bold: false }],
+        x0,
+        x1: 551,
+        y,
+        size: 15,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    });
+    const html = renderBookHtml({
+        pages: [
+            {
+                page: 1,
+                height: 792,
+                lines: [
+                    line("Texte qui continue avec un", 700, 45),
+                    line("segment indenté dans la même phrase,", 679, 70),
+                    line("et la suite du paragraphe.", 658, 45),
+                ],
+            },
+        ],
+        toc: [],
+        isArtifact: () => false,
+        bodySize: 15,
+        endAnchor: null,
+        bodyColumn: { left: 45, right: 551 },
+    });
+
+    assert.equal((html.match(/<p>/g) ?? []).length, 1);
+    assert.match(html, /Texte qui continue avec un segment indenté dans la même phrase, et la suite du paragraphe\./);
+});
+
+test("moves an outline entry to the next page when the target page has text but no heading", () => {
+    const pages = [
+        {
+            page: 1,
+            height: 792,
+            lines: [
+                {
+                    text: "Fin du chapitre précédent.",
+                    y: 700,
+                    size: 15,
+                    allBold: false,
+                    centered: false,
+                    upper: false,
+                },
+            ],
+        },
+        {
+            page: 2,
+            height: 792,
+            lines: [
+                {
+                    text: "La frontière et la propriété",
+                    y: 700,
+                    size: 21,
+                    allBold: true,
+                    centered: false,
+                    upper: false,
+                },
+            ],
+        },
+    ];
+
+    const result = outlineToToc({
+        outline: [{ title: "La frontière et la propriété", page: 1 }],
+        pages,
+        isArtifact: () => false,
+        bodySize: 15,
+    });
+
+    assert.equal(result.toc[0].page, 2);
+    assert.equal(result.toc[0].href, "book.xhtml#p0002-b1");
+});
+
+test("keeps the previous section tail out of a section whose heading is on the next page", () => {
+    const line = (text, y, size = 15, extra = {}) => ({
+        page: 1,
+        text,
+        runs: [{ text, italic: false, bold: false }],
+        x0: 45,
+        x1: 550,
+        y,
+        size,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+        ...extra,
+    });
+    const pages = [
+        {
+            page: 1,
+            height: 792,
+            lines: [line("Section précédente", 750, 21, { allBold: true }), line("Texte précédent.", 700)],
+        },
+        {
+            page: 2,
+            height: 792,
+            lines: [line("Suite de la section précédente.", 700)],
+        },
+        {
+            page: 3,
+            height: 792,
+            lines: [
+                line("La frontière et la propriété", 700, 21, { allBold: true }),
+                line("Pour simplifier, on peut dire.", 650),
+            ],
+        },
+    ];
+    const toc = [
+        { title: "Section précédente", path: "1-precedente", href: "book.xhtml#p0001" },
+        { title: "La frontière et la propriété", path: "2-frontiere", href: "book.xhtml#p0002" },
+    ];
+    const html = renderBookHtml({
+        pages,
+        toc,
+        isArtifact: () => false,
+        bodySize: 15,
+        endAnchor: null,
+        bodyColumn: { left: 45, right: 551 },
+    });
+    const book = {
+        kind: "pdf",
+        opfDir: "",
+        entries: {},
+        spineHrefs: ["book.xhtml"],
+        endAnchor: null,
+        readText: () => `<!doctype html><html><body>${html}</body></html>`,
+        readBytes: () => new Uint8Array(),
+    };
+    const converted = convertBookToMarkdown({
+        book,
+        config: { max_split_depth: 2, max_line_length: 120 },
+        toc,
+        sourceFileName: "test.pdf",
+    });
+    const previous = converted.files.find((file) => file.path === "1-precedente.md");
+    const frontier = converted.files.find((file) => file.path === "2-frontiere.md");
+
+    assert.match(previous.content, /Suite de la section précédente\./);
+    assert.match(frontier.content, /# La frontière et la propriété\n\nPour simplifier, on peut dire\./);
+    assert.doesNotMatch(frontier.content, /Suite de la section précédente/);
+});
+
+test("pairs numbered footnote markers with numbered endnote blocks", () => {
+    const link = { rect: [366, 422, 370, 433], targetPage: 2, targetY: 485.7 };
+    const referenceLine = {
+        page: 1,
+        text: "Le texte est surestimé4.",
+        runs: [
+            { text: "Le texte est surestimé", italic: false, bold: false },
+            { text: "4", italic: false, bold: false, link },
+            { text: ".", italic: false, bold: false },
+        ],
+        x0: 45,
+        x1: 550,
+        y: 422,
+        size: 15,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    };
+    const definitionLine = {
+        page: 2,
+        text: "4. La note numérotée.",
+        runs: [{ text: "4. La note numérotée.", italic: false, bold: false }],
+        x0: 69.7,
+        x1: 300,
+        y: 474.5,
+        size: 11.2,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    };
+    const pages = [
+        { page: 1, height: 792, lines: [referenceLine] },
+        { page: 2, height: 792, lines: [definitionLine] },
+    ];
+
+    extractPdfFootnotes({ pages, isArtifact: () => false, bodySize: 15 });
+
+    assert.equal(link.footnote.refId, "fnref-1");
+    assert.equal(definitionLine.footnoteDefinition.label, "4");
+    assert.equal(definitionLine.footnoteDefinition.lines[0].text, "La note numérotée.");
+
+    const html = renderBookHtml({
+        pages,
+        toc: [],
+        isArtifact: () => false,
+        bodySize: 15,
+        endAnchor: null,
+        bodyColumn: null,
+    });
+
+    assert.match(html, /<a id="fnref-1" href="#fn-1">4<\/a>/);
+    assert.match(html, /<div id="fn-1"><a href="#fnref-1">↑<\/a><p>La note numérotée\.<\/p><\/div>/);
+});
+
+test("pairs a footnote whose definition continues on the destination page", () => {
+    const link = { rect: [202, 614, 206, 625], targetPage: 2, targetY: 815 };
+    const referenceLine = {
+        page: 1,
+        text: "groupes sociaux en jeu9.",
+        runs: [
+            { text: "groupes sociaux en jeu", italic: false, bold: false },
+            { text: "9", italic: false, bold: false, link },
+            { text: ".", italic: false, bold: false },
+        ],
+        x0: 45,
+        x1: 300,
+        y: 609.5,
+        size: 15,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    };
+    const definitionStart = {
+        page: 1,
+        text: "9. Début de la note.",
+        runs: [{ text: "9. Début de la note.", italic: false, bold: false }],
+        x0: 69.7,
+        x1: 300,
+        y: 51.7,
+        size: 11.2,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    };
+    const definitionEnd = {
+        page: 2,
+        text: "Suite de la note.",
+        runs: [{ text: "Suite de la note.", italic: false, bold: false }],
+        x0: 69.7,
+        x1: 300,
+        y: 782.7,
+        size: 11.2,
+        allBold: false,
+        artifact: false,
+        boxed: false,
+    };
+    const pages = [
+        { page: 1, height: 792, lines: [referenceLine, definitionStart] },
+        { page: 2, height: 792, lines: [definitionEnd] },
+    ];
+
+    extractPdfFootnotes({ pages, isArtifact: () => false, bodySize: 15 });
+
+    assert.equal(link.footnote.refId, "fnref-1");
+    assert.equal(definitionStart.footnoteDefinition.label, "9");
+    assert.equal(definitionEnd.footnoteContinuation, true);
+    assert.equal(definitionStart.footnoteDefinition.lines.length, 2);
 });

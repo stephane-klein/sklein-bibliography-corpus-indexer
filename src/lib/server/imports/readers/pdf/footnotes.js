@@ -1,4 +1,5 @@
-const NOTE_MARKER = /^\[(\d+)\]\s*[↑↩]\s*/u;
+const ARROW_NOTE_MARKER = /^\[(\d+)\]\s*[↑↩]\s*/u;
+const NUMBERED_NOTE_MARKER = /^\(?(\d+)\)?\s*[.)]\s*/u;
 const SMALL_FONT_RATIO = 0.85;
 const TARGET_TOLERANCE = 16;
 const FOOTNOTE_TEXT = /^\[?(\d+)\]?$/u;
@@ -27,14 +28,15 @@ const definitionCandidates = (definitions, link, label) => {
     return definitions
         .filter(
             (definition) =>
-                definition.startPage === link.targetPage &&
-                (definition.label === label || Number(definition.label) === numericLabel),
+                (definition.label === label || Number(definition.label) === numericLabel) &&
+                definition.lines.some((line) => line.page === link.targetPage),
         )
         .map((definition) => ({
             definition,
             distance: Math.min(
-                Math.abs(definition.startY + definition.size - link.targetY),
-                Math.abs(definition.startY - link.targetY),
+                ...definition.lines
+                    .filter((line) => line.page === link.targetPage)
+                    .flatMap((line) => [Math.abs(line.y + line.size - link.targetY), Math.abs(line.y - link.targetY)]),
             ),
         }))
         .sort((left, right) => left.distance - right.distance);
@@ -42,9 +44,21 @@ const definitionCandidates = (definitions, link, label) => {
 
 // Extracts endnotes from the small-font "[n] ↑ ..." blocks and pairs them
 // with the internal link annotations that cover their text markers.
+const noteMarkerOf = (pages, isArtifact, bodySize) => {
+    const usesArrowMarkers = pages.some((page) =>
+        page.lines.some(
+            (line) =>
+                !isArtifact(line) && line.size <= bodySize * SMALL_FONT_RATIO && ARROW_NOTE_MARKER.test(line.text),
+        ),
+    );
+
+    return usesArrowMarkers ? ARROW_NOTE_MARKER : NUMBERED_NOTE_MARKER;
+};
+
 export const extractPdfFootnotes = ({ pages, isArtifact, bodySize }) => {
     const definitions = [];
     const sourceLines = new Set();
+    const markerPattern = noteMarkerOf(pages, isArtifact, bodySize);
     let active = null;
 
     for (const page of pages) {
@@ -52,7 +66,7 @@ export const extractPdfFootnotes = ({ pages, isArtifact, bodySize }) => {
 
         for (const line of lines) {
             const small = line.size <= bodySize * SMALL_FONT_RATIO;
-            const marker = NOTE_MARKER.exec(line.text);
+            const marker = markerPattern.exec(line.text);
 
             if (small && marker) {
                 const prefixLength = marker[0].length;

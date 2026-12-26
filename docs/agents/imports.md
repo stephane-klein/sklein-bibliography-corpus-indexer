@@ -374,8 +374,10 @@ are read from the archive. The PDF reader extracts visible images as PNG with
 their page bounds and uses the embedded font names to keep italic and bold text.
 It also reads stroked rectangles drawn around text to turn boxed passages into
 callouts. Headings are placed at their real position on the page, including
-wrapped headings below the top of the page. Internal link annotations pair
-footnote markers with small-font note blocks such as `[1] ↑ ...`. The PDF reader
+wrapped headings below the top of the page. An outline entry that targets a
+blank page searches the next pages for its heading. Internal link annotations
+pair footnote markers with small-font note blocks such as `[1] ↑ ...`
+or `1. ...`. The PDF reader
 emits the references and definitions for the shared footnote collector, which
 turns them into Markdown footnotes. Each output file is cached and tracked by
 one `import_tasks` row. A cached file is reused without being rewritten.

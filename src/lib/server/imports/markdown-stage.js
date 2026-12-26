@@ -20,7 +20,7 @@ import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
 import { ImportCancelledError, ImportPauseNowError } from "./stage-context.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
-const MARKDOWN_CODE_VERSION = "7";
+const MARKDOWN_CODE_VERSION = "13";
 const TOC_NAME = "toc.yaml";
 
 function resolveStructureLlmConfig() {

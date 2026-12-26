@@ -435,7 +435,8 @@ export const measureBodyColumn = (pages, isArtifact, bodySize) => {
     }
 
     const left = [...leftCounts].sort((a, b) => b[1] - a[1])[0][0];
-    const right = Math.max(...lines.map((line) => line.x1));
+    const edges = lines.map((line) => line.x1).sort((a, b) => a - b);
+    const right = edges[Math.floor((edges.length - 1) * 0.95)];
 
     return { left, right };
 };
