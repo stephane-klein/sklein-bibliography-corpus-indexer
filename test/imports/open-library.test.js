@@ -30,22 +30,47 @@ function jsonResponse(data, status = 200) {
 
 function mistralChatResponse(content) {
     return jsonResponse({
+        id: "chat-1",
+        object: "chat.completion",
+        created: 1,
         model: "mistral-5-nano",
         choices: [
             {
+                index: 0,
                 finish_reason: "stop",
-                message: { role: "assistant", content },
+                message: {
+                    role: "assistant",
+                    content: [{ type: "text", text: content }],
+                },
             },
         ],
         usage: {
             prompt_tokens: 320,
             completion_tokens: 24,
-            prompt_tokens_details: { cached_tokens: 0 },
+            total_tokens: 344,
+            prompt_token_details: { cached_tokens: 0 },
         },
     });
 }
 
+function messageText(message) {
+    return typeof message.content === "string" ? message.content : message.content.map((part) => part.text).join("");
+}
+
+const MODEL_PRICE = {
+    provider: "mistral",
+    model: "mistral-5-nano",
+    billing_basis: "list_price",
+    price_per_million_input_usd: 0.1,
+    price_per_million_output_usd: 0.3,
+    price_per_million_cached_input_usd: 0,
+};
+
+const getModelPriceImpl = async () => MODEL_PRICE;
+
 const LLM_CONFIG = resolveLlmConfig({
+    SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_PROVIDER: "mistral",
+    SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_MODEL: "mistral-5-nano",
     SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY: "test-key",
     SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BASE_URL: "https://mistral.example.test",
 });
@@ -288,6 +313,7 @@ test("returns ambiguous for several volume matches without calling the LLM witho
                 throw new Error(`Unexpected URL: ${url}`);
             },
             llmConfig: LLM_CONFIG,
+            getModelPriceImpl,
             llmFetchImpl: async () => {
                 llmCalled = true;
 
@@ -368,6 +394,7 @@ test("uses the LLM author-search fallback to select a work and records its cost"
                 throw new Error(`Unexpected URL: ${url}`);
             },
             llmConfig: LLM_CONFIG,
+            getModelPriceImpl,
             llmFetchImpl: async (url, options) => {
                 llmRequests.push({ url, body: JSON.parse(options.body) });
 
@@ -383,11 +410,11 @@ test("uses the LLM author-search fallback to select a work and records its cost"
                 costs.push(entry);
 
                 return {
-                    cost_usd: 0.00042,
-                    cost_basis: "list_price",
-                    price_per_million_input_usd: 0.1,
-                    price_per_million_output_usd: 0.3,
-                    price_per_million_cached_input_usd: 0,
+                    amountUsd: 0.00042,
+                    billingBasis: "list_price",
+                    pricePerMillionInputUsd: 0.1,
+                    pricePerMillionOutputUsd: 0.3,
+                    pricePerMillionCachedInputUsd: 0,
                 };
             },
             attribution: { userId: "user-1", importId: "42", stageId: "9" },
@@ -409,7 +436,7 @@ test("uses the LLM author-search fallback to select a work and records its cost"
     assert.equal(llmRequests.length, 1);
     assert.equal(llmRequests[0].url, "https://mistral.example.test/v1/chat/completions");
     assert.equal(llmRequests[0].body.model, "mistral-5-nano");
-    const promptPayload = JSON.parse(llmRequests[0].body.messages[1].content);
+    const promptPayload = JSON.parse(messageText(llmRequests[0].body.messages[1]));
     assert.deepEqual(
         promptPayload.candidates.map((candidate) => candidate.candidate_id),
         ["c1", "c2", "c3"],
@@ -419,11 +446,11 @@ test("uses the LLM author-search fallback to select a work and records its cost"
         false,
     );
     assert.equal(costs.length, 1);
-    assert.equal(costs[0].attribution.operation, "openlibrary_match");
-    assert.equal(costs[0].attribution.origin, "import");
-    assert.equal(costs[0].attribution.importId, "42");
-    assert.equal(costs[0].attribution.stageId, "9");
-    assert.equal(costs[0].attribution.userId, "user-1");
+    assert.equal(costs[0].operation, "openlibrary_match");
+    assert.equal(costs[0].origin, "import");
+    assert.equal(costs[0].importId, "42");
+    assert.equal(costs[0].stageId, "9");
+    assert.equal(costs[0].userId, "user-1");
     assert.ok(openLibraryRequests.some((url) => url.searchParams.get("author") === "Bernard Stiegler"));
 
     const merged = mergeOpenLibraryMetadata(
@@ -465,6 +492,7 @@ test("returns ambiguous candidates when the LLM cannot choose between volumes", 
                 throw new Error(`Unexpected URL: ${url}`);
             },
             llmConfig: LLM_CONFIG,
+            getModelPriceImpl,
             llmFetchImpl: async () =>
                 mistralChatResponse(
                     JSON.stringify({
@@ -477,11 +505,11 @@ test("returns ambiguous candidates when the LLM cannot choose between volumes", 
                 costs.push(entry);
 
                 return {
-                    cost_usd: 0.00042,
-                    cost_basis: "list_price",
-                    price_per_million_input_usd: 0.1,
-                    price_per_million_output_usd: 0.3,
-                    price_per_million_cached_input_usd: 0,
+                    amountUsd: 0.00042,
+                    billingBasis: "list_price",
+                    pricePerMillionInputUsd: 0.1,
+                    pricePerMillionOutputUsd: 0.3,
+                    pricePerMillionCachedInputUsd: 0,
                 };
             },
             attribution: { userId: null, importId: "42", stageId: "9" },
@@ -523,6 +551,7 @@ test("rejects a hallucinated LLM candidate and keeps the deterministic candidate
                 throw new Error(`Unexpected URL: ${url}`);
             },
             llmConfig: LLM_CONFIG,
+            getModelPriceImpl,
             llmFetchImpl: async () =>
                 mistralChatResponse(
                     JSON.stringify({
@@ -535,11 +564,11 @@ test("rejects a hallucinated LLM candidate and keeps the deterministic candidate
                 costs.push(entry);
 
                 return {
-                    cost_usd: 0.00042,
-                    cost_basis: "list_price",
-                    price_per_million_input_usd: 0.1,
-                    price_per_million_output_usd: 0.3,
-                    price_per_million_cached_input_usd: 0,
+                    amountUsd: 0.00042,
+                    billingBasis: "list_price",
+                    pricePerMillionInputUsd: 0.1,
+                    pricePerMillionOutputUsd: 0.3,
+                    pricePerMillionCachedInputUsd: 0,
                 };
             },
             attribution: { userId: null, importId: "42", stageId: "9" },
@@ -553,6 +582,52 @@ test("rejects a hallucinated LLM candidate and keeps the deterministic candidate
     assert.equal(lookup.llm.status, "error");
     assert.match(lookup.llm.error, /unknown candidate/);
     assert.equal(costs.length, 1);
+});
+
+test("reads a fenced LLM answer and keeps the import alive when the answer is not JSON", async () => {
+    const lookupWith = async (content) => {
+        const costs = [];
+        const lookup = await lookupOpenLibrary(
+            { title: "De la misère symbolique", authors: ["Stiegler, Bernard"], language: "fr" },
+            {
+                fetchImpl: async (url) =>
+                    jsonResponse(
+                        fixture(
+                            new URL(url).searchParams.get("title") === null
+                                ? "search-author-bernard-stiegler.json"
+                                : "search-misere-symbolique.json",
+                        ),
+                    ),
+                llmConfig: LLM_CONFIG,
+                getModelPriceImpl,
+                llmFetchImpl: async () => mistralChatResponse(content),
+                recordLlmCostImpl: async (entry) => {
+                    costs.push(entry);
+
+                    return { amountUsd: 0.00042 };
+                },
+                attribution: { userId: null, importId: "42", stageId: "9" },
+            },
+        );
+
+        return { lookup, costs };
+    };
+    const answer = JSON.stringify({ status: "ambiguous", candidate_ids: ["c1", "c2"], reason: "Two volumes." });
+    const fenced = await lookupWith(`\`\`\`json\n${answer}\n\`\`\``);
+
+    assert.equal(fenced.lookup.method, "llm");
+    assert.equal(fenced.lookup.llm.status, "ambiguous");
+    assert.deepEqual(fenced.lookup.llm.candidate_ids, ["c1", "c2"]);
+    assert.equal(fenced.costs.length, 1);
+
+    const invalid = await lookupWith("I cannot choose.");
+
+    assert.equal(invalid.lookup.status, "ambiguous");
+    assert.equal(invalid.lookup.method, "base_title");
+    assert.equal(invalid.lookup.llm.status, "error");
+    assert.match(invalid.lookup.llm.error, /not a JSON object/);
+    assert.equal(invalid.lookup.llm.cost_usd, 0.00042);
+    assert.equal(invalid.costs.length, 1);
 });
 
 test("rejects a search result with another author or another edition language", async () => {

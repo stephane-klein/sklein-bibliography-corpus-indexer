@@ -1295,7 +1295,7 @@
   "admin_import_cache_clear_confirm": "Clear the cache of the “{stage}” stage and rerun from this stage?",
   "admin_import_cache_clear_hint": "Cached artifacts for this stage and later stages will be deleted. A rerun from this stage will then be requested.",
   "admin_import_cache_clear_llm_label": "Also delete cached LLM responses for this book",
-  "admin_import_cache_clear_llm_hint": "Deletes only cache/<source SHA-256>/llm/ for this import. Responses currently stored in the shared cache/llm/ folder are not deleted.",
+  "admin_import_cache_clear_llm_hint": "Deletes cache/<source SHA-256>/llm/ for this import only. Old responses stored in the shared cache/llm/ folder are not deleted.",
   "admin_import_cache_clear_confirm_button": "Clear cache and rerun",
   "admin_import_cache_clear_success": "Cache cleared and rerun requested from {stage}.",
   "admin_import_cache_clear_all_action": "Clear all cache",

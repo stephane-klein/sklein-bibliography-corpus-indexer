@@ -1,24 +1,42 @@
-export function parseLlmCacheEntry(text, { config, requestHash }) {
-    let entry;
+import { importObjectExists, readImportObjectText, writeImportObjectText } from "./cache.js";
 
-    try {
-        entry = JSON.parse(text);
-    } catch (error) {
-        throw new Error(`Cached LLM response is not valid JSON: ${error.message}`, { cause: error });
+const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+
+export function buildImportLlmCachePrefix(sourceSha256) {
+    if (typeof sourceSha256 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(sourceSha256)) {
+        throw new Error("sourceSha256 must use the sha256:<hex> format");
     }
 
-    if (
-        !entry ||
-        entry.provider !== config.provider ||
-        entry.model !== config.model ||
-        entry.reasoning_effort !== config.reasoning_effort ||
-        entry.request_hash !== requestHash ||
-        !entry.content ||
-        typeof entry.content !== "object" ||
-        Array.isArray(entry.content)
-    ) {
-        throw new Error("Cached LLM response does not match this request");
-    }
+    return `cache/${sourceSha256.slice("sha256:".length)}/llm/`;
+}
 
-    return entry;
+export function createImportLlmCache({
+    sourceSha256,
+    exists = importObjectExists,
+    readText = readImportObjectText,
+    writeText = writeImportObjectText,
+} = {}) {
+    const prefix = buildImportLlmCachePrefix(sourceSha256);
+
+    return {
+        prefix,
+        async get(key) {
+            const path = `${prefix}${key}.json`;
+
+            if (!(await exists(path))) return undefined;
+
+            const text = await readText(path);
+
+            try {
+                return JSON.parse(text);
+            } catch (error) {
+                throw new Error(`Cached LLM response is not valid JSON: ${error.message}`, { cause: error });
+            }
+        },
+        async set(key, value) {
+            await writeText(`${prefix}${key}.json`, `${JSON.stringify(value, null, 2)}\n`, {
+                contentType: JSON_CONTENT_TYPE,
+            });
+        },
+    };
 }

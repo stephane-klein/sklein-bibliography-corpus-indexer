@@ -1312,7 +1312,7 @@ export function GET() {
                 post: {
                     summary: "Delete cached import artifacts and optionally this import LLM responses (admin)",
                     description:
-                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages, or every stage cache prefix when all=true. The stage mode clears the chunks sidecars and the embeddings sidecars and binaries while keeping the content-addressed embeddings batches. The all mode also clears the embeddings batches and the index summary. llm=true also deletes cache/<source-sha256>/llm/ for this import. Responses currently stored in the shared cache/llm/ folder are not deleted. The operation does not change the import state or enqueue a rerun. Refused while an import job is active.",
+                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages, or every stage cache prefix when all=true. The stage mode clears the chunks sidecars and the embeddings sidecars and binaries while keeping the content-addressed embeddings batches. The all mode also clears the embeddings batches and the index summary. llm=true also deletes cache/<source-sha256>/llm/ for this import. Old responses stored in the shared cache/llm/ folder are not deleted. The operation does not change the import state or enqueue a rerun. Refused while an import job is active.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     requestBody: {

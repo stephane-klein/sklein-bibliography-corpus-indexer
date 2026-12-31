@@ -8,13 +8,13 @@ reads and writes every object; the browser never reaches this bucket.
 ```text
 cache/
 ├── README.md
-├── <source-sha256-hex>/
-│   └── <stage>/
-│       └── <cache-hash>/
-│           ├── config.yaml
-│           └── toc.raw.yaml
-└── llm/
-    └── <provider>-<model>/<prompt-version>/<request-hash>.json
+└── <source-sha256-hex>/
+    ├── llm/
+    │   └── <key>.json
+    └── <stage>/
+        └── <cache-hash>/
+            ├── config.yaml
+            └── toc.raw.yaml
 
 imports/
 └── <import-id>/
@@ -44,8 +44,10 @@ books/
   `.md.yaml` sidecar next to each included Markdown file.
 - The `embeddings` stage writes the `.md.embeddings.bin` files, completed
   sidecars and one cached JSON result per embedding batch under `batches/`.
-- `cache/llm/` caches each LLM response by provider, model, prompt version and
-  request hash. The hash includes the reasoning effort.
+- `cache/<source-sha256-hex>/llm/<key>.json` caches each LLM response for one
+  source file. The EPUB role batches use keys such as `roles/0001.json`. Each
+  record stores the prompt version, model, input signature and cost, so an
+  answer is reused only when all of them match.
 - `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage from
   the metadata, markdown and embeddings caches and published before the nodes
   and chunks are committed. The old folder is replaced on each index run.
@@ -55,9 +57,11 @@ books/
 A stage cache key hashes the source file SHA-256, the stage name, the options
 that affect the stage and the pipeline code version. The metadata stage
 includes the import `root_nanoid` in its options; later stages include the
-cache keys of their upstream stages. An LLM cache key also includes the
-provider, model and prompt version. Changing any component creates a new key,
-so the old artifacts stay untouched and the stage runs again.
+cache keys of their upstream stages. The markdown stage options also include
+the LLM configuration and prompt version. An LLM cache record is reused only
+when its model, prompt version and input signature match. Changing a component
+computes a new key, so the old artifacts stay untouched and the stage runs
+again.
 
 A cache hit skips the stage work and reuses the existing artifacts. Rerunning
 an import from a stage reuses every cached stage whose key did not change. To
@@ -67,8 +71,7 @@ admin import page and `beta import cache-clear` delete the stage prefix and
 the later output caches: the `chunks` sidecars and the `embeddings` sidecars
 and binaries. They keep the content-addressed `embeddings/batches/` entries.
 Passing `--llm` also deletes `cache/<source-sha256>/llm/` for that import.
-This folder is still empty in this version. Responses currently stored in the
-shared `cache/llm/` folder are not deleted.
+Old responses stored under the shared `cache/llm/` folder are not deleted.
 The import page also offers a clear-all action, and `beta import cache-clear`
 accepts `--all`: both delete every recorded stage prefix of the import,
 including the `embeddings/batches/` entries and the `index` summary, without

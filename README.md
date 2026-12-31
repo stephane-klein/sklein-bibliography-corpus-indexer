@@ -401,21 +401,24 @@ variable is unset or empty.
     URL. No default.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY` — provider API
     key. No default; the embedding endpoints fail without it.
-- **LLM fallbacks**
-  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_PROVIDER` — LLM provider. Only
-    `mistral` is supported. Default `mistral`.
-  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_MODEL` — fallback model. Default
-    `mistral-5-nano`.
+- **LLM calls**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_PROVIDER` — LLM provider,
+    `openrouter` or `mistral`. Default `openrouter`.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_MODEL` — model name. Default
+    `tencent/hy4-flash` for OpenRouter and `mistral-5-nano` for Mistral.
+    `tencent/hy4.1-flash` is the OpenRouter fallback model.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_REASONING_EFFORT` — reasoning
-    effort. Default `high`. Supported values for `mistral-5-nano` are `low`,
-    `high` and `max`.
+    effort. When unset, the model default applies: `none` for
+    `tencent/hy4-flash` and `tencent/hy4.1-flash`, `low` for `mistral-5-nano`.
+    Supported values for `mistral-5-nano` are `low`, `high` and `max`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BASE_URL` — API base URL. Default
-    `https://api.mistral.ai`.
-  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_TIMEOUT_SECONDS` — HTTP timeout of
-    one API request, in seconds. Default `300`.
+    `https://openrouter.ai/api/v1` for OpenRouter and `https://api.mistral.ai`
+    for Mistral. For Mistral, the client adds `/v1` when it is absent.
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_TIMEOUT_SECONDS` — timeout of one
+    API attempt, in seconds. Default `300`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` — provider API key. No
-    default; the Open Library match and Markdown structure fallbacks are
-    skipped without it.
+    default; the Open Library match and EPUB role fallbacks are skipped without
+    it.
 - **MCP read-only server**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_READONLY_POSTGRES_PASSWORD` —
     password of the reader role. No default; the endpoint returns 503 when it is

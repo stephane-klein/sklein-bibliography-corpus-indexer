@@ -426,15 +426,15 @@ The embedding endpoint uses Voyage by default. Configure it with:
 When `secrets.existingSecret` is set, the Secret must also expose
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY`.
 
-### LLM fallbacks
+### LLM calls
 
-The import metadata and Markdown structure fallbacks use Mistral 5 Nano.
+Import model calls use OpenRouter with `tencent/hy4-flash` by default.
 Configure them with:
 
-- `llm.provider` (default `mistral`)
-- `llm.model` (default `mistral-5-nano`)
-- `llm.reasoningEffort` (default `high`; `low`, `high` or `max` for `mistral-5-nano`)
-- `llm.baseUrl` (optional)
+- `llm.provider` (default `openrouter`; `openrouter` or `mistral`)
+- `llm.model` (default `tencent/hy4-flash` for OpenRouter and `mistral-5-nano` for Mistral; `tencent/hy4.1-flash` is the OpenRouter fallback)
+- `llm.reasoningEffort` (default empty, which uses the model default; `low`, `high` or `max` for `mistral-5-nano`)
+- `llm.baseUrl` (optional; the defaults are `https://openrouter.ai/api/v1` and `https://api.mistral.ai`)
 - `llm.apiKey` (only when `secrets.existingSecret` is not set)
 
 When `secrets.existingSecret` is set, the Secret must also expose

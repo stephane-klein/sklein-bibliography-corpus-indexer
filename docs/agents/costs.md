@@ -35,8 +35,10 @@ needed.
 
 Known amounts are summed. A line whose `amount_usd` is `NULL` because its price
 was missing stays in the entry and call counts, appears in `unknown_entries`,
-and shows as unknown in the page. `_limit` is clamped to 1..100 and `_offset` to
-0 or more.
+and shows as unknown in the page. `input_tokens` excludes the tokens read from
+the provider cache; those tokens are stored in `cached_input_tokens` and priced
+with the cached input price. `_limit` is clamped to 1..100 and `_offset` to 0 or
+more.
 
 ## Page
 

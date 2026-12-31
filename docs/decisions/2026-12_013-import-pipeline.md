@@ -27,7 +27,7 @@ place from the previous iterations.
   `cache/<source-sha256-hex>/<stage>/<cache-hash>/`. The cache key hashes the
   source content, the stage, the options that affect the stage and the code
   version. LLM responses use
-  `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
+  `cache/<source-sha256-hex>/llm/<key>.json`.
   Completed stages are reused on retry, rerun or pause resume.
 - The readers of `epub-to-markdown` are ported into the application instead of
   calling an external subprocess or publishing a server package. The CLI

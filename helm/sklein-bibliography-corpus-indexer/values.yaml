@@ -252,15 +252,16 @@ embedding:
   baseUrl: ""
   apiKey: ""
 
-# LLM review of imported tables of contents and Markdown cleanup. Mistral 5
-# Nano is the default model. reasoningEffort must be low, high or max for
-# mistral-5-nano. The API key is only used when secrets.existingSecret is not
-# set; otherwise the Secret must expose
+# Model calls for imports. OpenRouter with tencent/hy4-flash is the default;
+# tencent/hy4.1-flash and Mistral (mistral-5-nano) are also supported. Leave
+# reasoningEffort empty to use the model default. For mistral-5-nano, the
+# allowed values are low, high and max. The API key is only used when
+# secrets.existingSecret is not set; otherwise the Secret must expose
 # SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY.
 llm:
-  provider: mistral
-  model: mistral-5-nano
-  reasoningEffort: high
+  provider: openrouter
+  model: tencent/hy4-flash
+  reasoningEffort: ""
   baseUrl: ""
   apiKey: ""
 

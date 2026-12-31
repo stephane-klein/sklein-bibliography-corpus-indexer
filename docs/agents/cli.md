@@ -195,9 +195,9 @@ past costs and cache artifacts stay.
 deletes the cached stage artifacts and the later chunks and embeddings
 outputs. `--all` deletes every recorded stage prefix of the import, including
 the embeddings batches and the index summary. `--llm` also deletes
-`cache/<source-sha256>/llm/` for this import. This folder is still empty in
-this version. Responses currently stored in the shared `cache/llm/` folder are
-not deleted. The command does not change the import state. Run
+`cache/<source-sha256>/llm/` for this import. Old responses stored in the
+shared `cache/llm/` folder are not deleted. The command does not change the
+import state. Run
 `beta import rerun` after it to enqueue the stage again. `beta book delete <nanoid>`
 deletes an imported book, its nodes, chunks, final folder and source copy; the
 import history and cache stay.

@@ -171,12 +171,40 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   sidecar with its embedding fields. One `import_tasks` row tracks each batch.
   Each batch cache entry is stored as `batches/<cache-hash>.json` under the
   stage prefix before the finalizer assembles the files.
-- LLM responses: `cache/llm/<provider>-<model>/<prompt-version>/<request-hash>.json`.
-  The request hash includes the model, prompt, schema and `reasoning_effort`.
+- LLM responses: `cache/<source-sha256-hex>/llm/<key>.json`. The EPUB roles
+  fallback stores each batch under `roles/0001.json`. The record stores the
+  prompt version, model, input signature, roles and cost. A cached answer is
+  reused only when all of them match.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
 
 Completed cache entries are reused by retries, reruns and resumes. Deleting a
 stage prefix forces the stage to run again.
+
+## Model calls
+
+The import stages call language models through the AI SDK client in
+`src/lib/server/llm.js`. The provider is `openrouter` or `mistral`. The model,
+the base URL and the API key come from the `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_*`
+variables.
+
+One client call retries up to three times after a transient error: HTTP 429,
+HTTP 5xx, a network failure, a timeout or an OpenRouter 200 response without a
+choice. It makes at most four HTTP attempts. Automatic AI SDK retries are
+disabled, so the retries do not add up. The client does not retry another 4xx
+error. An abort signal stops the call and its wait between retries.
+
+Each successful provider answer writes one `cost_entries` row with the
+`list_price` basis, even when the answer is rejected later or the work fails.
+The cost uses the `model_prices` row of the provider and model. When the price is
+unknown, `checkBudget()` and `chat()` refuse the call with a clear error instead
+of treating the call as free. The budget is one dollar per client and covers
+all calls of the current run. The caller checks it before a page or a batch of
+blocks, never between two calls of the same page. The default timeout is 300
+seconds for one attempt.
+
+Input token counts exclude the tokens read from the provider cache. The cached
+tokens have their own count and use the cached input price, so the cost is
+counted once.
 
 ## Admin API and CLI
 
@@ -201,10 +229,9 @@ stage prefix forces the stage to run again.
   the `embeddings` sidecars and binaries, while keeping the content-addressed
   `embeddings/batches/`. The `all` mode removes every recorded stage prefix of
   the import, including `embeddings/batches/` and the `index` summary.
-  `llm=true` also deletes `cache/<source-sha256>/llm/` for this import. This
-  folder is still empty in this version. Responses currently stored in the
-  shared `cache/llm/` folder are not deleted. The import must have no active
-  job. The admin import page offers both a per-stage action that clears and
+  `llm=true` also deletes `cache/<source-sha256>/llm/` for this import. Old
+  responses stored in the shared `cache/llm/` folder are not deleted. The
+  import must have no active job. The admin import page offers both a per-stage action that clears and
   reruns, and a clear-all button that only deletes the cache.
 - `DELETE /api/v1/admin/imports/books/<nanoid>` deletes one imported book by
   its root nanoid. `src/lib/server/imports/delete-book.js` deletes the final
@@ -268,13 +295,13 @@ the stage keeps them as ambiguous candidates.
 If the book still has no single match and the source lists an author, the stage
 runs an LLM fallback when an LLM API key and import attribution are available.
 It searches Open Library by author only, filters and ranks the works by author,
-language and title tokens, and keeps up to 30 candidates. Mistral 5 Nano
-receives the local title, authors, language and the candidate list with a
-strict JSON schema. The response must select only candidate ids from the list
-and return `matched`, `ambiguous` or `not_found`. The stage validates the
-selected ids locally; an invalid response, an LLM error or a missing API key
-never fails the import. Each LLM call records its cost with `origin = import`
-and `operation = openlibrary_match` on the metadata stage.
+language and title tokens, and keeps up to 30 candidates. The configured model
+receives the local title, authors, language and the candidate list through the
+prompt `openlibrary-match-v1`. The response must select only candidate ids from
+the list and return `matched`, `ambiguous` or `not_found`. The stage validates
+the selected ids locally; an invalid response, an LLM error or a missing API key
+never fails the import. Each successful LLM call records its cost with
+`origin = import` and `operation = openlibrary_match` on the metadata stage.
 
 The lookup result is written to `openlibrary.json` with status `matched`,
 `ambiguous`, `not_found`, `skipped` or `unavailable`. It contains the query,
@@ -390,25 +417,27 @@ with that baseline.
 
 When a block looks like a quote or a heading but the deterministic rules cannot
 decide, it becomes a candidate. Examples are a block with one small indent, a
-right-aligned block, or a short bold paragraph. The stage sends candidates to
-the configured Mistral model in batches of at most 40. Each candidate carries
-its tag, class names, text excerpt, computed style features and nearby text.
+right-aligned block, or a short bold paragraph. The converter module
+`converters/epub/roles.js` sends candidates to the configured model in batches
+of at most 40. Each candidate carries its tag, class names, text excerpt,
+computed style features and nearby text.
 
-The prompt `markdown-structure-v1` asks for strict JSON schema output with a
-`blocks` list. Each entry carries the candidate `id` and one role: `quote`,
-`attribution`, `pre_title`, `heading_1` to `heading_4`, or `normal`. The
-validator rejects missing, duplicate or unknown ids and invalid roles.
+The prompt `epub-roles-v1` asks for JSON with a `roles` object. The object maps
+every candidate id to `quote`, `attribution`, `pre_title`, `heading_1` to
+`heading_4`, or `normal`. An invalid answer adds one entry to `role_errors` and
+keeps that batch of blocks as ordinary paragraphs.
 
-The fallback uses the shared LLM cache under `cache/llm/`. A cached response
-makes no provider call and records no cost. A new call records one
-`cost_entries` row with `origin = import`, `operation = markdown_structure`,
-the import and stage ids and the `list_price` basis. The LLM configuration and
-prompt version are part of the markdown stage cache options.
+The fallback stores each answer under `cache/<source-sha256>/llm/roles/`.
+A cached answer that matches the candidate signature, prompt version and model
+makes no provider call. Each new successful call records one `cost_entries`
+row with `origin = import`, `operation = epub_roles`, the import and stage ids
+and the `list_price` basis. The LLM configuration and prompt version are part
+of the markdown stage cache options.
 
 A missing API key, an invalid configuration, a network error or an invalid
 response never fails the markdown stage. The stage logs a warning and keeps all
 ambiguous blocks as ordinary paragraphs. The stage result reports the fallback
-status, cache hits, tokens and cost under `structure.llm`.
+status, role errors, unclear blocks and cost under `structure.llm`.
 
 ### Structure diagnostics
 
@@ -417,7 +446,7 @@ The stage result contains a `structure` object with the counts
 `style_headings`, `ambiguous_quotes`, `ambiguous_headings`, `verse_blocks`,
 `llm_quotes`, `llm_headings`, `llm_normal` and `candidates`. The `llm` entry
 holds the status (`resolved`, `skipped` or `error`), the reason when skipped,
-the prompt version, cache hits, tokens and cost.
+the prompt version, candidates, unclear blocks, role errors and cost.
 
 ## Chunks stage
 

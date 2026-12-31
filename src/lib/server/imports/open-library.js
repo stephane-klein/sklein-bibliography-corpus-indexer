@@ -1,4 +1,4 @@
-import { buildChatBody, recordLlmCost, resolveLlmConfig, sendChatCompletion } from "#lib/server/llm.js";
+import { createLlmClient, resolveLlmConfig } from "#lib/server/llm.js";
 
 import { formatAuthorName } from "./author-name.js";
 import { findIsbn } from "./isbn.js";
@@ -14,7 +14,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_LIMIT = 5;
 const AUTHOR_SEARCH_LIMIT = 100;
 const MAX_LLM_CANDIDATES = 30;
-const LLM_MAX_OUTPUT_TOKENS = 1024;
+const LLM_MAX_OUTPUT_TOKENS = 4096;
 const LLM_REASON_MAX_LENGTH = 300;
 const SEARCH_FIELDS = [
     "key",
@@ -419,101 +419,55 @@ function promptCandidateEntries(docs) {
 }
 
 export function buildOpenLibraryMatchPrompt({ metadata, candidates }) {
-    const schema = {
-        type: "object",
-        properties: {
-            status: {
-                type: "string",
-                enum: ["matched", "ambiguous", "not_found"],
-            },
-            candidate_ids: {
-                type: "array",
-                items: { type: "string" },
-                maxItems: 10,
-            },
-            reason: {
-                type: "string",
-                maxLength: LLM_REASON_MAX_LENGTH,
-            },
-        },
-        required: ["status", "candidate_ids", "reason"],
-        additionalProperties: false,
-        title: "OpenLibraryMatch",
-    };
-
     return {
         maxTokens: LLM_MAX_OUTPUT_TOKENS,
-        responseFormat: {
-            type: "json_schema",
-            json_schema: {
-                name: "openlibrary_match",
-                strict: true,
-                schema,
+        system: MATCH_SYSTEM_PROMPT,
+        user: {
+            local: {
+                title: cleanString(metadata?.title),
+                authors: uniqueStrings(metadata?.authors),
+                language: supportedLanguage(metadata?.language) ?? null,
             },
+            candidates: Array.isArray(candidates) ? candidates : [],
         },
-        messages: [
-            { role: "system", content: MATCH_SYSTEM_PROMPT },
-            {
-                role: "user",
-                content: JSON.stringify({
-                    local: {
-                        title: cleanString(metadata?.title),
-                        authors: uniqueStrings(metadata?.authors),
-                        language: supportedLanguage(metadata?.language) ?? null,
-                    },
-                    candidates: Array.isArray(candidates) ? candidates : [],
-                }),
-            },
-        ],
     };
 }
 
-export function parseOpenLibraryMatchResponse(text, candidateIds) {
-    if (typeof text !== "string" || text.trim() === "") {
-        throw new Error("Open Library match response is empty");
-    }
-
-    let parsed;
-    try {
-        parsed = JSON.parse(text);
-    } catch (error) {
-        throw new Error(`Open Library match response is not valid JSON: ${error.message}`, { cause: error });
-    }
-
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+function checkOpenLibraryMatch(match, candidateIds) {
+    if (!match || typeof match !== "object" || Array.isArray(match)) {
         throw new Error("Open Library match response is not a JSON object");
     }
 
-    if (!["matched", "ambiguous", "not_found"].includes(parsed.status)) {
-        throw new Error(`Open Library match response has an invalid status: ${parsed.status}`);
+    if (!["matched", "ambiguous", "not_found"].includes(match.status)) {
+        throw new Error(`Open Library match response has an invalid status: ${match.status}`);
     }
 
-    if (!Array.isArray(parsed.candidate_ids) || parsed.candidate_ids.some((id) => typeof id !== "string")) {
+    if (!Array.isArray(match.candidate_ids) || match.candidate_ids.some((id) => typeof id !== "string")) {
         throw new Error("Open Library match response has no candidate_ids list");
     }
 
     const validIds = new Set(candidateIds);
-    const selectedIds = [...new Set(parsed.candidate_ids)];
+    const selectedIds = [...new Set(match.candidate_ids)];
 
     if (selectedIds.some((id) => !validIds.has(id))) {
         throw new Error("Open Library match response selected an unknown candidate");
     }
 
-    if (parsed.status === "matched" && selectedIds.length !== 1) {
+    if (match.status === "matched" && selectedIds.length !== 1) {
         throw new Error("Open Library match response with status matched must select one candidate");
     }
 
-    if (parsed.status === "ambiguous" && selectedIds.length < 2) {
+    if (match.status === "ambiguous" && selectedIds.length < 2) {
         throw new Error("Open Library match response with status ambiguous must select at least two candidates");
     }
 
-    if (parsed.status === "not_found" && selectedIds.length !== 0) {
+    if (match.status === "not_found" && selectedIds.length !== 0) {
         throw new Error("Open Library match response with status not_found must select no candidate");
     }
 
-    const reason = typeof parsed.reason === "string" ? parsed.reason.slice(0, LLM_REASON_MAX_LENGTH) : "";
+    const reason = typeof match.reason === "string" ? match.reason.slice(0, LLM_REASON_MAX_LENGTH) : "";
 
-    return { status: parsed.status, candidateIds: selectedIds, reason };
+    return { status: match.status, candidateIds: selectedIds, reason };
 }
 
 function editionUrl(baseUrl, key) {
@@ -600,7 +554,7 @@ async function matchFromSearchDoc({ doc, editionSummary, baseUrl, request }) {
     return buildEditionMatch({ edition, editionSummary, searchDoc: doc });
 }
 
-function llmInfo({ config, response, cost, status, candidateIds = [], reason = "", error = null, costError = null }) {
+function llmInfo({ config, answer, status, candidateIds = [], reason = "", error = null }) {
     return {
         status,
         provider: config?.provider ?? null,
@@ -609,13 +563,12 @@ function llmInfo({ config, response, cost, status, candidateIds = [], reason = "
         prompt_version: OPEN_LIBRARY_MATCH_PROMPT_VERSION,
         candidate_ids: candidateIds,
         reason,
-        input_tokens: response?.usage?.input_tokens ?? null,
-        output_tokens: response?.usage?.output_tokens ?? null,
-        cached_input_tokens: response?.usage?.cached_input_tokens ?? null,
-        cost_usd: cost?.cost_usd ?? null,
-        cost_basis: cost?.cost_basis ?? null,
+        input_tokens: answer?.usage?.input_tokens ?? null,
+        output_tokens: answer?.usage?.output_tokens ?? null,
+        cached_input_tokens: answer?.usage?.cached_input_tokens ?? null,
+        cost_usd: answer?.cost ?? null,
+        cost_basis: answer ? "list_price" : null,
         ...(error ? { error } : {}),
-        ...(costError ? { cost_error: costError } : {}),
     };
 }
 
@@ -687,21 +640,28 @@ async function searchWithLlm({ metadata, seedDocs, primaryAuthor, sourceLanguage
     const entries = promptCandidateEntries(candidateDocs);
     const docsByCandidateId = new Map(entries.map((entry, index) => [entry.candidate_id, candidateDocs[index]]));
     const prompt = buildOpenLibraryMatchPrompt({ metadata, candidates: entries });
-    const body = buildChatBody({
-        config: llmConfig,
-        messages: prompt.messages,
-        responseFormat: prompt.responseFormat,
-        maxTokens: prompt.maxTokens,
-    });
-    let response;
+    const createClient = options.createLlmClient ?? createLlmClient;
+    let llm;
+    let answer;
 
     try {
-        response = await sendChatCompletion({
+        llm = await createClient({
             config: llmConfig,
-            body,
-            fetchImpl: options.llmFetchImpl ?? fetch,
+            attribution: {
+                userId: attribution.userId ?? null,
+                origin: "import",
+                operation: OPEN_LIBRARY_MATCH_OPERATION,
+                importId: attribution.importId,
+                stageId: attribution.stageId,
+            },
             signal: options.signal,
+            getPrice: options.getModelPriceImpl,
+            recordCost: options.recordLlmCostImpl,
+            fetchImpl: options.llmFetchImpl,
+            retryWaits: options.llmRetryWaits,
         });
+        llm.checkBudget();
+        answer = await llm.askJson(prompt);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 
@@ -712,49 +672,19 @@ async function searchWithLlm({ metadata, seedDocs, primaryAuthor, sourceLanguage
         };
     }
 
-    let cost = {
-        cost_usd: null,
-        cost_basis: "list_price",
-        price_per_million_input_usd: null,
-        price_per_million_output_usd: null,
-        price_per_million_cached_input_usd: null,
-    };
-    let costError = null;
-
-    try {
-        const recordCost = options.recordLlmCostImpl ?? recordLlmCost;
-
-        cost = await recordCost({
-            config: llmConfig,
-            usage: response.usage,
-            billingBasis: "list_price",
-            attribution: {
-                userId: attribution.userId ?? null,
-                origin: "import",
-                operation: OPEN_LIBRARY_MATCH_OPERATION,
-                importId: attribution.importId,
-                stageId: attribution.stageId,
-            },
-        });
-    } catch (error) {
-        costError = error instanceof Error ? error.message : String(error);
-    }
-
     let parsed;
     try {
-        parsed = parseOpenLibraryMatchResponse(
-            response.text,
+        parsed = checkOpenLibraryMatch(
+            answer.data,
             entries.map((entry) => entry.candidate_id),
         );
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const info = llmInfo({
             config: llmConfig,
-            response,
-            cost,
+            answer,
             status: "error",
             error: message,
-            costError,
         });
 
         return { status: "error", error: message, llm: info, candidateDocs };
@@ -762,12 +692,10 @@ async function searchWithLlm({ metadata, seedDocs, primaryAuthor, sourceLanguage
 
     const info = llmInfo({
         config: llmConfig,
-        response,
-        cost,
+        answer,
         status: parsed.status,
         candidateIds: parsed.candidateIds,
         reason: parsed.reason,
-        costError,
     });
     const selectedDocs = parsed.candidateIds
         .map((candidateId) => docsByCandidateId.get(candidateId))

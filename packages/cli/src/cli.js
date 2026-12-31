@@ -262,7 +262,7 @@ const betaImportCommands = (yargs) =>
                     })
                     .option("llm", {
                         describe:
-                            "Also delete cache/<source-sha256>/llm/ for this import; current responses in cache/llm/ are not deleted",
+                            "Also delete cache/<source-sha256>/llm/ for this import; old responses in cache/llm/ are not deleted",
                         type: "boolean",
                         default: false,
                     })

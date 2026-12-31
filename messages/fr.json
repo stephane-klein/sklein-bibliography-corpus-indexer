@@ -1295,7 +1295,7 @@
   "admin_import_cache_clear_confirm": "Vider le cache de l’étape « {stage} » puis relancer depuis cette étape ?",
   "admin_import_cache_clear_hint": "Les artefacts en cache de cette étape et des étapes suivantes seront supprimés. La relance depuis cette étape sera demandée ensuite.",
   "admin_import_cache_clear_llm_label": "Supprimer aussi les réponses LLM en cache pour ce livre",
-  "admin_import_cache_clear_llm_hint": "Supprime uniquement cache/<SHA-256 de la source>/llm/ pour cet import. Les réponses actuellement rangées dans le dossier partagé cache/llm/ ne sont pas supprimées.",
+  "admin_import_cache_clear_llm_hint": "Supprime uniquement cache/<SHA-256 de la source>/llm/ pour cet import. Les anciennes réponses rangées dans le dossier partagé cache/llm/ ne sont pas supprimées.",
   "admin_import_cache_clear_confirm_button": "Vider le cache et relancer",
   "admin_import_cache_clear_success": "Cache vidé et relance demandée depuis {stage}.",
   "admin_import_cache_clear_all_action": "Vider tout le cache",

@@ -1,4 +1,4 @@
-import { resolveLlmConfig } from "#lib/server/llm.js";
+import { createLlmClient, resolveLlmConfig } from "#lib/server/llm.js";
 import { logger } from "#lib/server/logger.js";
 
 import {
@@ -9,10 +9,10 @@ import {
     writeImportObjectBytes,
     writeImportObjectText,
 } from "./cache.js";
+import { findRoles } from "./converters/epub/roles.js";
+import { createImportLlmCache } from "./llm-cache.js";
 import { convertPreparedBook, prepareBookMarkdown } from "./markdown/book.js";
 import { readEpubContent } from "./markdown/epub-source.js";
-import { MARKDOWN_STRUCTURE_PROMPT_VERSION } from "./markdown/structure-llm.js";
-import { resolveStructureCandidates } from "./markdown/structure-review.js";
 import { readPdfContent } from "./readers/pdf/content.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
 import { limitMarkdownFiles } from "./import-limits.js";
@@ -21,6 +21,8 @@ import { ImportCancelledError, ImportPauseNowError } from "./stage-context.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
 const MARKDOWN_CODE_VERSION = "13";
+const EPUB_ROLES_PROMPT_VERSION = "epub-roles-v1";
+const EPUB_ROLES_OPERATION = "epub_roles";
 const TOC_NAME = "toc.yaml";
 
 function resolveStructureLlmConfig() {
@@ -45,7 +47,10 @@ async function resolveMarkdownStructure({
     const candidates = prepared.structureState.candidates;
 
     if (candidates.length === 0) {
-        return { roles: new Map(), info: { status: "skipped", reason: "no_candidates" } };
+        return {
+            roles: new Map(),
+            info: { status: "skipped", reason: "no_candidates", prompt_version: EPUB_ROLES_PROMPT_VERSION },
+        };
     }
 
     if (llmConfigError) {
@@ -56,7 +61,7 @@ async function resolveMarkdownStructure({
             info: {
                 status: "skipped",
                 reason: "invalid_llm_config",
-                prompt_version: MARKDOWN_STRUCTURE_PROMPT_VERSION,
+                prompt_version: EPUB_ROLES_PROMPT_VERSION,
             },
         };
     }
@@ -67,31 +72,49 @@ async function resolveMarkdownStructure({
             info: {
                 status: "skipped",
                 reason: "missing_api_key",
-                prompt_version: MARKDOWN_STRUCTURE_PROMPT_VERSION,
+                prompt_version: EPUB_ROLES_PROMPT_VERSION,
             },
         };
     }
 
     try {
-        const resolution = await resolveStructureCandidates({
-            candidates,
-            bookTitle: config?.title ?? tocRaw.title ?? "",
-            llmConfig,
+        await checkpoint();
+
+        const llm = await createLlmClient({
+            config: llmConfig,
             attribution: {
                 userId: importRecord.owner_user_id ?? null,
+                origin: "import",
+                operation: EPUB_ROLES_OPERATION,
                 importId: importRecord.id,
                 stageId: stageRecord.id,
             },
             signal,
-            checkpoint,
+        });
+        const report = { unclear_blocks: 0, cost_usd: 0, role_errors: [] };
+        const roles = await findRoles(candidates, {
+            title: config?.title ?? tocRaw.title ?? "",
+            llm,
+            cache: createImportLlmCache({ sourceSha256: importRecord.source_sha256 }),
+            onProgress: () => {},
+            report,
         });
 
+        await checkpoint();
+
         return {
-            roles: resolution.roles,
+            roles,
             info: {
-                status: resolution.status,
-                ...(resolution.reason ? { reason: resolution.reason } : {}),
-                ...resolution.info,
+                status: "resolved",
+                provider: llmConfig.provider,
+                model: llmConfig.model,
+                reasoning_effort: llmConfig.reasoning_effort,
+                prompt_version: EPUB_ROLES_PROMPT_VERSION,
+                candidates: candidates.length,
+                unclear_blocks: report.unclear_blocks,
+                role_errors: report.role_errors,
+                cost_usd: Math.round(report.cost_usd * 1e8) / 1e8,
+                cost_basis: "list_price",
             },
         };
     } catch (error) {
@@ -104,7 +127,11 @@ async function resolveMarkdownStructure({
             info: {
                 status: "error",
                 error: error instanceof Error ? error.message : String(error),
-                prompt_version: MARKDOWN_STRUCTURE_PROMPT_VERSION,
+                provider: llmConfig.provider,
+                model: llmConfig.model,
+                reasoning_effort: llmConfig.reasoning_effort,
+                prompt_version: EPUB_ROLES_PROMPT_VERSION,
+                candidates: candidates.length,
             },
         };
     }
@@ -163,7 +190,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
                       provider: llmConfig?.provider ?? null,
                       model: llmConfig?.model ?? null,
                       reasoning_effort: llmConfig?.reasoning_effort ?? null,
-                      prompt_version: MARKDOWN_STRUCTURE_PROMPT_VERSION,
+                      prompt_version: EPUB_ROLES_PROMPT_VERSION,
                   }
                 : null,
         },

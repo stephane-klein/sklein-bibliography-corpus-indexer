@@ -32,6 +32,7 @@
     "#lib/*": "./src/lib/*"
   },
   "dependencies": {
+    "@ai-sdk/mistral": "~4.0.107",
     "@ai-sdk/openai": "~4.0.144",
     "@aws-sdk/client-s3": "~3.1197.0",
     "@aws-sdk/lib-storage": "~3.1197.0",
