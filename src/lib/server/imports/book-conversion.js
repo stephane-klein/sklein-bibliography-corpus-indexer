@@ -1,6 +1,5 @@
 import { NonRetryableJobError } from "#lib/server/jobs/errors.js";
-import { createLlmClient, resolveLlmConfig } from "#lib/server/llm.js";
-import { logger } from "#lib/server/logger.js";
+import { createLlmClient, isLlmConfigured, resolveLlmConfig } from "#lib/server/llm.js";
 
 import { convertEpub } from "./converters/epub/convert.js";
 import { epubFiles } from "./converters/epub/files.js";
@@ -29,21 +28,12 @@ function pdfModelOptions() {
     };
 }
 
-// An EPUB can be converted without a model. A wrong configuration must not stop it.
-function findEpubModel(importRecord) {
-    try {
-        const config = resolveLlmConfig();
+// Without a key, an EPUB is converted without a model. With a key, a model that refuses the
+// call stops the stage. The stage cache would keep an incomplete conversion.
+const findEpubModel = () => (isLlmConfigured() ? resolveLlmConfig() : null);
 
-        return config.api_key === "" ? null : config;
-    } catch (error) {
-        logger.warn({ err: error, importId: importRecord.id }, "The LLM configuration is not usable for this EPUB");
-
-        return null;
-    }
-}
-
-function epubModelOptions(importRecord) {
-    const config = findEpubModel(importRecord);
+function epubModelOptions() {
+    const config = findEpubModel();
 
     return (
         config && {
@@ -149,39 +139,20 @@ async function convertPdfSource({ bytes, importRecord, stageRecord, checkpoint, 
     return pdfFiles(book, fileName);
 }
 
-// When the model does not answer, the unclear blocks stay paragraphs. The report tells it.
 async function convertEpubSource({ bytes, importRecord, stageRecord, signal, reportProgress }) {
     reportProgress({ step: "preparation" });
 
-    const onProgress = createConversionProgress(reportProgress);
     const fileName = importRecord.source_file_name;
-    const config = findEpubModel(importRecord);
+    const config = findEpubModel();
+    const llm = config && (await createClient({ config, importRecord, stageRecord, signal, operation: "epub_roles" }));
+    const book = await convertEpub(bytes, {
+        fileName,
+        llm,
+        cache: createImportLlmCache({ sourceSha256: importRecord.source_sha256 }),
+        onProgress: createConversionProgress(reportProgress),
+    });
 
-    if (!config) return epubFiles(await convertEpub(bytes, { fileName, onProgress }), fileName);
-
-    try {
-        const book = await convertEpub(bytes, {
-            fileName,
-            llm: await createClient({ config, importRecord, stageRecord, signal, operation: "epub_roles" }),
-            cache: createImportLlmCache({ sourceSha256: importRecord.source_sha256 }),
-            onProgress,
-        });
-
-        return epubFiles(book, fileName);
-    } catch (error) {
-        if (signal?.aborted || error instanceof ConversionError) throw error;
-
-        logger.warn(
-            { err: error, importId: importRecord.id },
-            "The model did not read the unclear blocks of this EPUB",
-        );
-
-        const book = await convertEpub(bytes, { fileName, onProgress });
-
-        book.report.role_errors.push(error.message);
-
-        return epubFiles(book, fileName);
-    }
+    return epubFiles(book, fileName);
 }
 
 const totalOf = (counts = {}) => Object.values(counts).reduce((sum, count) => sum + count, 0);

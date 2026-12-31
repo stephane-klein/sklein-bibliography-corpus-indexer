@@ -484,7 +484,7 @@ test("retries transient errors three times and stops on a client error", async (
 
         await assert.rejects(
             client.chat({ messages: [{ role: "user", content: "hello" }], maxTokens: 100 }),
-            /bad key/,
+            (error) => error instanceof NonRetryableJobError && /refuses the call: .*bad key/.test(error.message),
         );
         assert.equal(refused.requests.length, 1);
     } finally {

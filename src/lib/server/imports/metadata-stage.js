@@ -91,7 +91,7 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
             root_nanoid: importRecord.root_nanoid,
             published_root_slug: publishedRootSlug,
             // The model finds the metadata of a PDF. The file gives the metadata of an EPUB.
-            ...(source.kind === "pdf" ? { pdf: source.modelOptions(importRecord) } : {}),
+            ...(source.kind === "pdf" ? { pdf: source.modelOptions() } : {}),
         },
         codeVersion: METADATA_CODE_VERSION,
     });

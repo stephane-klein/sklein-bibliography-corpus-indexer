@@ -13,7 +13,7 @@ import { limitMarkdownFiles } from "./import-limits.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
-const MARKDOWN_CODE_VERSION = "15";
+const MARKDOWN_CODE_VERSION = "16";
 const TOC_NAME = "toc.yaml";
 const REPORT_NAME = "report.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
@@ -114,7 +114,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
         options: {
             metadata_cache_key: metadataStage.cache_key,
             ...(importRecord.max_documents == null ? {} : { max_documents: importRecord.max_documents }),
-            [source.kind]: source.modelOptions(importRecord),
+            [source.kind]: source.modelOptions(),
         },
         codeVersion: MARKDOWN_CODE_VERSION,
     });

@@ -438,8 +438,9 @@ class LlmClient {
 
                 lastError = error;
 
+                // A wrong key or a refused model gives the same error at each try.
                 if (!isTransientError(error, timeoutSignal)) {
-                    throw error;
+                    throw new NonRetryableJobError(`The model refuses the call: ${error.message}`, { cause: error });
                 }
 
                 if (attempt === this.#retryWaits.length) break;

@@ -514,10 +514,13 @@ row with `origin = import`, `operation = epub_roles`, the import and stage ids
 and the `list_price` basis. The LLM configuration and prompt version are part
 of the markdown stage cache options.
 
-A missing API key, an invalid configuration, a network error or an invalid
-response never fails the markdown stage. The unclear blocks stay ordinary
-paragraphs. After an error of the model, the stage logs a warning, and
-`role_errors` contains the message. The stage cache keeps this result.
+Without an API key, the converter calls no model, and the unclear blocks stay
+ordinary paragraphs. An invalid answer has the same result for its batch, and
+`role_errors` contains the reason.
+
+With a key, an error of the model stops the stage. A refused key, a refused model, an
+unknown price or a reached budget is not retried. A network error is retried by the
+job. The stage cache would otherwise keep an incomplete conversion.
 
 ### Structure diagnostics
 
