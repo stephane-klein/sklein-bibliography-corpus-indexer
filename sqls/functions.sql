@@ -6359,6 +6359,57 @@ $$;
 COMMENT ON FUNCTION rerun_import_from_stage(BIGINT, TEXT, TEXT[])
     IS 'Resets the target stage and later stages to pending, clears cache_key, artifact_prefix, result and errors, deletes import_tasks of the reset stages, sets requested_at to now and enqueues the next handled stage from position 0. Keeps batch_id as the previous batch reference. Clears metadata fields when rerunning from metadata; keeps cost_entries and cached artifacts. Refuses imports with any active job whose payload carries the importId, stages whose earlier stage is not succeeded with a cache key and artifact prefix, and unknown imports or stages. Returns JSONB {ok, reason} or the schedule summary with from_stage.';
 
+-- Removes the test limits of an import and reruns it from the first stage that a limit
+-- changed. An earlier stage that is not usable moves the start back to that stage.
+CREATE OR REPLACE FUNCTION remove_import_test_limits(
+    _import_id BIGINT,
+    _handled_stages TEXT[] DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_from_stage TEXT;
+    v_rerun JSONB;
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.max_documents IS NULL AND v_import.max_chunks_per_document IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_partial');
+    END IF;
+
+    SELECT stage INTO v_from_stage
+      FROM import_stages
+     WHERE import_id = _import_id
+       AND (
+           stage = CASE WHEN v_import.max_documents IS NULL THEN 'chunks' ELSE 'markdown' END
+           OR state <> 'succeeded'
+           OR cache_key IS NULL
+           OR artifact_prefix IS NULL
+       )
+     ORDER BY position
+     LIMIT 1;
+
+    v_rerun := rerun_import_from_stage(_import_id, v_from_stage, _handled_stages);
+
+    IF (v_rerun->>'ok')::boolean IS TRUE THEN
+        UPDATE imports
+           SET max_documents = NULL,
+               max_chunks_per_document = NULL
+         WHERE id = _import_id;
+    END IF;
+
+    RETURN v_rerun;
+END;
+$$;
+
+COMMENT ON FUNCTION remove_import_test_limits(BIGINT, TEXT[])
+    IS 'Removes max_documents and max_chunks_per_document from an import and calls rerun_import_from_stage in the same transaction. Starts from markdown when max_documents was set, otherwise from chunks, or from an earlier stage that is not succeeded with a cache key and artifact prefix. Refuses an unknown import and an import without limits (import_not_partial). A refused rerun keeps the limits. Returns the JSONB result of rerun_import_from_stage.';
+
 
 
 -- Starts or restarts one import subtask. The stage and zero-based position

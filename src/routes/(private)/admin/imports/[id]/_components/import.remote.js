@@ -9,6 +9,7 @@ import {
     runConfirmImportSlug,
     runPauseImportBeforeStage,
     runPauseImportNow,
+    runRemoveImportTestLimits,
     runRerunImportFromStage,
     runResumeImportStage,
 } from "#lib/server/imports/actions.js";
@@ -162,6 +163,17 @@ export const rerunImport = form(rerunFormSchema, async ({ id, from_stage }) => {
 
     void getImport(id).reconnect();
     return { ok: true, action: "rerun", state: data.state, from_stage: fromStage };
+});
+
+export const completePartialImport = form(importIdFormSchema, async ({ id }) => {
+    requireAdminSession();
+
+    const data = await runRemoveImportTestLimits({ importId: id, handledStages: handledImportStages() });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "complete-partial", state: data.state, from_stage: data.from_stage };
 });
 
 export const clearImportCacheAndRerun = form(cacheClearFormSchema, async ({ id, stage, llm }) => {

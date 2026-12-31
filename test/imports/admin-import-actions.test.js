@@ -13,6 +13,7 @@ test("maps known action refusals to translated message keys", () => {
     assert.equal(importActionErrorKey("invalid_cache_scope"), "admin_import_action_error_invalid_cache_scope");
     assert.equal(importActionErrorKey("stage_cache_missing"), "admin_import_action_error_stage_cache_missing");
     assert.equal(importActionErrorKey("book_already_deleted"), "admin_import_action_error_book_already_deleted");
+    assert.equal(importActionErrorKey("import_not_partial"), "admin_import_action_error_import_not_partial");
     assert.equal(importActionErrorKey("unknown"), "admin_import_action_error_generic");
     assert.equal(importActionErrorKey(null), "admin_import_action_error_generic");
 });

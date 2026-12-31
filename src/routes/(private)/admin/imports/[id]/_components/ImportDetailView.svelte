@@ -13,6 +13,7 @@
         cancelImport,
         clearAllImportCache,
         clearImportCacheAndRerun,
+        completePartialImport,
         confirmImport,
         deleteBookForm,
         pauseImport,
@@ -36,6 +37,9 @@
     let cancelTriggerButton = $state(null);
     let cancelConfirmButton = $state(null);
     let confirmingCacheClear = $state(null);
+    let confirmingComplete = $state(false);
+    let completeTriggerButton = $state(null);
+    let completeConfirmButton = $state(null);
     const locale = $derived(getLocale());
     const dateTimeFormatter = $derived(new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }));
     const integerFormatter = $derived(new Intl.NumberFormat(locale));
@@ -198,6 +202,18 @@
         cancelTriggerButton?.focus();
     }
 
+    async function askCompleteConfirm() {
+        confirmingComplete = true;
+        await tick();
+        completeConfirmButton?.focus();
+    }
+
+    async function cancelCompleteConfirm() {
+        confirmingComplete = false;
+        await tick();
+        completeTriggerButton?.focus();
+    }
+
     function askCacheClear(stage) {
         confirmingCacheClear = stage;
     }
@@ -338,8 +354,71 @@
         </h1>
         <p class="mt-1 text-sm text-gray-600">{importRecord.source_file_name}</p>
         {#if isPartialImport()}
-            <p class="mt-1 text-xs font-semibold text-amber-800">{partialLimitsText()}</p>
+            <div class="mt-1 flex flex-wrap items-center gap-2">
+                <p class="text-xs font-semibold text-amber-800">{partialLimitsText()}</p>
+                {#if !confirmingComplete}
+                    <button
+                        bind:this={completeTriggerButton}
+                        class="cursor-pointer rounded-sm border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        type="button"
+                        disabled={activeJob}
+                        onclick={askCompleteConfirm}
+                    >
+                        {m.admin_import_complete_action()}
+                    </button>
+                {/if}
+            </div>
+            {#if confirmingComplete}
+                <div
+                    class="mt-2 max-w-xl rounded-sm border border-amber-200 bg-amber-50 px-3 py-2.5"
+                    role="alertdialog"
+                    aria-labelledby="complete-import-confirm-title"
+                    aria-describedby="complete-import-confirm-hint"
+                >
+                    <p
+                        id="complete-import-confirm-title"
+                        class="text-xs font-semibold text-amber-900"
+                    >
+                        {m.admin_import_complete_confirm()}
+                    </p>
+                    <p
+                        id="complete-import-confirm-hint"
+                        class="mt-1 text-xs text-amber-800"
+                    >
+                        {m.admin_import_complete_hint()}
+                    </p>
+                    <form
+                        {...completePartialImport}
+                        class="mt-2 flex flex-wrap items-center gap-2"
+                    >
+                        <input {...completePartialImport.fields.id.as("hidden", importRecord.id)} />
+                        <button
+                            bind:this={completeConfirmButton}
+                            class="cursor-pointer rounded-sm bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                            type="submit"
+                            disabled={activeJob || completePartialImport.pending > 0}
+                        >
+                            {completePartialImport.pending > 0
+                                ? m.admin_import_action_pending()
+                                : m.admin_import_complete_action()}
+                        </button>
+                        <button
+                            class="cursor-pointer rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                            type="button"
+                            onclick={cancelCompleteConfirm}
+                        >
+                            {m.admin_import_action_cancel()}
+                        </button>
+                    </form>
+                </div>
+            {/if}
         {/if}
+        {@render actionFeedback(
+            completePartialImport.result,
+            completePartialImport.result?.ok
+                ? m.admin_import_complete_success({ stage: stageLabel(completePartialImport.result.from_stage) })
+                : "",
+        )}
     </div>
     <div class="flex flex-wrap items-center gap-2">
         <span class="inline-flex rounded-full px-2 py-0.5 text-xs font-semibold {stateClass(importRecord.state)}">

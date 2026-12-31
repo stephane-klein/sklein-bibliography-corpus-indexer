@@ -70,3 +70,15 @@ export async function runRerunImportFromStage({ importId, fromStage, handledStag
 
     return row.data;
 }
+
+export async function runRemoveImportTestLimits({ importId, handledStages }) {
+    const [row] = await sql.unsafe(
+        `SELECT remove_import_test_limits(
+            _import_id => $1::bigint,
+            _handled_stages => $2::text[]
+        ) AS data`,
+        [importId, handledStages],
+    );
+
+    return row.data;
+}

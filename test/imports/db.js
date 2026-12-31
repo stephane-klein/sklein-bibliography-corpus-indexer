@@ -2770,3 +2770,84 @@ test("the page data shows the progress of a stage, and a new start clears it", {
         assert.equal(await readProgress(), null);
     });
 });
+
+const ALL_STAGES = ["metadata", "markdown", "chunks", "embeddings", "index"];
+
+async function removeTestLimits(tx, importId) {
+    const [row] = await tx.unsafe(
+        `SELECT remove_import_test_limits(
+            _import_id => $1::bigint,
+            _handled_stages => $2::text[]
+        ) AS data`,
+        [importId, ALL_STAGES],
+    );
+
+    return row.data;
+}
+
+async function readTestLimits(tx, importId) {
+    const [row] = await tx`
+        SELECT max_documents,
+               max_chunks_per_document
+          FROM imports
+         WHERE id = ${importId}::bigint
+    `;
+
+    return [row.max_documents, row.max_chunks_per_document];
+}
+
+// Creates an import whose given stages are finished, without a waiting job.
+async function createLimitedImport(tx, name, { succeeded = ALL_STAGES, ...limits }) {
+    const ownerUserId = await createUser(tx, name);
+    const created = await createImport(tx, { ownerUserId, sha: sourceSha(name), ...limits });
+
+    await tx`
+        UPDATE import_stages
+           SET state = 'succeeded',
+               cache_key = 'key',
+               artifact_prefix = 'prefix/'
+         WHERE import_id = ${created.id}::bigint
+           AND stage = ANY(${succeeded}::text[])
+    `;
+    await tx`DELETE FROM jobs WHERE payload->>'importId' = ${String(created.id)}`;
+
+    return created;
+}
+
+test("removing the test limits reruns from the first stage that they changed", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const cases = [
+            { name: "limits-both", maxDocuments: 4, maxChunksPerDocument: 8, expected: "markdown" },
+            { name: "limits-documents", maxDocuments: 4, expected: "markdown" },
+            { name: "limits-chunks", maxChunksPerDocument: 8, expected: "chunks" },
+            { name: "limits-no-metadata", maxDocuments: 4, succeeded: [], expected: "metadata" },
+            { name: "limits-no-markdown", maxChunksPerDocument: 8, succeeded: ["metadata"], expected: "markdown" },
+        ];
+
+        for (const { name, expected, ...options } of cases) {
+            const created = await createLimitedImport(tx, name, options);
+            const result = await removeTestLimits(tx, created.id);
+
+            assert.equal(result.ok, true, name);
+            assert.equal(result.from_stage, expected, name);
+            assert.equal(result.next_stage, expected, name);
+            assert.deepEqual(await readTestLimits(tx, created.id), [null, null], name);
+        }
+    });
+});
+
+test("a refused rerun keeps the test limits", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const created = await createLimitedImport(tx, "limits-active-job", { maxDocuments: 4 });
+
+        await rerunImport(tx, created.id, "index", ALL_STAGES);
+
+        const refused = await removeTestLimits(tx, created.id);
+        assert.deepEqual([refused.ok, refused.reason], [false, "import_has_active_job"]);
+        assert.deepEqual(await readTestLimits(tx, created.id), [4, null]);
+
+        const full = await createLimitedImport(tx, "limits-none", {});
+        assert.equal((await removeTestLimits(tx, full.id)).reason, "import_not_partial");
+        assert.equal((await removeTestLimits(tx, "999999999")).reason, "import_not_found");
+    });
+});

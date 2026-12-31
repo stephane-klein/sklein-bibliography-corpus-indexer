@@ -9,6 +9,7 @@ const KNOWN_REASONS = new Set([
     "import_waiting_confirmation",
     "stage_already_started",
     "import_not_paused",
+    "import_not_partial",
     "unknown_stage",
     "previous_stage_incomplete",
     "stage_cache_not_supported",

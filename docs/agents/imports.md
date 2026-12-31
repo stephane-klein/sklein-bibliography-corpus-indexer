@@ -114,6 +114,11 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   any active job whose payload carries the import id (stage, batch child or
   finalizer), and refuses a stage when an earlier stage is not `succeeded`
   with a `cache_key` and an `artifact_prefix` (`previous_stage_incomplete`).
+- `remove_import_test_limits(_import_id, _handled_stages)`: removes the two test
+  limits and calls `rerun_import_from_stage` in the same transaction. It starts
+  from `markdown` when `max_documents` was set, otherwise from `chunks`. It starts
+  earlier when an earlier stage is not usable. A refused rerun keeps the limits.
+  An import without limits returns `import_not_partial`.
 - `import_stage_position(_stage)`: returns the fixed stage order.
 
 ## Administrator test imports
@@ -134,9 +139,11 @@ import flows.
   each document before it writes the sidecar and manifest `chunk_count`.
   `embeddings` and `index` receive only these chunks.
 - The stage cache keys include a limit only when it is set, so full imports
-  keep their existing cache keys. A rerun keeps the limits of its import. To
-  run a complete import after a test import, delete the book and create a new
-  import from the source file.
+  keep their existing cache keys. A rerun keeps the limits of its import.
+- The "Switch to full import" button of the detail page removes both limits and
+  reruns the import. It calls `remove_import_test_limits`. The root nanoid stays
+  the same, and the cached model answers are used again. The embeddings of the
+  whole book are computed.
 
 Stage transitions ack the job `import.stage` with payload
 `{ "importId": "<id>", "stage": "<stage>" }`. The worker touches one job at a
