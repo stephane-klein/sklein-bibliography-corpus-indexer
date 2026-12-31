@@ -32,13 +32,15 @@ function safeRelativePath(path) {
 
 // Writes one task row per Markdown file. writtenKeys holds the files that are already in
 // the cache.
-async function saveMarkdownFiles({ files, cache, stageRecord, checkpoint, writtenKeys }) {
+async function saveMarkdownFiles({ files, cache, stageRecord, checkpoint, reportProgress, writtenKeys }) {
     const taskResults = [];
 
     for (const [position, file] of files.entries()) {
         const relativePath = safeRelativePath(file.path);
         const key = `${cache.artifactPrefix}markdown/${relativePath}`;
         const cacheHit = writtenKeys.has(key);
+
+        reportProgress({ step: "files", done: position, total: files.length });
 
         await checkpoint();
         await beginImportTask({
@@ -103,7 +105,7 @@ async function loadArtifacts(artifactPrefix) {
     };
 }
 
-export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, signal }) {
+export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, signal, reportProgress }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
     const source = findImportSource(importRecord.source_content_type);
     const cache = buildImportStageCache({
@@ -129,6 +131,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
             stageRecord,
             checkpoint,
             signal,
+            reportProgress,
         }));
     const files = limitMarkdownFiles(converted.markdown, importRecord.max_documents ?? null);
 
@@ -149,6 +152,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
         cache,
         stageRecord,
         checkpoint,
+        reportProgress,
         writtenKeys: stored?.writtenKeys ?? new Set(),
     });
 

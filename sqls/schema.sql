@@ -1605,6 +1605,7 @@ CREATE TABLE import_stages (
     artifact_prefix TEXT,
     batch_id BIGINT REFERENCES job_batches(id) ON DELETE SET NULL,
     result JSONB NOT NULL DEFAULT '{}'::jsonb,
+    progress JSONB,
     error TEXT,
     started_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,
@@ -1642,6 +1643,8 @@ COMMENT ON COLUMN import_stages.batch_id IS
     'Last job batch dispatched by this stage, or NULL before the first batch and for sequential stages.';
 COMMENT ON COLUMN import_stages.result IS
     'JSONB summary returned by the stage; artifacts are listed here for the CLI and web interface.';
+COMMENT ON COLUMN import_stages.progress IS
+    'Progress of the current or last attempt: step, and for a step with a known length done and total. NULL before the first report. The worker writes it at most every two seconds.';
 COMMENT ON COLUMN import_stages.error IS
     'Last failure message of the stage, truncated to 2000 characters.';
 COMMENT ON COLUMN import_stages.started_at IS

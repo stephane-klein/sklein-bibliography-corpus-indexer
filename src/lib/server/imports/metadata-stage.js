@@ -81,7 +81,7 @@ export async function findPublishedRootSlug(rootNanoid, { db = sql } = {}) {
     return root?.slug ?? null;
 }
 
-export async function runMetadataStage({ importRecord, stageRecord, checkpoint, signal }) {
+export async function runMetadataStage({ importRecord, stageRecord, checkpoint, signal, reportProgress }) {
     const source = findImportSource(importRecord.source_content_type);
     const publishedRootSlug = await findPublishedRootSlug(importRecord.root_nanoid);
     const cache = buildImportStageCache({
@@ -145,6 +145,7 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
             stageRecord,
             checkpoint,
             signal,
+            reportProgress,
         });
         await checkpoint();
 

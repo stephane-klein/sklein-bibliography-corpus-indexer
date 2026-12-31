@@ -2746,3 +2746,27 @@ test("rerun refuses a cleaned book from chunks and allows metadata and markdown"
         assert.equal(allowedMetadata.next_stage, "metadata");
     });
 });
+
+test("the page data shows the progress of a stage, and a new start clears it", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "stage-progress");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("stage-progress") });
+        const progress = { step: "pages", done: 12, total: 354 };
+        const readProgress = async () => {
+            const [row] = await tx`SELECT get_import_page_data(_import_id => ${created.id}::bigint) AS data`;
+            return row.data.stages[0].progress;
+        };
+
+        await startStage(tx, created.id, "metadata");
+        await tx`
+            UPDATE import_stages
+               SET progress = ${tx.json(progress)}
+             WHERE import_id = ${created.id}::bigint
+               AND stage = 'metadata'
+        `;
+        assert.deepEqual(await readProgress(), progress);
+
+        await startStage(tx, created.id, "metadata");
+        assert.equal(await readProgress(), null);
+    });
+});

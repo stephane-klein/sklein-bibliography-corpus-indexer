@@ -51,6 +51,15 @@
         skipped: "admin_imports_state_skipped",
     };
 
+    const PROGRESS_KEYS = {
+        first_pages: "admin_import_progress_first_pages",
+        preparation: "admin_import_progress_preparation",
+        pages: "admin_import_progress_pages",
+        roles: "admin_import_progress_roles",
+        assembly: "admin_import_progress_assembly",
+        files: "admin_import_progress_files",
+    };
+
     const STAGE_KEYS = {
         metadata: "admin_import_stage_metadata",
         markdown: "admin_import_stage_markdown",
@@ -217,6 +226,49 @@
         }
     });
 </script>
+
+{#snippet stageProgress(progress, isRunning)}
+    {const label = $derived(PROGRESS_KEYS[progress.step] ? m[PROGRESS_KEYS[progress.step]]() : progress.step)}
+    {const percent = $derived(progress.total > 0 ? Math.round((100 * progress.done) / progress.total) : null)}
+    <div class="mt-2 text-xs text-gray-800">
+        <p class="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span>
+                {#if !isRunning}{m.admin_import_progress_stopped()}{/if}
+                {label}
+            </span>
+            {#if percent !== null}
+                <span class="tabular-nums">
+                    {m.admin_import_progress_count({
+                        done: integerFormatter.format(progress.done),
+                        total: integerFormatter.format(progress.total),
+                    })} · {percent} %
+                </span>
+            {/if}
+        </p>
+        {#if percent !== null}
+            <div
+                class="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-200"
+                role="progressbar"
+                aria-label={m.admin_import_progress_title()}
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow={percent}
+            >
+                <div
+                    class="h-full rounded-full {isRunning ? 'bg-blue-600' : 'bg-gray-500'}"
+                    style:width="{percent}%"
+                ></div>
+            </div>
+        {/if}
+        {#if progress.step === "pages"}
+            <p class="mt-1 text-[11px] tabular-nums text-gray-600">
+                {m.admin_import_progress_cached({ count: progress.cached })} ·
+                {m.admin_import_progress_flagged({ count: progress.flagged })} ·
+                {m.admin_import_progress_cost({ cost: formatUsd(progress.cost_usd) })}
+            </p>
+        {/if}
+    </div>
+{/snippet}
 
 {#snippet taskTree(tasks)}
     <ul class="ml-3 mt-1 flex list-none flex-col gap-1 border-l border-gray-200 pl-3">
@@ -875,6 +927,10 @@
                             {m.admin_import_stage_finished({ date: formatDateTime(stage.finished_at) })}
                         {/if}
                     </p>
+                {/if}
+
+                {#if stage.progress && ["running", "paused", "failed"].includes(stage.state)}
+                    {@render stageProgress(stage.progress, stage.state === "running")}
                 {/if}
 
                 {#if stage.error}

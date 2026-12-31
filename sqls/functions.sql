@@ -5535,6 +5535,7 @@ BEGIN
         UPDATE import_stages
            SET state = 'running',
                error = NULL,
+               progress = NULL,
                started_at = now(),
                finished_at = NULL,
                updated_at = now()
@@ -7105,6 +7106,7 @@ AS $$
                     'cache_key', s.cache_key,
                     'artifact_prefix', s.artifact_prefix,
                     'result', s.result,
+                    'progress', s.progress,
                     'tasks', COALESCE((
                         SELECT jsonb_agg(
                             jsonb_build_object(

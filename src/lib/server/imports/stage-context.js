@@ -1,5 +1,7 @@
 import { sql } from "#lib/server/pg.js";
 
+import { createStageProgress } from "./stage-progress.js";
+
 export class ImportPauseNowError extends Error {
     constructor(importId, stage) {
         super(`Pause now requested for import ${importId} stage ${stage}`);
@@ -15,10 +17,14 @@ export class ImportCancelledError extends Error {
 }
 
 export function createImportStageContext({ importId, importRecord, stageRecord, signal }) {
+    const progress = createStageProgress(stageRecord.id);
+
     return {
         importRecord,
         stageRecord,
         signal,
+        reportProgress: progress.report,
+        flushProgress: progress.flush,
         async checkpoint() {
             if (signal?.aborted) {
                 throw new Error("Job aborted during worker shutdown");

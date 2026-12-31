@@ -26,6 +26,11 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
   `index` (5). `batch_id` points to the last job batch of a parallel stage;
   the planner also stores `cache_key` and `artifact_prefix` while the stage is
   still `running`.
+  `progress` holds the step of the current attempt, with `done` and `total` when the
+  step has a known length. `createStageProgress()` in `stage-progress.js` writes it at
+  most every two seconds, and at once for a new step. A write that fails never stops
+  the import. `start_import_stage` clears it. After a failure or a pause, the import
+  page shows where the stage stopped.
 - `import_tasks`: child tasks created by a stage for its units of work. Each
   row belongs to one `import_stages` row and carries a stable zero-based
   position, title, state, cache key, result and dates. A planner writes all

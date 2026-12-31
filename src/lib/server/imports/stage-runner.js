@@ -76,6 +76,9 @@ export async function runImportStage(payload, { signal } = {}) {
 
         return { status: "completed", importId, stage, result: completed };
     } catch (error) {
+        // The page then shows where the stage stopped.
+        await context.flushProgress();
+
         if (error instanceof ImportCancelledError) {
             return { status: "cancelled", reason: "import_cancelled", importId, stage };
         }

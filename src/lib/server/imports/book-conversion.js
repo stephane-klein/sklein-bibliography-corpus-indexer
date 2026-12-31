@@ -92,7 +92,9 @@ async function withoutConversionRetry(convert) {
     }
 }
 
-async function readPdfSource({ bytes, importRecord, stageRecord, checkpoint, signal }) {
+async function readPdfSource({ bytes, importRecord, stageRecord, checkpoint, signal, reportProgress }) {
+    reportProgress({ step: "first_pages" });
+
     const llm = await createPdfClient({ importRecord, stageRecord, signal, operation: "pdf_metadata" });
     const { metadata } = await withoutConversionRetry(() =>
         readPdfMetadata(bytes, {
@@ -113,30 +115,56 @@ async function readEpubSource({ bytes }) {
     return { ...metadata, source_kind: "epub" };
 }
 
-async function convertPdfSource({ bytes, importRecord, stageRecord, checkpoint, signal }) {
+// Changes the events of a converter into the progress that the import page shows. The cost
+// counts only the pages paid by this run.
+export function createConversionProgress(reportProgress) {
+    const pages = { cached: 0, flagged: 0, cost_usd: 0 };
+
+    return ({ stage, done, total, isCached, record }) => {
+        if (stage !== "pages") {
+            reportProgress({ step: stage, ...(total ? { done, total } : {}) });
+            return;
+        }
+
+        if (isCached) pages.cached += 1;
+        else pages.cost_usd += record.cost_usd;
+        if (record.suspects.length + record.structure.length > 0) pages.flagged += 1;
+
+        reportProgress({ step: "pages", done, total, ...pages });
+    };
+}
+
+async function convertPdfSource({ bytes, importRecord, stageRecord, checkpoint, signal, reportProgress }) {
+    reportProgress({ step: "preparation" });
+
     const fileName = importRecord.source_file_name;
     const book = await convertPdf(bytes, {
         fileName,
         llm: await createPdfClient({ importRecord, stageRecord, signal, operation: "pdf_conversion" }),
         cache: createImportLlmCache({ sourceSha256: importRecord.source_sha256 }),
         checkpoint,
+        onProgress: createConversionProgress(reportProgress),
     });
 
     return pdfFiles(book, fileName);
 }
 
 // When the model does not answer, the unclear blocks stay paragraphs. The report tells it.
-async function convertEpubSource({ bytes, importRecord, stageRecord, signal }) {
+async function convertEpubSource({ bytes, importRecord, stageRecord, signal, reportProgress }) {
+    reportProgress({ step: "preparation" });
+
+    const onProgress = createConversionProgress(reportProgress);
     const fileName = importRecord.source_file_name;
     const config = findEpubModel(importRecord);
 
-    if (!config) return epubFiles(await convertEpub(bytes, { fileName }), fileName);
+    if (!config) return epubFiles(await convertEpub(bytes, { fileName, onProgress }), fileName);
 
     try {
         const book = await convertEpub(bytes, {
             fileName,
             llm: await createClient({ config, importRecord, stageRecord, signal, operation: "epub_roles" }),
             cache: createImportLlmCache({ sourceSha256: importRecord.source_sha256 }),
+            onProgress,
         });
 
         return epubFiles(book, fileName);
@@ -148,7 +176,7 @@ async function convertEpubSource({ bytes, importRecord, stageRecord, signal }) {
             "The model did not read the unclear blocks of this EPUB",
         );
 
-        const book = await convertEpub(bytes, { fileName });
+        const book = await convertEpub(bytes, { fileName, onProgress });
 
         book.report.role_errors.push(error.message);
 

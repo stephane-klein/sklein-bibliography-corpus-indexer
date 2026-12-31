@@ -84,7 +84,7 @@ export async function findRoles(candidates, { title, llm, cache, onProgress, rep
         }
 
         for (const [id, role] of Object.entries(result.roles)) roles.set(id, role);
-        onProgress({ stage: "roles", message: `${roles.size}/${candidates.length} unclear blocks` });
+        onProgress({ stage: "roles", done: roles.size, total: candidates.length });
     }
 
     return roles;
