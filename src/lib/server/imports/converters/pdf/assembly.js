@@ -3,10 +3,10 @@
 // The pages come first in reading order, then the notes. No model call.
 
 import { Counter } from "../lib/counter.js";
-import { ConversionError } from "../lib/errors.js";
 import { roundTo } from "../lib/numbers.js";
 import { encodePng } from "../lib/png.js";
 import { splitLines, strip, withoutMarks } from "../lib/text.js";
+import { compareWordCounts } from "../lib/word-check.js";
 import { isQuote, isSeparatorLine, mergeQuotes, renderBlocks, splitBlocks } from "./blocks.js";
 import { cutFigure, figureBoxes } from "./figures.js";
 import { joinPages } from "./join-pages.js";
@@ -18,6 +18,7 @@ import {
     escapeDollars,
     isSignature,
     plainOrdinals,
+    repairOrdinalCalls,
     signatureLine,
     styleHeading,
     styleQuoteTitle,
@@ -201,7 +202,7 @@ function countTokens(markdown) {
     return new Counter(words(withoutMarks(markdownToText(text).toLowerCase())));
 }
 
-// Checks that no word is lost or added without a known reason.
+// Tells which words are lost or added without a known reason.
 function checkWords(pages, markdown, adjustments) {
     const source = new Counter();
 
@@ -212,16 +213,8 @@ function checkWords(pages, markdown, adjustments) {
     }
 
     const final = countTokens(markdown);
-    const missing = source.minus(final);
-    const added = final.minus(source);
 
-    if (missing.size > 0 || added.size > 0) {
-        throw new ConversionError(
-            `Word check failed: missing=${JSON.stringify(missing.toObject())} added=${JSON.stringify(added.toObject())}`,
-        );
-    }
-
-    return { pages: source.total(), book: final.total() };
+    return { pages: source.total(), book: final.total(), ...compareWordCounts(source, final, "Assembly of the pages") };
 }
 
 const createReport = () => ({
@@ -268,13 +261,17 @@ export function assemblePages(records, { rawPages, bookLines = [], margins, pdf,
         adjustments,
     };
     const pages = filterPages(
-        ordered.map((record) => ({
-            number: record.page,
-            kind: record.kind || "body",
-            markdown: record.markdown || "",
-            sourceMarkdown: record.markdown || "",
-            lines: bookLines[record.page - 1] ?? [],
-        })),
+        ordered.map((record) => {
+            const markdown = repairOrdinalCalls(record.markdown || "");
+
+            return {
+                number: record.page,
+                kind: record.kind || "body",
+                markdown,
+                sourceMarkdown: markdown,
+                lines: bookLines[record.page - 1] ?? [],
+            };
+        }),
         context,
     );
 

@@ -200,6 +200,27 @@ test("ordinals", () => {
     includes(markdown, "<sup>14</sup>");
 });
 
+test("ordinal written as a note call", () => {
+    const [markdown, report] = assemble([page(1, "Au milieu du XX[^e] siècle.")]);
+    includes(markdown, "XXe siècle");
+    assert.deepEqual(report.unmatched_calls, []);
+    assert.equal(report.words.missing, undefined);
+
+    const [noted] = assemble([page(1, "Le point 5[^e] du texte.\n\n[^e]: Une note.")]);
+    includes(noted, "point 5[^1] du texte");
+});
+
+test("call inside a note", () => {
+    const [markdown] = assemble([page(1, "Un appel[^1] et un autre[^2].\n\n[^1]: Voir la suite[^2].\n\n[^2]: Fin.")]);
+    includes(markdown, "[^1]: Voir la suite<sup>2</sup>.");
+});
+
+test("two notes without call and with the same number", () => {
+    const [markdown] = assemble([page(9, "Texte.\n\n[^3]: Une note.\n\n[^3]: Une autre note.")]);
+    includes(markdown, "[^p9-3]: Une note.");
+    includes(markdown, "[^p9-3-2]: Une autre note.");
+});
+
 test("endnotes", () => {
     const [markdown] = assemble([
         page(1, "Chapitre un[^1] et deux[^2]."),

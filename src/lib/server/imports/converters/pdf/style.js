@@ -28,6 +28,7 @@ const RAISED_RE = new RegExp(
     "gu",
 );
 const RAISED = new Set("e er ers re res ère ème èmes me mes lle lles gr nd nde st rd th".split(" "));
+const ORDINAL_CALL_RE = new RegExp(`${WORD_START}(\\d+|[IVXLC]+)\\[\\^(${LETTER}{1,4})\\](?!:)`, "gu");
 
 const DOLLAR_RE = new RegExp(`${FORMULA_SOURCE}|(?<!\\\\)\\$`, "gsu");
 export const TABLE_SEPARATOR_RE = /^\|(?:\s*:?-{3,}:?\s*\|)+\s*$/u;
@@ -38,6 +39,14 @@ export function plainOrdinals(markdown) {
         const letters = (tagged ?? raised).normalize("NFKC");
         return RAISED.has(letters) ? start + letters : match;
     });
+}
+
+// The model can write the raised letters of XX<sup>e</sup> as a note call: XX[^e]. This
+// writes them as raised letters, except when the page has a note with this label.
+export function repairOrdinalCalls(markdown) {
+    return markdown.replace(ORDINAL_CALL_RE, (match, start, letters) =>
+        RAISED.has(letters) && !markdown.includes(`[^${letters}]:`) ? `${start}<sup>${letters}</sup>` : match,
+    );
 }
 
 // Writes \$ for a dollar amount. Leaves the formulas between $ alone.

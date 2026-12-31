@@ -4,9 +4,9 @@
 // numbers start at 1. No model call.
 
 import { Counter } from "../lib/counter.js";
-import { ConversionError } from "../lib/errors.js";
 import { parseHeading, writeHeading } from "../lib/headings.js";
 import { WORD_CHAR, WORD_EDGE, WORD_START, isBlank, isDigits, strip } from "../lib/text.js";
+import { compareWordCounts } from "../lib/word-check.js";
 import { isChapterNumber } from "./outline.js";
 import { countWords, markdownToText, words } from "./page-text.js";
 
@@ -23,7 +23,7 @@ const plainTitle = (title) => strip(markdownToText(title.replace(CALL_RE, "")));
 const countLines = (lines) => countWords(lines.join("\n"));
 
 // Separates the text of the book from its notes. notes is a Map: label -> text.
-function splitNotes(body) {
+function splitNotes(body, problems) {
     const lines = body.split("\n");
     const first = lines.findIndex((line) => NOTE_RE.test(line));
     const notes = new Map();
@@ -36,18 +36,42 @@ function splitNotes(body) {
 
         if (start) {
             [, label] = start;
-            if (notes.has(label)) throw new ConversionError(`Note ${label} is written twice`);
-            notes.set(label, line);
+
+            // Two notes with the same number: the second one follows the first one.
+            if (notes.has(label)) {
+                problems.push(`Note ${label} is written twice`);
+                notes.set(label, `${notes.get(label)}\n\n    ${line.slice(start[0].length)}`);
+            } else {
+                notes.set(label, line);
+            }
         } else if (isBlank(line) || line.startsWith("    ")) {
             notes.set(label, `${notes.get(label)}\n${line}`);
         } else {
-            throw new ConversionError(`Text after the notes: ${line.slice(0, 60)}`);
+            problems.push(`Text after the notes: ${line.slice(0, 60)}`);
+            notes.set(label, `${notes.get(label)}\n    ${line}`);
         }
     }
 
     for (const [key, text] of notes) notes.set(key, strip(text));
 
     return { lines: lines.slice(0, first), notes };
+}
+
+// Each note has one call. Another call becomes a raised number.
+function dropExtraCalls(lines, notes, problems) {
+    const called = new Set();
+
+    return lines.map((line) =>
+        line.replace(CALL_RE, (call, label) => {
+            if (notes.has(label) && !called.has(label)) {
+                called.add(label);
+                return call;
+            }
+
+            problems.push(`Note ${label} is ${notes.has(label) ? "called twice" : "missing"}`);
+            return `<sup>${label}</sup>`;
+        }),
+    );
 }
 
 // Cuts before each heading of this level.
@@ -162,8 +186,8 @@ function fullReference(label, order, notes) {
 
 const wordCounts = (text) => new Counter(words(markdownToText(text.replace(/\[\^[^\]\s]+\]:?/gu, ""))));
 
-// Checks that no word is lost, and that calls and notes go in pairs.
-function checkSections(book, sections) {
+// Tells which words are lost, and which sections have calls and notes that do not agree.
+function checkSections(book, sections, problems) {
     const total = new Counter();
 
     for (const { title, markdown } of sections) {
@@ -174,33 +198,26 @@ function checkSections(book, sections) {
         total.addAll(wordCounts(markdown));
 
         if (calls.join(" ") !== numbered || calls.some((label, index) => label !== String(index + 1))) {
-            throw new ConversionError(`${title}: calls and notes do not match`);
+            problems.push(`${title}: calls and notes do not match`);
         }
     }
 
-    const missing = book.minus(total);
-    const added = total.minus(book);
-
-    if (missing.size > 0 || added.size > 0) {
-        throw new ConversionError(
-            `Section word check failed: missing=${JSON.stringify(missing.toObject())} added=${JSON.stringify(added.toObject())}`,
-        );
-    }
+    return compareWordCounts(book, total, "Split into sections");
 }
 
 // Returns { sections, report }. body is the Markdown of the book, without frontmatter
 // and without its title. Each section is
 // { title, parent, page, markdown, words, notes }.
 export function splitBook(body, { title: bookTitle, headings = [], notePairs = [], maxWords = MAX_WORDS }) {
-    const { lines, notes } = splitNotes(strip(body));
+    const problems = [];
+    const { lines: written, notes } = splitNotes(strip(body), problems);
+    const lines = dropExtraCalls(written, notes, problems);
     const sections = cutSections(lines, bookTitle, maxWords);
     const owners = new Map();
     const order = [];
 
     for (const section of sections) {
         for (const label of callsOf([section.title, ...section.lines].join("\n"))) {
-            if (!notes.has(label) || owners.has(label))
-                throw new ConversionError(`Note ${label} is missing or called twice`);
             owners.set(label, section);
             order.push(label);
             section.notes.push(label);
@@ -218,7 +235,7 @@ export function splitBook(body, { title: bookTitle, headings = [], notePairs = [
     }
 
     const distantReferences = [];
-    const written = sections.map((section, index) => {
+    const contents = sections.map((section, index) => {
         const called = section.notes.filter((label) => owners.has(label));
         const numbers = new Map(called.map((label, position) => [label, String(position + 1)]));
         const text = strip([`# ${section.title}`, "", ...section.lines].join("\n"));
@@ -251,7 +268,14 @@ export function splitBook(body, { title: bookTitle, headings = [], notePairs = [
     const book = wordCounts([...lines, ...notes.values()].join("\n"));
     // The text before the first heading takes the title of the book.
     if (!parseHeading(lines[0])) book.addAll(wordCounts(bookTitle));
-    checkSections(book, written);
+    const wordDifferences = checkSections(book, contents, problems);
 
-    return { sections: written, report: { distant_references: distantReferences } };
+    return {
+        sections: contents,
+        report: {
+            distant_references: distantReferences,
+            ...(problems.length > 0 ? { note_problems: problems } : {}),
+            ...(wordDifferences.missing ? { section_words: wordDifferences } : {}),
+        },
+    };
 }

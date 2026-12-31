@@ -906,6 +906,39 @@
                             </dt>
                             <dd class="tabular-nums text-gray-800">{pdf.orphan_notes}</dd>
                         </div>
+                        <!-- An import from before these checks has no word count. -->
+                        {#if pdf.words !== undefined}
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_epub_missing_words_label()}
+                                </dt>
+                                <dd class="break-words tabular-nums text-gray-800">
+                                    {m.admin_import_epub_missing_words_value({
+                                        missing: pdf.missing_words,
+                                        total: pdf.words,
+                                    })}
+                                    {#if pdf.missing_word_list.length > 0}({pdf.missing_word_list.join(", ")}){/if}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_pdf_added_words_label()}
+                                </dt>
+                                <dd class="break-words tabular-nums text-gray-800">
+                                    {pdf.added_words}
+                                    {#if pdf.added_word_list.length > 0}({pdf.added_word_list.join(", ")}){/if}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_pdf_note_problems_label()}
+                                </dt>
+                                <dd class="break-words tabular-nums text-gray-800">
+                                    {pdf.note_problems.length}
+                                    {#if pdf.note_problems.length > 0}({pdf.note_problems.join("; ")}){/if}
+                                </dd>
+                            </div>
+                        {/if}
                         <div class="sm:col-span-3">
                             <dt class="text-[11px] font-semibold text-gray-600">
                                 {m.admin_import_pdf_flagged_label()}

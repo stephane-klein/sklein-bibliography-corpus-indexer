@@ -21,6 +21,7 @@ const NOTE_RE = /^\[\^([^\]\s]+)\]:\s*/u;
 const CALL_RE = new RegExp(`\\[\\^([^\\]\\s]+)\\](?!:)|<sup>(${WORD_CHAR}+)</sup>|([⁰¹²³⁴-⁹]+)`, "gu");
 const HAS_CALL_RE = new RegExp(CALL_RE.source, "u");
 const PRINTED_LABEL_RE = /^\[\^previous\]:\s*(\d{1,3})[.)]\s+/u;
+const SHIFTED_LABEL_RE = /^\[\^(\d{1,3})\]:\s*(\d{1,3})[.)]\s+/u;
 const ROMAN_RE = new RegExp(`${WORD_EDGE}(?=[XVI])X{0,3}(?:IX|IV|V?I{0,3})${WORD_EDGE}(?!['’])`, "gu");
 const LOWER_RE = new RegExp(`^${NOT_WORD_CHAR}*[a-zà-ÿœ]`, "u");
 // These three distances are in points.
@@ -144,6 +145,29 @@ function repairListBeforeNotes({ page, after, adjustments }) {
         }
     });
     page.blocks.splice(-1, 1, ...notes);
+
+    return true;
+}
+
+// The model gave the first note the number of the last note, but the printed number is the
+// next one: "[^18]: 19. The note". The model can also invent the call of this number.
+function repairShiftedLabel({ page, raw, scanned, lastLabel, adjustments }) {
+    const block = page.blocks.find((item) => item.kind === "note");
+    const printed = SHIFTED_LABEL_RE.exec(block?.text ?? "");
+
+    if (!printed || printed[1] !== lastLabel || Number(printed[2]) !== Number(lastLabel) + 1) return false;
+
+    block.text = `[^${printed[2]}]: ${block.text.slice(printed[0].length)}`;
+    adjustments.push([`${printed[2]}.`, ""]);
+
+    if (!scanned && !words(joinLineHyphens(raw)).includes(lastLabel)) {
+        const call = `[^${lastLabel}]`;
+
+        for (const item of page.blocks.filter(({ kind }) => kind !== "note")) {
+            if (item.text) item.text = item.text.replaceAll(call, "");
+            if (item.paragraphs) item.paragraphs = item.paragraphs.map((text) => text.replaceAll(call, ""));
+        }
+    }
 
     return true;
 }
@@ -285,6 +309,7 @@ const NOTE_REPAIRS = {
     "list before notes": repairListBeforeNotes,
     "page between notes": repairPageBetweenNotes,
     "printed label": repairPrintedLabel,
+    "shifted label": repairShiftedLabel,
     "invented note": removeInventedNotes,
     "repeated label": repairRepeatedLabel,
     "paragraphs of a note": repairParagraphsOfNotes,

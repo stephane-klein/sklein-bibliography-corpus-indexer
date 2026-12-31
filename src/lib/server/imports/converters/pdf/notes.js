@@ -37,6 +37,17 @@ function parseNumberedNotes(block, page) {
     return notes;
 }
 
+// A call inside a note has the printed number of another note. This number changes in the
+// Markdown, so the call becomes a raised number.
+function plainCalls(note, report) {
+    note.paragraphs = note.paragraphs.map((text) =>
+        text.replace(CALL_RE, (_, label) => {
+            report.unmatched_calls.push({ page: note.page, label });
+            return `<sup>${label}</sup>`;
+        }),
+    );
+}
+
 // Takes the notes out of the pages. A note that continues on the next page is joined.
 export function collectNotes(pages, { counts, report, adjustments }) {
     const notes = [];
@@ -82,6 +93,8 @@ export function collectNotes(pages, { counts, report, adjustments }) {
             target.paragraphs.push(...note.paragraphs);
         }
     }
+
+    for (const note of notes) plainCalls(note, report);
 
     return notes;
 }
@@ -214,14 +227,19 @@ function renderNote(note) {
 }
 
 // Writes the notes with a call first, then the notes without a call. These ones take a
-// label such as p90-3: page 90, printed number 3.
+// label such as p90-3: page 90, printed number 3. The second one is p90-3-2.
 export function renderNotes(notes) {
     const linked = notes
         .filter((note) => note.newLabel !== null)
         .sort((a, b) => Number(a.newLabel) - Number(b.newLabel));
     const orphans = notes
         .filter((note) => note.newLabel === null)
-        .map((note) => ({ ...note, newLabel: `p${note.page}-${note.label}` }));
+        .map((note, index, all) => {
+            const isSame = (other) => other.page === note.page && other.label === note.label;
+            const rank = all.slice(0, index).filter(isSame).length + 1;
+
+            return { ...note, newLabel: `p${note.page}-${note.label}${rank > 1 ? `-${rank}` : ""}` };
+        });
 
     return [...linked, ...orphans].map(renderNote).join("\n\n");
 }

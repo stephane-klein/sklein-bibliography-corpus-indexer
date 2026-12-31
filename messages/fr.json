@@ -1250,6 +1250,8 @@
   "admin_import_pdf_pages_value": "{read} lues, {kept} gardées",
   "admin_import_pdf_flagged_label": "Pages signalées",
   "admin_import_pdf_orphan_notes_label": "Notes sans lien",
+  "admin_import_pdf_added_words_label": "Mots ajoutés",
+  "admin_import_pdf_note_problems_label": "Notes à vérifier",
   "admin_import_pdf_cost_label": "Coût de la lecture",
   "admin_import_epub_missing_words_label": "Mots perdus",
   "admin_import_epub_missing_words_value": "{missing} sur {total}",

@@ -3,6 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Counter } from "../../../src/lib/server/imports/converters/lib/counter.js";
+import { ConversionError } from "../../../src/lib/server/imports/converters/lib/errors.js";
+import { compareWordCounts } from "../../../src/lib/server/imports/converters/lib/word-check.js";
 import { splitBook } from "../../../src/lib/server/imports/converters/pdf/sections.js";
 import { includes } from "./helpers.js";
 
@@ -99,5 +102,24 @@ test("distant reference", () => {
 });
 
 test("missing note", () => {
-    assert.throws(() => split("## Un\n\nTexte[^1]."), /missing or called twice/u);
+    const { sections, report } = split("## Un\n\nTexte[^1].");
+
+    includes(sections[0].markdown, "Texte<sup>1</sup>.");
+    assert.deepEqual(report.note_problems, ["Note 1 is missing"]);
+});
+
+test("note called twice", () => {
+    const { sections, report } = split("## Un\n\nTexte[^1] et suite[^1].\n\n[^1]: Note.");
+
+    includes(sections[0].markdown, "Texte[^1] et suite<sup>1</sup>.");
+    assert.deepEqual(report.note_problems, ["Note 1 is called twice"]);
+});
+
+test("a small difference of words is reported, a large one stops the conversion", () => {
+    const book = new Counter(Array.from({ length: 200 }, (_, index) => `w${index}`));
+    const without = (count) => new Counter([...book.keys()].slice(count));
+
+    assert.deepEqual(compareWordCounts(book, book, "Step"), {});
+    assert.deepEqual(compareWordCounts(book, without(1), "Step"), { missing: { w0: 1 }, added: {} });
+    assert.throws(() => compareWordCounts(book, without(3), "Step"), ConversionError);
 });

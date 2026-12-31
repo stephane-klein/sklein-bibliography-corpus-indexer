@@ -118,6 +118,20 @@ test("repeated label", () => {
     includes(markdown, "[^1]: La note commence et elle finit là.");
 });
 
+test("shifted label with an invented call", () => {
+    const pages = [
+        page(1, "Un appel[^18] et un autre[^19]."),
+        page(2, "[^18]: La note commence et", "notes"),
+        page(3, "elle finit là.[^18]\n\n[^18]: 19. Fin.", "notes"),
+    ];
+    const [markdown, report] = assemble(pages, {
+        rawPages: ["Un appel18 et un autre19.", "18. La note commence et", "elle finit là.\n19. Fin."],
+    });
+    includes(markdown, "[^1]: La note commence et elle finit là.\n\n[^2]: Fin.");
+    assert.deepEqual(report.orphan_notes, []);
+    assert.ok(repairs(report).some(([number, repair]) => number === 3 && repair === "shifted label"));
+});
+
 test("same number with its own call", () => {
     const [markdown] = assemble([
         page(1, "Un appel[^1].\n\n[^1]: Note A.", "notes"),

@@ -156,6 +156,23 @@ async function convertEpubSource({ bytes, importRecord, stageRecord, signal }) {
     }
 }
 
+const totalOf = (counts = {}) => Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+// Joins the word differences of the two steps that check the words of a PDF.
+function pdfWordDifferences({ words, section_words: sectionWords = {} }) {
+    const differences = [words, sectionWords];
+    const listOf = (key) => [...new Set(differences.flatMap((item) => Object.keys(item[key] ?? {})))];
+    const countOf = (key) => differences.reduce((sum, item) => sum + totalOf(item[key]), 0);
+
+    return {
+        words: words.book,
+        missing_words: countOf("missing"),
+        missing_word_list: listOf("missing"),
+        added_words: countOf("added"),
+        added_word_list: listOf("added"),
+    };
+}
+
 // Keeps the part of the report that the import page shows.
 export function summarizePdfReport(report) {
     const flagged = [...report.suspect_pages, ...report.structure_problems].map(({ page }) => page);
@@ -165,6 +182,8 @@ export function summarizePdfReport(report) {
         pages_kept: report.pages.kept,
         flagged_pages: [...new Set(flagged)].sort((a, b) => a - b),
         orphan_notes: report.orphan_notes.length,
+        note_problems: report.note_problems ?? [],
+        ...pdfWordDifferences(report),
         cost_usd: report.estimated_cost_usd,
         cost_basis: "list_price",
     };
