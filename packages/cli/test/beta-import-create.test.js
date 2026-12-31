@@ -54,10 +54,7 @@ test("streams the file and sends the import options", async (t) => {
 
         const result = await runBetaImportCreate({
             filePath,
-            tocReview: false,
-            markdownClean: true,
             pauseAt: "metadata",
-            batch: true,
             url: BASE_URL,
             token: "secret-token",
         });
@@ -67,9 +64,6 @@ test("streams the file and sends the import options", async (t) => {
         const url = new URL(calls[0].url);
         assert.equal(url.origin + url.pathname, `${BASE_URL}/api/v1/admin/imports`);
         assert.equal(url.searchParams.get("file_name"), "book.epub");
-        assert.equal(url.searchParams.get("toc_review"), "0");
-        assert.equal(url.searchParams.get("markdown_clean"), "1");
-        assert.equal(url.searchParams.get("batch"), "1");
         assert.equal(url.searchParams.get("pause_at"), "metadata");
         assert.equal(calls[0].options.method, "POST");
         assert.equal(calls[0].options.headers["Content-Type"], "application/epub+zip");

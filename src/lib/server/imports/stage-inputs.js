@@ -36,9 +36,6 @@ export async function loadImportRecord(importId) {
                title_slug,
                root_slug,
                state,
-               toc_review_enabled,
-               markdown_clean_enabled,
-               llm_batch_enabled,
                max_documents,
                max_chunks_per_document
           FROM imports

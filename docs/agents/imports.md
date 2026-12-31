@@ -21,12 +21,11 @@ The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
   cannot resume; a rerun from a stage can restart it once running jobs stopped. `max_documents` and
   `max_chunks_per_document` store optional administrator test limits; `NULL`
   keeps the full import for that dimension.
-- `import_stages`: seven rows per import created with it, in fixed order:
-  `metadata` (1), `toc_review` (2), `markdown` (3), `markdown_clean` (4),
-  `chunks` (5), `embeddings` (6), `index` (7). A disabled stage is `skipped`
-  with `result.reason = option_disabled`. `batch_id` points to the last job
-  batch of a parallel stage; the planner also stores `cache_key` and
-  `artifact_prefix` while the stage is still `running`.
+- `import_stages`: five rows per import created with it, in fixed order:
+  `metadata` (1), `markdown` (2), `chunks` (3), `embeddings` (4),
+  `index` (5). `batch_id` points to the last job batch of a parallel stage;
+  the planner also stores `cache_key` and `artifact_prefix` while the stage is
+  still `running`.
 - `import_tasks`: child tasks created by a stage for its units of work. Each
   row belongs to one `import_stages` row and carries a stable zero-based
   position, title, state, cache key, result and dates. A planner writes all
@@ -50,11 +49,11 @@ All functions live in [`sqls/functions.sql`](../../sqls/functions.sql), are
 reloaded on every `pnpm migrate` and use named arguments at call sites.
 
 - `create_import_with_stages(...)`: inserts the import with a reserved id, its
-  seven stages, `requested_at` (the supplied timestamp, default `now()`) and
-  the optional limits `max_documents` and `max_chunks_per_document`; skips
-  disabled stages; starts paused when `pause_at_stage` is `metadata`. The
-  upload routes pass the time captured at the start of the POST, so upload
-  streaming counts in the duration.
+  five stages, `requested_at` (the supplied timestamp, default `now()`) and
+  the optional limits `max_documents` and `max_chunks_per_document`; starts
+  paused when `pause_at_stage` is `metadata`. The upload routes pass the time
+  captured at the start of the POST, so upload streaming counts in the
+  duration.
 - `create_import_with_stages_and_first_job(...)`: calls the creation function
   and inserts the first `import.stage` metadata job in the same transaction,
   except when the import starts paused before metadata.
@@ -103,13 +102,13 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   `result.reason = import_cancelled`. Running jobs stop at their next
   checkpoint; cache, costs and history stay. Refuses finished imports.
 - `rerun_import_from_stage(_import_id, _from_stage, _handled_stages)`:
-  resets the chosen stage and later non-disabled stages to pending, clears
-  their cache key, artifact prefix, result and error, sets `requested_at` to
-  `now()`, keeps `batch_id` as the previous batch reference, keeps
-  `cost_entries`, cached artifacts and the test limits, and schedules the next
-  handled stage. Refuses any active job whose payload carries the import id
-  (stage, batch child or finalizer) and a disabled skipped stage as the start
-  stage.
+  resets the chosen stage and later stages to pending, clears their cache key,
+  artifact prefix, result and error, sets `requested_at` to `now()`, keeps
+  `batch_id` as the previous batch reference, keeps `cost_entries`, cached
+  artifacts and the test limits, and schedules the next handled stage. Refuses
+  any active job whose payload carries the import id (stage, batch child or
+  finalizer), and refuses a stage when an earlier stage is not `succeeded`
+  with a `cache_key` and an `artifact_prefix` (`previous_stage_incomplete`).
 - `import_stage_position(_stage)`: returns the fixed stage order.
 
 ## Administrator test imports
@@ -124,12 +123,11 @@ import flows.
 - `max_documents` limits the `markdown` stage to the first N Markdown content
   documents in reading order. Parent `00-index.md` pages required by the book
   tree are kept and do not count toward N. Later stages read the Markdown files
-  in the stage cache, so `markdown_clean`, `chunks`, `embeddings` and `index`
-  work on this subset.
+  in the stage cache, so `chunks`, `embeddings` and `index` work on this
+  subset.
 - `max_chunks_per_document` limits the `chunks` stage to the first N chunks of
   each document before it writes the sidecar and manifest `chunk_count`.
-  `embeddings` and `index` receive only these chunks. `markdown_clean` still
-  processes every paragraph of the selected documents.
+  `embeddings` and `index` receive only these chunks.
 - The stage cache keys include a limit only when it is set, so full imports
   keep their existing cache keys. A rerun keeps the limits of its import. To
   run a complete import after a test import, delete the book and create a new
@@ -137,11 +135,10 @@ import flows.
 
 Stage transitions ack the job `import.stage` with payload
 `{ "importId": "<id>", "stage": "<stage>" }`. The worker touches one job at a
-time. The `markdown_clean` and `embeddings` stage handlers can return a
-`deferred` outcome after starting a job batch; `runImportStage` then leaves the
-stage `running` without calling `complete_import_stage_and_enqueue_next`. The
-batch finalizer completes the stage on success or marks it failed when a child
-job failed for good.
+time. The `embeddings` stage handler can return a `deferred` outcome after
+starting a job batch; `runImportStage` then leaves the stage `running` without
+calling `complete_import_stage_and_enqueue_next`. The batch finalizer completes
+the stage on success or marks it failed when a child job failed for good.
 
 `cancel_import` marks the import `cancelled` before the worker reaches its next
 checkpoint. The checkpoint throws `ImportCancelledError`; the stage runner and
@@ -164,17 +161,12 @@ uploaded there by `src/ensure-bucket.js` on every startup.
     own config and root slug. It also includes the published root slug when
     that node exists, so a rerun keeps the slug.
   - `metadata` writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json`.
-- `toc_review` writes `toc.yaml`, and `batch-job.json` while a Mistral batch
-  job is pending.
-- `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images
-  under `markdown/images/`. One `import_tasks` row tracks each Markdown file.
-- `markdown_clean` writes cleaned `markdown/<file>.md` files,
-  `clean-report.yaml` and one per-file statistics JSON under
-  `files/<parent-position>.json`. Each Markdown file is a parent task and each
-  LLM batch is a child task in `import_tasks`.
-- `chunks` writes one `markdown/<file>.md.yaml` sidecar per included Markdown
-  file. Each sidecar follows the CLI schema 2 and one `import_tasks` row tracks
-  it.
+- `markdown` reads `toc.raw.yaml` from `metadata`, then writes `toc.yaml` and
+  `markdown/<file>.md`, with extracted images under `markdown/images/`. One
+  `import_tasks` row tracks each Markdown file.
+- `chunks` reads the Markdown files from `markdown` and writes one
+  `markdown/<file>.md.yaml` sidecar per included Markdown file. Each sidecar
+  follows the CLI schema 2 and one `import_tasks` row tracks it.
 - `embeddings` writes one `markdown/<file>.md.embeddings.bin` and the completed
   sidecar with its embedding fields. One `import_tasks` row tracks each batch.
   Each batch cache entry is stored as `batches/<cache-hash>.json` under the
@@ -190,10 +182,8 @@ stage prefix forces the stage to run again.
 
 - `POST /api/v1/admin/imports?file_name=<name>` streams the raw EPUB or PDF
   body into `imports/<id>/source/<file-name>` with `Content-Length` and
-  `X-Content-SHA256`. Options: `toc_review=0|1`, `markdown_clean=0|1`,
-  `batch=0|1`, `pause_at=<stage>`. `batch=1` submits the TOC review to the
-  Mistral batch API with the batch price basis. A duplicate active SHA-256
-  returns `409`.
+  `X-Content-SHA256`. Options: `pause_at=<stage>`, `max_documents` and
+  `max_chunks_per_document`. A duplicate active SHA-256 returns `409`.
 - `GET /api/v1/admin/imports` lists imports (`page_size`, `offset`).
 - `GET /api/v1/admin/imports/<id>` returns the import, stages, cost totals and
   `has_active_job`.
@@ -205,18 +195,17 @@ stage prefix forces the stage to run again.
   `/cancel` cancels the import permanently; `/rerun` with `{ from_stage }`
   resets from a stage and enqueues it again.
 - `POST /api/v1/admin/imports/<id>/cache/clear` with
-  `{ stage, file?, llm?, dry_run? }` or `{ all: true, llm?, dry_run? }`
-  deletes the cache without changing the import state. The stage mode removes
-  the chosen stage cache prefix and the later cached outputs: the `chunks`
-  sidecars and the `embeddings` sidecars and binaries, while keeping the
-  content-addressed `embeddings/batches/`. The `all` mode removes every
-  recorded stage prefix of the import, including `embeddings/batches/` and
-  the `index` summary. `file` is only accepted for `markdown_clean` and
-  removes one Markdown file from `markdown_clean`, `chunks` and `embeddings`.
-  `llm=true` removes the shared `cache/llm/...` entries of the affected
-  `markdown_clean` batches. The import must have no active job. The admin
-  import page offers both a per-stage action that clears and reruns, and a
-  clear-all button that only deletes the cache.
+  `{ stage, llm?, dry_run? }` or `{ all: true, llm?, dry_run? }` deletes the
+  cache without changing the import state. The stage mode removes the chosen
+  stage cache prefix and the later cached outputs: the `chunks` sidecars and
+  the `embeddings` sidecars and binaries, while keeping the content-addressed
+  `embeddings/batches/`. The `all` mode removes every recorded stage prefix of
+  the import, including `embeddings/batches/` and the `index` summary.
+  `llm=true` also deletes `cache/<source-sha256>/llm/` for this import. This
+  folder is still empty in this version. Responses currently stored in the
+  shared `cache/llm/` folder are not deleted. The import must have no active
+  job. The admin import page offers both a per-stage action that clears and
+  reruns, and a clear-all button that only deletes the cache.
 - `DELETE /api/v1/admin/imports/books/<nanoid>` deletes one imported book by
   its root nanoid. `src/lib/server/imports/delete-book.js` deletes the final
   folder and source copy from RustFS, then calls `delete_imported_book` to
@@ -229,7 +218,7 @@ stage prefix forces the stage to run again.
   `beta import pause <id> --at <stage>`, `beta import pause <id> --now`,
   `beta import resume <id>`, `beta import cancel <id>`,
   `beta import rerun <id> [--from <stage>]`,
-  `beta import cache-clear <id> --stage <stage> [--file <chemin>] [--llm] [--dry-run]`
+  `beta import cache-clear <id> --stage <stage> [--llm] [--dry-run]`
   or `beta import cache-clear <id> --all [--llm] [--dry-run]`,
   `beta book delete <nanoid>`.
 
@@ -319,64 +308,11 @@ The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the
 stages that have a handler.
 
-## TOC review stage
-
-The `toc_review` stage is handled by
-`src/lib/server/imports/toc-review-stage.js`. It reads `config.yaml` and
-`toc.raw.yaml` from the completed `metadata` stage cache and writes the reviewed
-`toc.yaml` to its own cache. The review uses the Mistral Chat Completions API
-with `mistral-5-nano` by default, strict JSON schema output and
-`reasoning_effort` (`high` by default; `low`, `high` or `max` for this model).
-The prompt lists entries in flat pre-order with ids `e0`, `e1`, and so on.
-Raw TOC entries without a title are ignored before the prompt and validation;
-children of an untitled container keep their place at the container's depth.
-The model can change only each entry's title and hierarchy depth. The output
-token limit is the larger of 16 384 tokens and 300 tokens per entry, capped at
-65 536 tokens, so the reasoning budget does not consume the whole JSON output
-allowance. A truncated response (`finish_reason = length`) or an empty text is
-rejected with the finish reason, output tokens and token limit in the error.
-The error is non-retryable, so the worker marks the stage and job failed
-without repeating the paid call.
-The code
-keeps the raw entry order and the original `slug`, `path` and `href` values,
-and rejects missing, duplicate, unknown or empty entries. Titles are whitespace
-normalized; every top-level entry gets depth 1 and a depth jump is capped at one
-level more than the previous entry.
-
-Each API response is cached under `cache/llm/...` after the TOC output passes
-validation. The cache key includes the provider, model, prompt version, prompt
-messages, schema, optional temperature, token limit and reasoning effort. A
-cache hit makes no provider call and writes no `cost_entries` row. A new call
-records one `cost_entries` row with `origin = import`, `operation = toc_review`,
-the import and stage ids, input and output tokens, cached input tokens from
-`prompt_tokens_details.cached_tokens`, and the `list_price` or `batch` basis.
-The response parser accepts `message.content` as a string or as a Mistral chunk
-list; only `text` chunks are concatenated and `thinking` chunks are ignored.
-
-With `llm_batch_enabled`, the stage submits one inline Mistral batch job with
-`POST /v1/batch/jobs` and polls `GET /v1/batch/jobs/<id>` at each checkpoint.
-The job id and request hash are written to `batch-job.json` in the stage cache
-before polling, so a retry resumes the same batch job instead of submitting a
-second one. When the job succeeds, the stage downloads the output file, reads
-the line with `custom_id = toc_review` and records the cost with the `batch`
-price basis. A batch job that does not finish before the configured timeout
-fails the stage; a retry reuses the stored batch job id.
-
-The stage result lists the provider, model, reasoning effort, prompt version,
-batch flag and batch job id, raw and reviewed entry counts, changed title and
-depth counts, `cache_hit`, `llm_cache_hit`, tokens, cost and the `toc.yaml`
-artifact. One `import_tasks` row tracks the stage. An empty TOC writes an empty
-`toc.yaml` without an API call. The stage requires
-`SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` and uses the provider, model,
-reasoning effort, base URL and timeout settings documented in the README.
-
 ## Markdown stage
 
 The `markdown` stage is handled by
 `src/lib/server/imports/markdown-stage.js`. It reads `config.yaml` and
-`toc.raw.yaml` from the completed `metadata` stage cache. When the `toc_review`
-stage succeeded, it reads the reviewed `toc.yaml` from the `toc_review` cache;
-otherwise (a disabled or skipped review) it falls back to `toc.raw.yaml`. It
+`toc.raw.yaml` from the completed `metadata` stage cache. It
 splits the EPUB spine or rendered PDF pages into Markdown files with the ported
 `epub-to-markdown` algorithm, writes a deterministic `toc.yaml` copy of the
 selected TOC, and extracts referenced images to `markdown/images/`. EPUB images
@@ -412,8 +348,7 @@ The renderer supports `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` and
 `ENCADRÉ`. A title can follow the marker on the same line. An unknown marker
 stays a normal blockquote. The renderer emits an `<aside class="callout">`
 block with a title paragraph. Callouts do not receive `quote_kind` or
-`quote_attribution`, and `markdown_clean` leaves their lines unchanged because
-they start with `>`. The PDF reader emits `ENCADRÉ` for text inside a stroked
+`quote_attribution`. The PDF reader emits `ENCADRÉ` for text inside a stroked
 box. Other indented PDF blocks become standard blockquotes.
 
 ### EPUB semantic conversion
@@ -484,81 +419,12 @@ The stage result contains a `structure` object with the counts
 holds the status (`resolved`, `skipped` or `error`), the reason when skipped,
 the prompt version, cache hits, tokens and cost.
 
-## Markdown clean stage
-
-The `markdown_clean` stage is handled by
-`src/lib/server/imports/markdown-clean-stage.js`. It reads the Markdown files
-from the completed `markdown` stage cache and writes cleaned copies under
-`markdown/` in its own cache, plus `clean-report.yaml`. Only plain prose
-paragraphs are sent to the LLM. Headings, lists, blockquotes, tables, fenced
-code, footnote definitions, images and paragraphs with hard line breaks stay
-unchanged. Soft-wrapped lines are joined with spaces for the model, and a
-changed paragraph is wrapped again with `max_line_length`.
-
-The prompt `markdown-clean-v1` asks for strict JSON schema output with an
-`edits` list. Each edit carries a 1-based batch paragraph number, an exact
-`before` substring and an `after` replacement. The local validator rejects an
-edit when the paragraph is out of range, the replacement is empty or
-multiline, the length delta exceeds 12 characters, `before` does not occur
-exactly once, digits or sentence count change without an accepted OCR context,
-or the Markdown syntax structure changes. Rejected edits stay unchanged and
-are recorded in the report; an invalid overall LLM response fails the stage.
-Applied and rejected examples are capped in the report.
-
-The output token cap scales with the prompt size: eight tokens per estimated
-input token (three input characters per token), with a minimum of 8192 and a
-maximum of 65536 tokens. When Mistral returns `finish_reason = length` or no
-text chunk, the stage retries once with the cap doubled (up to 65536). Each
-provider call records its cost. If the second response is still truncated or
-empty, the stage fails with an explicit error showing the finish reason,
-output tokens and cap. That error is non-retryable at the job level, so the
-worker does not repeat the paid call.
-
-LLM responses use the shared `cache/llm/...` cache and the same Mistral
-provider, model, `reasoning_effort` and JSON chunk parser as `toc_review`. The
-cache key omits `max_tokens`, so changing the output cap reuses valid cached
-responses; the stage also looks up the legacy key with `max_tokens = 8192` for
-responses cached before that change. Each provider call records one
-`cost_entries` row with `origin = import`, `operation = markdown_clean`, the
-import and stage ids and the `list_price` basis. A cached response records no
-new cost. The stage uses the synchronous Mistral API for now; batch mode for
-`markdown_clean` is left for iteration 8. Its cache key includes the `markdown`
-stage key, provider, model, `reasoning_effort` and prompt version.
-
-The `markdown_clean` stage job first plans every Markdown file and every LLM
-batch. It writes all `import_tasks` rows, stores the stage cache key and
-artifact prefix on `import_stages`, and starts a job batch with one
-`import.markdown_clean.file` job per Markdown file. The plan is reused when the
-planner is retried; completed tasks keep their state on resume.
-
-Each file job reconstructs its batch requests from the input file, uses the
-shared LLM cache, writes the cleaned file and a per-file statistics file, and
-marks its `import_tasks` parent and child rows succeeded. When it hits a pause
-now request at a checkpoint, it marks its tasks paused, pauses the stage and
-cancels the batch; resume starts a new batch for unfinished files. When the last file
-job is terminal, the batch enqueues one `import.markdown_clean.finalize` job.
-The finalizer aggregates the per-file statistics, writes `clean-report.yaml`,
-and completes the stage through `complete_import_stage_and_enqueue_next`. It
-marks the stage failed when a child job failed for good.
-
-Each Markdown file has one parent `import_tasks` row; each LLM batch is a child
-row with its paragraph count, applied and rejected edits, input tokens, output
-tokens and cost. The parent row stores the same input tokens, output tokens and
-cost for the file. A stage cache hit reuses the cleaned files and report without
-a provider call, marks all tasks succeeded and copies the per-file statistics
-into the parent task results. The result lists the provider, model, reasoning
-effort, prompt version, files, paragraphs, batches, edits applied and rejected,
-LLM cache hits, `cache_hit`, tokens, cost and the `markdown/` and
-`clean-report.yaml` artifacts.
-
 ## Chunks stage
 
 The `chunks` stage is handled by `src/lib/server/imports/chunks-stage.js`. It
 loads `config.yaml` from the metadata cache and reads the Markdown files from
-the `markdown_clean` cache when that stage succeeded, otherwise from the
-`markdown` cache. It includes the selected `markdown_clean` cache key in its
-own options. It builds the same book tree as the CLI and skips `config.exclude`
-files. It chunks each included file with the ported CLI algorithm and writes
+the `markdown` cache. It includes the `markdown` cache key in its own options.
+It builds the same book tree as the CLI and skips `config.exclude` files. It chunks each included file with the ported CLI algorithm and writes
 one `.md.yaml` sidecar with manifest schema version 2. The sidecar manifest
 contains the source file, content hash, tokenizer, chunk limit, splitter and
 chunk count. Each included file is one cached, tracked task; a cached sidecar
@@ -605,17 +471,15 @@ provider load; a global cap across pods remains a separate concern.
 The `index` stage is handled by `src/lib/server/imports/index-stage.js`. It
 reads the metadata, markdown, chunks and embeddings caches, builds the root and
 child nodes with the shared book tree rules, and validates every chunk sync
-request before changing the application data. It reads the cleaned Markdown
-files when `markdown_clean` succeeded, otherwise the raw Markdown files. It
-streams the uploaded source file into the sources bucket under
+request before changing the application data. It reads the Markdown files from
+the `markdown` cache. It streams the uploaded source file into the sources bucket under
 `books/<root_slug>/<file>` (skipping the copy when the target already has the
 same checksum and size), replaces the final folder `books/<root_slug>/` in the
 imports bucket from the stage caches, then syncs nodes, chunks and the
 `content_node_source_files` row in one PostgreSQL transaction through the
 shared modules used by the admin sync routes. The published folder takes
-`toc.yaml` and `markdown/images/` from the `markdown` cache, Markdown files
-from `markdown_clean` when it succeeded or from `markdown` otherwise, and
-embedding files from the `embeddings` cache. All nodes, chunks and vectors are written together;
+`toc.yaml`, `markdown/images/` and the Markdown files from the `markdown`
+cache, and embedding files from the `embeddings` cache. All nodes, chunks and vectors are written together;
 the stage only succeeds after that commit. The SQL completion transition then
 marks the import succeeded and enqueues one `bm25.reindex` job for this import.
 The job handler calls the same `reindexBm25()` function as the synchronous
@@ -673,7 +537,7 @@ and also check `locals.user.is_admin === true`.
 - `/admin/imports/<id>/` uses `getImport` with `query.live` (five-second poll).
   Each tick calls `get_import_page_signature`; `get_import_page_data` runs and
   yields a new value only when the signature changed. The page shows the import identity, global error,
-  a partial import badge and limits when test limits are set, the seven stages
+  a partial import badge and limits when test limits are set, the five stages
   with nested task trees, cost totals and cost lines, and artifact download
   links. `get_import_page_data` returns `tasks` per stage,
   `cost.lines`, `has_book` and the existing fields in one JSONB document. The
@@ -694,8 +558,8 @@ and also check `locals.user.is_admin === true`.
   keeps a download link. Other files and directories use the download route.
 - The detail page exposes remote forms for the admin actions: confirm a slug
   conflict, pause before a pending stage, pause now for a pending or running
-  import, resume, cancel the import permanently, rerun from a non-disabled
-  stage, and delete the book after an inline confirmation. The pause now form
+  import, resume, cancel the import permanently, rerun from a stage whose
+  earlier stages completed, and delete the book after an inline confirmation. The pause now form
   requests a pause of the running stage at its next checkpoint; the button
   hides while the request is pending and the page shows "Pause now requested".
   The cancel form asks for an inline confirmation, sets the import to

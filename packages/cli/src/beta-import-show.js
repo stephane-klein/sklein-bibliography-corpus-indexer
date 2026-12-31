@@ -5,7 +5,6 @@ import { formatPartialImportLimits } from "./import-test-limits.js";
 
 const DEFAULT_WATCH_INTERVAL_MS = 1000;
 const STAGE_REASON_LABELS = {
-    option_disabled: "option disabled",
     handler_not_available: "handler not available",
     import_cancelled: "import cancelled",
 };

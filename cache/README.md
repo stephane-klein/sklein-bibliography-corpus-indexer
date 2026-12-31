@@ -35,19 +35,13 @@ books/
 
 - `imports/<import-id>/source/<file>` is the uploaded EPUB or PDF source file.
 - `cache/<source-sha256-hex>/<stage>/<cache-hash>/` holds the cached artifacts
-  of one stage. The `metadata` stage writes `config.yaml` and `toc.raw.yaml`.
-- The `toc_review` stage writes the reviewed `toc.yaml`. While a Mistral batch
-  job is pending it also stores `batch-job.json` with the job id and request
-  hash.
-- The `markdown` stage reads `toc.yaml` from `toc_review` when that stage
-  succeeded, otherwise reads `toc.raw.yaml` from `metadata`. It writes its own
+  of one stage. The `metadata` stage writes `config.yaml`, `toc.raw.yaml` and
+  `openlibrary.json`.
+- The `markdown` stage reads `toc.raw.yaml` from `metadata`. It writes its own
   `toc.yaml` copy, the Markdown files under `markdown/`, and their images under
   `markdown/images/`.
-- The `markdown_clean` stage writes cleaned `markdown/<file>.md` files and
-  `clean-report.yaml`.
-- The `chunks` stage reads the cleaned Markdown files when `markdown_clean`
-  succeeded, otherwise the raw `markdown` files. It writes one `.md.yaml`
-  sidecar next to each included Markdown file.
+- The `chunks` stage reads the Markdown files from `markdown` and writes one
+  `.md.yaml` sidecar next to each included Markdown file.
 - The `embeddings` stage writes the `.md.embeddings.bin` files, completed
   sidecars and one cached JSON result per embedding batch under `batches/`.
 - `cache/llm/` caches each LLM response by provider, model, prompt version and
@@ -71,8 +65,10 @@ force a stage to run again, change an input option or delete its
 `cache/<source-sha256-hex>/<stage>/<cache-hash>/` prefix in this bucket. The
 admin import page and `beta import cache-clear` delete the stage prefix and
 the later output caches: the `chunks` sidecars and the `embeddings` sidecars
-and binaries. They keep the content-addressed `embeddings/batches/` entries
-and, unless `--llm` is passed for `markdown_clean`, the shared LLM responses.
+and binaries. They keep the content-addressed `embeddings/batches/` entries.
+Passing `--llm` also deletes `cache/<source-sha256>/llm/` for that import.
+This folder is still empty in this version. Responses currently stored in the
+shared `cache/llm/` folder are not deleted.
 The import page also offers a clear-all action, and `beta import cache-clear`
 accepts `--all`: both delete every recorded stage prefix of the import,
 including the `embeddings/batches/` entries and the `index` summary, without

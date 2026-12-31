@@ -989,13 +989,10 @@ export function GET() {
                 post: {
                     summary: "Create an import from a streamed EPUB or PDF (admin)",
                     description:
-                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409. The import and its seven stages are created with the first metadata job unless paused before metadata. Optional max_documents and max_chunks_per_document parameters create an incomplete administrator test import.",
+                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409. The import and its five stages are created with the first metadata job unless paused before metadata. Optional max_documents and max_chunks_per_document parameters create an incomplete administrator test import.",
                     security: [{ adminBearer: [] }],
                     parameters: [
                         { name: "file_name", in: "query", required: true, schema: { type: "string" } },
-                        { name: "toc_review", in: "query", schema: { type: "string", enum: ["0", "1"] } },
-                        { name: "markdown_clean", in: "query", schema: { type: "string", enum: ["0", "1"] } },
-                        { name: "batch", in: "query", schema: { type: "string", enum: ["0", "1"] } },
                         {
                             name: "max_documents",
                             in: "query",
@@ -1013,15 +1010,7 @@ export function GET() {
                             in: "query",
                             schema: {
                                 type: "string",
-                                enum: [
-                                    "metadata",
-                                    "toc_review",
-                                    "markdown",
-                                    "markdown_clean",
-                                    "chunks",
-                                    "embeddings",
-                                    "index",
-                                ],
+                                enum: ["metadata", "markdown", "chunks", "embeddings", "index"],
                             },
                         },
                         { name: "Content-Length", in: "header", required: true, schema: { type: "integer" } },
@@ -1065,7 +1054,7 @@ export function GET() {
                 get: {
                     summary: "Get one import with its stages and costs (admin)",
                     description:
-                        "Returns the import record, its seven stages ordered by position, cost totals and whether an active import.stage job exists.",
+                        "Returns the import record, its five stages ordered by position, cost totals and whether an active import.stage job exists.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     responses: {
@@ -1321,9 +1310,9 @@ export function GET() {
             },
             "/api/v1/admin/imports/{id}/cache/clear": {
                 post: {
-                    summary: "Delete cached import artifacts and optionally LLM responses (admin)",
+                    summary: "Delete cached import artifacts and optionally this import LLM responses (admin)",
                     description:
-                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages, or every stage cache prefix when all=true. The stage mode clears the chunks sidecars and the embeddings sidecars and binaries while keeping the content-addressed embeddings batches. The all mode also clears the embeddings batches and the index summary. For markdown_clean, file targets one Markdown file only, and llm=true also deletes the shared LLM response cache entries for the affected markdown_clean batches. The operation does not change the import state or enqueue a rerun. Refused while an import job is active.",
+                        "Deletes the cache prefix of the chosen stage and the cached outputs of the later stages, or every stage cache prefix when all=true. The stage mode clears the chunks sidecars and the embeddings sidecars and binaries while keeping the content-addressed embeddings batches. The all mode also clears the embeddings batches and the index summary. llm=true also deletes cache/<source-sha256>/llm/ for this import. Responses currently stored in the shared cache/llm/ folder are not deleted. The operation does not change the import state or enqueue a rerun. Refused while an import job is active.",
                     security: [{ adminBearer: [] }],
                     parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
                     requestBody: {
@@ -1349,7 +1338,6 @@ export function GET() {
                                                     import_id: { type: "string" },
                                                     stage: { type: "string", nullable: true },
                                                     all: { type: "boolean" },
-                                                    file: { type: "string", nullable: true },
                                                     llm: { type: "boolean" },
                                                     dry_run: { type: "boolean" },
                                                     stages: {
@@ -1910,9 +1898,6 @@ export function GET() {
                             ],
                         },
                         pause_at_stage: { type: "string", nullable: true },
-                        toc_review_enabled: { type: "boolean" },
-                        markdown_clean_enabled: { type: "boolean" },
-                        llm_batch_enabled: { type: "boolean" },
                         max_documents: { type: "integer", nullable: true },
                         max_chunks_per_document: { type: "integer", nullable: true },
                         slug_conflict_root_nanoid: { type: "string", nullable: true },
@@ -1925,7 +1910,7 @@ export function GET() {
                         started_at: { type: "string", format: "date-time", nullable: true },
                         finished_at: { type: "string", format: "date-time", nullable: true },
                         stages_done: { type: "integer", example: 1 },
-                        stages_total: { type: "integer", example: 7 },
+                        stages_total: { type: "integer", example: 5 },
                     },
                 },
                 ImportStage: {
@@ -1999,9 +1984,6 @@ export function GET() {
                                 state: { type: "string" },
                                 pause_at_stage: { type: "string", nullable: true },
                                 pause_now_requested_at: { type: "string", format: "date-time", nullable: true },
-                                toc_review_enabled: { type: "boolean" },
-                                markdown_clean_enabled: { type: "boolean" },
-                                llm_batch_enabled: { type: "boolean" },
                                 max_documents: { type: "integer", nullable: true },
                                 max_chunks_per_document: { type: "integer", nullable: true },
                                 slug_conflict_root_nanoid: { type: "string", nullable: true },

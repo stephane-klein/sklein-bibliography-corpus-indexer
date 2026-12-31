@@ -1492,9 +1492,6 @@ CREATE TABLE imports (
     root_slug TEXT,
     state TEXT NOT NULL DEFAULT 'pending',
     pause_at_stage TEXT,
-    toc_review_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    markdown_clean_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    llm_batch_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     max_documents INT,
     max_chunks_per_document INT,
     pause_now_requested_at TIMESTAMPTZ,
@@ -1519,7 +1516,7 @@ CREATE TABLE imports (
         )),
     CONSTRAINT imports_pause_at_stage_check
         CHECK (pause_at_stage IS NULL OR pause_at_stage IN (
-            'metadata', 'toc_review', 'markdown', 'markdown_clean', 'chunks', 'embeddings', 'index'
+            'metadata', 'markdown', 'chunks', 'embeddings', 'index'
         )),
     CONSTRAINT imports_max_documents_check CHECK (max_documents IS NULL OR max_documents > 0),
     CONSTRAINT imports_max_chunks_per_document_check
@@ -1564,12 +1561,6 @@ COMMENT ON COLUMN imports.state IS
     'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict awaits admin confirmation; paused: stopped before a stage or by a pause now request; succeeded: all stages succeeded or skipped; failed: a stage failed; cancelled: an administrator cancelled the import.';
 COMMENT ON COLUMN imports.pause_at_stage IS
     'Stage before which the pipeline will stop; NULL when no pause was requested.';
-COMMENT ON COLUMN imports.toc_review_enabled IS
-    'When false, the toc_review stage is created as skipped.';
-COMMENT ON COLUMN imports.markdown_clean_enabled IS
-    'When false, the markdown_clean stage is created as skipped.';
-COMMENT ON COLUMN imports.llm_batch_enabled IS
-    'Whether the import uses the Mistral batch mode when batch is enabled.';
 COMMENT ON COLUMN imports.max_documents IS
     'Maximum number of Markdown content documents kept by the markdown stage for an administrator test import; NULL keeps every document. Parent 00-index.md pages required by the book tree are kept.';
 COMMENT ON COLUMN imports.max_chunks_per_document IS
@@ -1621,9 +1612,9 @@ CREATE TABLE import_stages (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT import_stages_stage_check CHECK (stage IN (
-        'metadata', 'toc_review', 'markdown', 'markdown_clean', 'chunks', 'embeddings', 'index'
+        'metadata', 'markdown', 'chunks', 'embeddings', 'index'
     )),
-    CONSTRAINT import_stages_position_check CHECK (position BETWEEN 1 AND 7),
+    CONSTRAINT import_stages_position_check CHECK (position BETWEEN 1 AND 5),
     CONSTRAINT import_stages_state_check
         CHECK (state IN ('pending', 'running', 'paused', 'succeeded', 'failed', 'skipped')),
     CONSTRAINT import_stages_import_stage_key UNIQUE (import_id, stage),
@@ -1634,15 +1625,15 @@ CREATE INDEX idx_import_stages_import_position
     ON import_stages (import_id, position);
 
 COMMENT ON TABLE import_stages IS
-    'One row per pipeline stage for an import. The seven rows are created with the import; disabled stages stay visible as skipped.';
+    'One row per pipeline stage for an import. The five rows are created with the import.';
 COMMENT ON COLUMN import_stages.import_id IS
     'Import that owns this stage.';
 COMMENT ON COLUMN import_stages.stage IS
     'Pipeline stage name.';
 COMMENT ON COLUMN import_stages.position IS
-    'Stage order from 1 (metadata) to 7 (index).';
+    'Stage order from 1 (metadata) to 5 (index).';
 COMMENT ON COLUMN import_stages.state IS
-    'pending: not started; running: executing; paused: paused by a scheduled pause or pause now request; succeeded: finished; failed: failed; skipped: disabled or without a handler.';
+    'pending: not started; running: executing; paused: paused by a scheduled pause or pause now request; succeeded: finished; failed: failed; skipped: without a handler or cancelled.';
 COMMENT ON COLUMN import_stages.cache_key IS
     'Cache key of the stage: hash of the source hash, stage, options and pipeline code version.';
 COMMENT ON COLUMN import_stages.artifact_prefix IS

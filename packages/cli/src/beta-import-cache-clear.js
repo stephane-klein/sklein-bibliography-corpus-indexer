@@ -5,7 +5,6 @@ export async function runBetaImportCacheClear({
     id,
     stage = null,
     all = false,
-    file = null,
     llm = false,
     dryRun = false,
     url,
@@ -14,7 +13,6 @@ export async function runBetaImportCacheClear({
     const api = createApiClient(resolveApiOptions({ url, token }));
     const body = {
         ...(all ? { all: true } : { stage }),
-        ...(file ? { file } : {}),
         ...(llm ? { llm: true } : {}),
         ...(dryRun ? { dry_run: true } : {}),
     };
@@ -25,7 +23,6 @@ export async function runBetaImportCacheClear({
             importId: id,
             stage: result.stage,
             all: result.all,
-            file: result.file,
             llm: result.llm,
             dryRun: result.dry_run,
             matchedObjects: result.matched_objects,

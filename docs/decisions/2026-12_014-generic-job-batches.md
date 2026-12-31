@@ -2,11 +2,11 @@
 
 ## Context
 
-The import pipeline runs one `import.stage` job per stage. Inside
-`markdown_clean` and `embeddings`, the handler calls the LLM or embedding
-provider for every batch one after another. A single import therefore uses one
-worker slot at a time, even when the queue has ten import loops and several
-worker pods run. A large book waits for dozens of sequential provider calls.
+The import pipeline runs one `import.stage` job per stage. Inside `embeddings`,
+the handler calls the embedding provider for every batch one after another. A
+single import therefore uses one worker slot at a time, even when the queue has
+ten import loops and several worker pods run. A large book waits for dozens of
+sequential provider calls.
 
 The queue already has persistent jobs, retries, heartbeats, multiple queues and
 `FOR UPDATE SKIP LOCKED` claims. The `import_tasks` table already records one
@@ -44,13 +44,6 @@ batch children and finalizers.
 
 ### Use one batch per parallel import stage
 
-- `markdown_clean` keeps one job per Markdown file. The stage job computes the
-  deterministic file and LLM batch plan, writes all `import_tasks` rows as
-  `pending` (or `succeeded` on a full stage cache hit), stores the stage cache
-  key and artifact prefix, and creates the job batch. Each file job runs the
-  existing `cleanFile` batch cache and writes a per-file statistics JSON file
-  under the stage cache. A finalizer aggregates the statistics, writes
-  `clean-report.yaml`, and calls `complete_import_stage_and_enqueue_next`.
 - `embeddings` uses one job per embedding batch (at most 128 texts or 200,000
   characters). Each job reads or computes its batch cache JSON, and the
   finalizer assembles the `.embeddings.bin` and completed sidecar of every
@@ -68,9 +61,8 @@ batch children and finalizers.
 
 ## Consequences
 
-- One import can use several import worker loops and several pods. Files or
-  embedding batches retry independently, and a provider cache hit costs no new
-  call.
+- One import can use several import worker loops and several pods. Embedding
+  batches retry independently, and a provider cache hit costs no new call.
 - The generic batch code has no import vocabulary and can be backported to
   `sveltekit-ssr-skeleton` with its migration, SQL functions and tests.
 - `import_tasks` remains the import display and history table. A batch and its

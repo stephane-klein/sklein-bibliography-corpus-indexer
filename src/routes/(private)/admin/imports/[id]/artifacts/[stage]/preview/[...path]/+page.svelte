@@ -6,9 +6,7 @@
 
     const STAGE_KEYS = {
         metadata: "admin_import_stage_metadata",
-        toc_review: "admin_import_stage_toc_review",
         markdown: "admin_import_stage_markdown",
-        markdown_clean: "admin_import_stage_markdown_clean",
         chunks: "admin_import_stage_chunks",
         embeddings: "admin_import_stage_embeddings",
         index: "admin_import_stage_index",

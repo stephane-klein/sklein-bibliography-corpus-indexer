@@ -26,7 +26,7 @@ function importDocument(overrides = {}) {
                 state: "succeeded",
                 result: { artifacts: ["config.yaml", "toc.raw.yaml"] },
             },
-            { stage: "toc_review", position: 2, state: "pending", result: {}, error: null },
+            { stage: "markdown", position: 2, state: "pending", result: {}, error: null },
         ],
         cost: overrides.cost ?? { total_usd: 0.0031, has_unknown_amount: false },
         has_active_job: overrides.has_active_job ?? true,
@@ -38,7 +38,7 @@ test("formats the import, stages, artifacts and cost", () => {
 
     assert.match(text, /Import #42 · running · A Book/);
     assert.match(text, /\[succeeded\] metadata \(1\) · artifacts: config\.yaml, toc\.raw\.yaml/);
-    assert.match(text, /\[pending\] toc_review \(2\)/);
+    assert.match(text, /\[pending\] markdown \(2\)/);
     assert.match(text, /cost: \$0\.003100/);
 });
 
@@ -66,7 +66,7 @@ test("shows cancelled imports and skipped stage reasons", () => {
         import: { state: "cancelled" },
         stages: [
             { stage: "metadata", position: 1, state: "skipped", result: { reason: "import_cancelled" } },
-            { stage: "toc_review", position: 2, state: "pending", result: {} },
+            { stage: "markdown", position: 2, state: "pending", result: {} },
         ],
         has_active_job: false,
     });
@@ -100,7 +100,7 @@ function fakeApi(sequence) {
     };
 }
 
-function importStages(metadataState, tocReviewState) {
+function importStages(metadataState, markdownState) {
     return [
         {
             stage: "metadata",
@@ -110,9 +110,9 @@ function importStages(metadataState, tocReviewState) {
             error: null,
         },
         {
-            stage: "toc_review",
+            stage: "markdown",
             position: 2,
-            state: tocReviewState,
+            state: markdownState,
             result: {},
             error: null,
         },

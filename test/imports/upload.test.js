@@ -11,9 +11,6 @@ test("parses import creation options with defaults", () => {
         value: {
             fileName: "book.epub",
             contentType: "application/epub+zip",
-            tocReviewEnabled: true,
-            markdownCleanEnabled: true,
-            llmBatchEnabled: false,
             pauseAtStage: null,
             maxDocuments: null,
             maxChunksPerDocument: null,
@@ -21,22 +18,16 @@ test("parses import creation options with defaults", () => {
     });
 });
 
-test("parses disabled options and pause stage", () => {
+test("parses the file name and pause stage", () => {
     const parsed = parseImportCreateQuery(
         new URLSearchParams({
             file_name: "book.pdf",
-            toc_review: "0",
-            markdown_clean: "false",
-            batch: "1",
             pause_at: "embeddings",
         }),
     );
 
     assert.equal(parsed.ok, true);
     assert.equal(parsed.value.contentType, "application/pdf");
-    assert.equal(parsed.value.tocReviewEnabled, false);
-    assert.equal(parsed.value.markdownCleanEnabled, false);
-    assert.equal(parsed.value.llmBatchEnabled, true);
     assert.equal(parsed.value.pauseAtStage, "embeddings");
 });
 
@@ -62,13 +53,9 @@ test("parses test mode limits and rejects invalid values", () => {
     }
 });
 
-test("rejects an invalid file name, flag or pause stage", () => {
+test("rejects an invalid file name or pause stage", () => {
     assert.match(parseImportCreateQuery(new URLSearchParams()).detail, /file_name/);
     assert.match(parseImportCreateQuery(new URLSearchParams({ file_name: "notes.txt" })).detail, /file_name/);
-    assert.match(
-        parseImportCreateQuery(new URLSearchParams({ file_name: "book.epub", toc_review: "yes" })).detail,
-        /toc_review/,
-    );
     assert.match(
         parseImportCreateQuery(new URLSearchParams({ file_name: "book.epub", pause_at: "unknown" })).detail,
         /pause_at/,

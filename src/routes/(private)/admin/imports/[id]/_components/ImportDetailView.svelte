@@ -25,9 +25,7 @@
 
     const importRecord = $derived(document.import);
     const pauseableStages = $derived(document.stages.filter((stage) => stage.state === "pending"));
-    const rerunStages = $derived(
-        document.stages.filter((stage) => !(stage.state === "skipped" && stage.result?.reason === "option_disabled")),
-    );
+    const rerunStages = $derived(document.stages);
     const activeJob = $derived(document.has_active_job || importRecord.state === "running");
     const hasAnyStageCache = $derived(document.stages.some((stage) => Boolean(stage.artifact_prefix)));
     let confirmingClearAllCache = $state(false);
@@ -38,13 +36,9 @@
     let cancelTriggerButton = $state(null);
     let cancelConfirmButton = $state(null);
     let confirmingCacheClear = $state(null);
-    let collapsedTaskIds = $state([]);
     const locale = $derived(getLocale());
     const dateTimeFormatter = $derived(new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }));
     const integerFormatter = $derived(new Intl.NumberFormat(locale));
-    const centsFormatter = $derived(
-        new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    );
 
     const STATE_KEYS = {
         pending: "admin_imports_state_pending",
@@ -59,9 +53,7 @@
 
     const STAGE_KEYS = {
         metadata: "admin_import_stage_metadata",
-        toc_review: "admin_import_stage_toc_review",
         markdown: "admin_import_stage_markdown",
-        markdown_clean: "admin_import_stage_markdown_clean",
         chunks: "admin_import_stage_chunks",
         embeddings: "admin_import_stage_embeddings",
         index: "admin_import_stage_index",
@@ -143,64 +135,6 @@
         return null;
     }
 
-    function numberOrNull(value) {
-        return typeof value === "number" && Number.isFinite(value) ? value : null;
-    }
-
-    function taskMetrics(task) {
-        const result = task.result ?? {};
-        const costUsd = numberOrNull(result.cost_usd);
-
-        return {
-            inputTokens: numberOrNull(result.input_tokens),
-            outputTokens: numberOrNull(result.output_tokens),
-            costCents: costUsd === null ? null : costUsd * 100,
-        };
-    }
-
-    function formatTokens(value) {
-        return value === null ? "—" : integerFormatter.format(value);
-    }
-
-    function formatCents(value) {
-        return value === null ? "—" : centsFormatter.format(value);
-    }
-
-    function markdownCleanRows(tasks) {
-        return tasks.flatMap((task) => {
-            const fileRow = { task, depth: 0 };
-
-            if (collapsedTaskIds.includes(task.id)) return [fileRow];
-
-            return [fileRow, ...(task.children ?? []).map((child) => ({ task: child, depth: 1 }))];
-        });
-    }
-
-    function completeSum(values) {
-        if (values.length === 0 || values.some((value) => value === null)) return null;
-
-        return values.reduce((total, value) => total + value, 0);
-    }
-
-    function markdownCleanTotals(tasks) {
-        const metrics = tasks.map((task) => taskMetrics(task));
-        const totals = {
-            inputTokens: completeSum(metrics.map((entry) => entry.inputTokens)),
-            outputTokens: completeSum(metrics.map((entry) => entry.outputTokens)),
-            costCents: completeSum(metrics.map((entry) => entry.costCents)),
-        };
-
-        if (totals.inputTokens === null && totals.outputTokens === null && totals.costCents === null) return null;
-
-        return totals;
-    }
-
-    function toggleTaskChildren(taskId) {
-        collapsedTaskIds = collapsedTaskIds.includes(taskId)
-            ? collapsedTaskIds.filter((id) => id !== taskId)
-            : [...collapsedTaskIds, taskId];
-    }
-
     function artifactHref(stage, artifact) {
         return importArtifactUrl({ importId: document.import.id, stage, artifact });
     }
@@ -263,14 +197,6 @@
         confirmingCacheClear = null;
     }
 
-    function markdownFilesOf(stage) {
-        if (stage.stage !== "markdown_clean") {
-            return [];
-        }
-
-        return (stage.tasks ?? []).map((task) => task.title);
-    }
-
     function askClearAllCache() {
         confirmingClearAllCache = true;
     }
@@ -327,182 +253,6 @@
             </li>
         {/each}
     </ul>
-{/snippet}
-
-{#snippet markdownCleanTaskTable(tasks, totals)}
-    <div class="mt-2 overflow-x-auto">
-        <table class="w-full min-w-[760px] table-fixed border-collapse text-xs">
-            <colgroup>
-                <col class="w-[76px]" />
-                <col />
-                <col class="w-[58px]" />
-                <col class="w-[110px]" />
-                <col class="w-[110px]" />
-                <col class="w-[120px]" />
-            </colgroup>
-            <thead>
-                <tr>
-                    <th
-                        class="border-b border-gray-300 px-2 pb-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"
-                        scope="col"
-                    >
-                        {m.admin_import_task_column_status()}
-                    </th>
-                    <th
-                        class="border-b border-gray-300 px-2 pb-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"
-                        scope="col"
-                    >
-                        {m.admin_import_task_column_task()}
-                    </th>
-                    <th
-                        class="border-b border-gray-300 px-2 pb-1.5 text-right text-[10px] font-bold uppercase tracking-wider text-gray-500"
-                        scope="col"
-                    >
-                        {m.admin_import_task_column_duration()}
-                    </th>
-                    <th
-                        class="border-b border-gray-300 px-2 pb-1.5 text-right text-[10px] font-bold uppercase tracking-wider text-gray-500"
-                        scope="col"
-                    >
-                        {m.admin_import_task_column_input_tokens()}
-                    </th>
-                    <th
-                        class="border-b border-gray-300 px-2 pb-1.5 text-right text-[10px] font-bold uppercase tracking-wider text-gray-500"
-                        scope="col"
-                    >
-                        {m.admin_import_task_column_output_tokens()}
-                    </th>
-                    <th
-                        class="border-b border-gray-300 px-2 pb-1.5 pr-3 text-right text-[10px] font-bold uppercase tracking-wider text-gray-500"
-                        scope="col"
-                    >
-                        {m.admin_import_task_column_cost_cents()}
-                    </th>
-                </tr>
-            </thead>
-            <tbody>
-                {#each markdownCleanRows(tasks) as row (row.task.id)}
-                    {const metrics = $derived(taskMetrics(row.task))}
-                    {const duration = $derived(taskDurationText(row.task))}
-                    {const hasChildren = $derived((row.task.children?.length ?? 0) > 0)}
-                    {const collapsed = $derived(collapsedTaskIds.includes(row.task.id))}
-                    <tr class={row.depth > 0 ? "bg-gray-50" : ""}>
-                        <td class="border-b border-gray-100 px-2 py-1.5 align-middle whitespace-nowrap">
-                            <span
-                                class="inline-flex rounded-full px-1.5 py-0.5 text-[11px] font-semibold {stateClass(
-                                    row.task.state,
-                                )}"
-                            >
-                                {stateLabel(row.task.state)}
-                            </span>
-                        </td>
-                        <td class="border-b border-gray-100 p-0 align-middle">
-                            {#if row.depth > 0}
-                                <div class="relative flex min-w-0 items-center gap-1.5 py-1.5 pr-2 pl-8">
-                                    <span
-                                        class="absolute top-0 bottom-0 left-4 border-l border-gray-200"
-                                        aria-hidden="true"
-                                    ></span>
-                                    <span
-                                        class="min-w-0 flex-1 truncate text-[11px] text-gray-600"
-                                        title={row.task.title}
-                                    >
-                                        {row.task.title}
-                                    </span>
-                                </div>
-                            {:else}
-                                <div class="flex min-w-0 items-center gap-1.5 py-1.5 pr-2 pl-2">
-                                    {#if hasChildren}
-                                        <button
-                                            class="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-[10px] text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                                            type="button"
-                                            aria-expanded={!collapsed}
-                                            aria-label={m.admin_import_task_toggle_batches()}
-                                            title={m.admin_import_task_toggle_batches()}
-                                            onclick={() => toggleTaskChildren(row.task.id)}
-                                        >
-                                            {collapsed ? "▸" : "▾"}
-                                        </button>
-                                    {:else}
-                                        <span
-                                            class="h-4 w-4 shrink-0"
-                                            aria-hidden="true"
-                                        ></span>
-                                    {/if}
-                                    <span
-                                        class="min-w-0 flex-1 truncate text-xs font-medium text-gray-800"
-                                        title={row.task.title}
-                                    >
-                                        {row.task.title}
-                                    </span>
-                                </div>
-                            {/if}
-                        </td>
-                        <td
-                            class="border-b border-gray-100 px-2 py-1.5 text-right text-[11px] whitespace-nowrap tabular-nums {duration ===
-                            null
-                                ? 'text-gray-400'
-                                : 'text-gray-500'}"
-                        >
-                            {duration ?? "—"}
-                        </td>
-                        <td
-                            class="border-b border-gray-100 px-2 py-1.5 text-right whitespace-nowrap tabular-nums {metrics.inputTokens ===
-                            null
-                                ? 'text-gray-400'
-                                : 'text-gray-700'}"
-                        >
-                            {formatTokens(metrics.inputTokens)}
-                        </td>
-                        <td
-                            class="border-b border-gray-100 px-2 py-1.5 text-right whitespace-nowrap tabular-nums {metrics.outputTokens ===
-                            null
-                                ? 'text-gray-400'
-                                : 'text-gray-700'}"
-                        >
-                            {formatTokens(metrics.outputTokens)}
-                        </td>
-                        <td
-                            class="border-b border-gray-100 py-1.5 pr-3 pl-2 text-right whitespace-nowrap tabular-nums {metrics.costCents ===
-                            null
-                                ? 'text-gray-400'
-                                : 'text-gray-700'}"
-                        >
-                            {formatCents(metrics.costCents)}
-                        </td>
-                    </tr>
-                    {#if row.task.error}
-                        <tr>
-                            <td
-                                class="border-b border-gray-100 px-2 py-1.5"
-                                colspan="6"
-                            >
-                                <div
-                                    class="rounded-sm border border-red-200 bg-red-50 px-2 py-1.5"
-                                    role="alert"
-                                >
-                                    <p class="text-[11px] font-semibold text-red-800">
-                                        {m.admin_import_task_error()}
-                                    </p>
-                                    <pre class="mt-0.5 whitespace-pre-wrap break-words text-[11px] text-red-800">{row
-                                            .task.error}</pre>
-                                </div>
-                            </td>
-                        </tr>
-                    {/if}
-                {/each}
-            </tbody>
-        </table>
-    </div>
-    {#if totals}
-        <p class="mt-2 text-[11px] text-gray-500">
-            {m.admin_import_task_total({
-                input: formatTokens(totals.inputTokens),
-                output: formatTokens(totals.outputTokens),
-                cost: formatCents(totals.costCents),
-            })}
-        </p>
-    {/if}
 {/snippet}
 
 {#snippet actionFeedback(result, successText)}
@@ -1071,9 +821,6 @@
             {const artifacts = $derived(stageArtifacts(stage))}
             {const duration = $derived(stageDurationText(stage))}
             {const durationInProgress = $derived(stageDurationInProgress(stage))}
-            {const markdownTaskTotals = $derived(
-                stage.stage === "markdown_clean" ? markdownCleanTotals(stage.tasks ?? []) : null,
-            )}
             <li class="rounded-sm border border-gray-200 bg-white px-3 py-2.5">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 class="text-sm font-bold text-gray-900">
@@ -1148,11 +895,7 @@
                         <summary class="cursor-pointer text-xs font-semibold text-gray-700">
                             {m.admin_import_stage_tasks_title({ count: stage.tasks.length })}
                         </summary>
-                        {#if stage.stage === "markdown_clean"}
-                            {@render markdownCleanTaskTable(stage.tasks, markdownTaskTotals)}
-                        {:else}
-                            {@render taskTree(stage.tasks)}
-                        {/if}
+                        {@render taskTree(stage.tasks)}
                     </details>
                 {/if}
 
@@ -1240,32 +983,17 @@
                                 >
                                     <input {...clearImportCacheAndRerun.fields.id.as("hidden", importRecord.id)} />
                                     <input {...clearImportCacheAndRerun.fields.stage.as("hidden", stage.stage)} />
-                                    {#if stage.stage === "markdown_clean"}
-                                        <label class="flex flex-col gap-1 text-xs font-semibold text-amber-900">
-                                            <span>{m.admin_import_cache_clear_file_label()}</span>
-                                            <select
-                                                {...clearImportCacheAndRerun.fields.file.as("select")}
-                                                class="rounded-sm border border-amber-300 bg-white px-2 py-1 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-amber-600"
-                                                disabled={clearImportCacheAndRerun.pending > 0}
-                                            >
-                                                <option value="">{m.admin_import_cache_clear_file_all()}</option>
-                                                {#each markdownFilesOf(stage) as file (file)}
-                                                    <option value={file}>{file}</option>
-                                                {/each}
-                                            </select>
-                                        </label>
-                                        <label class="flex items-start gap-2 text-xs text-amber-900">
-                                            <input
-                                                {...clearImportCacheAndRerun.fields.llm.as("checkbox")}
-                                                class="mt-0.5"
-                                                disabled={clearImportCacheAndRerun.pending > 0}
-                                            />
-                                            <span>{m.admin_import_cache_clear_llm_label()}</span>
-                                        </label>
-                                        <p class="text-[11px] text-amber-800">
-                                            {m.admin_import_cache_clear_llm_hint()}
-                                        </p>
-                                    {/if}
+                                    <label class="flex items-start gap-2 text-xs text-amber-900">
+                                        <input
+                                            {...clearImportCacheAndRerun.fields.llm.as("checkbox")}
+                                            class="mt-0.5"
+                                            disabled={clearImportCacheAndRerun.pending > 0}
+                                        />
+                                        <span>{m.admin_import_cache_clear_llm_label()}</span>
+                                    </label>
+                                    <p class="text-[11px] text-amber-800">
+                                        {m.admin_import_cache_clear_llm_hint()}
+                                    </p>
                                     <div class="flex flex-wrap items-center gap-2">
                                         <button
                                             class="cursor-pointer rounded-sm bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"

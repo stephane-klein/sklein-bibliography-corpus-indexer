@@ -1,4 +1,4 @@
-import { boolean, object, optional, picklist, string } from "valibot";
+import { boolean, object, optional, picklist } from "valibot";
 import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
 
 const stage = picklist(IMPORT_STAGES);
@@ -14,7 +14,6 @@ export const importRerunSchema = object({
 export const importCacheClearSchema = object({
     stage: optional(stage),
     all: optional(boolean()),
-    file: optional(string()),
     llm: optional(boolean()),
     dry_run: optional(boolean()),
 });

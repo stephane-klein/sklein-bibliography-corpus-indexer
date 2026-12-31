@@ -75,25 +75,10 @@ const betaImportCommands = (yargs) =>
             "Upload an EPUB or PDF file and create an import",
             (yargs) =>
                 yargs
-                    .option("toc-review", {
-                        describe: "Review the table of contents with the LLM",
-                        type: "boolean",
-                        default: true,
-                    })
-                    .option("markdown-clean", {
-                        describe: "Clean the Markdown text with the LLM",
-                        type: "boolean",
-                        default: true,
-                    })
                     .option("pause-at", {
                         describe: "Stop before this stage",
                         type: "string",
                         choices: IMPORT_STAGES,
-                    })
-                    .option("batch", {
-                        describe: "Use the batch API when batch is enabled",
-                        type: "boolean",
-                        default: false,
                     })
                     .option("test-mode", {
                         describe:
@@ -117,10 +102,7 @@ const betaImportCommands = (yargs) =>
             handle((argv) =>
                 runBetaImportCreate({
                     filePath: argv.file,
-                    tocReview: argv.tocReview,
-                    markdownClean: argv.markdownClean,
                     pauseAt: argv.pauseAt ?? null,
-                    batch: argv.batch,
                     testMode: argv.testMode,
                     maxDocuments: argv.maxDocuments ?? null,
                     maxChunksPerDocument: argv.maxChunksPerDocument ?? null,
@@ -265,7 +247,7 @@ const betaImportCommands = (yargs) =>
         )
         .command(
             "cache-clear <id>",
-            "Delete cached stage artifacts and optionally LLM responses",
+            "Delete cached stage artifacts and optionally the LLM responses of this import",
             (yargs) =>
                 yargs
                     .option("stage", {
@@ -278,12 +260,9 @@ const betaImportCommands = (yargs) =>
                         type: "boolean",
                         default: false,
                     })
-                    .option("file", {
-                        describe: "Markdown file relative path for markdown_clean",
-                        type: "string",
-                    })
                     .option("llm", {
-                        describe: "Also delete cached LLM responses (new paid calls)",
+                        describe:
+                            "Also delete cache/<source-sha256>/llm/ for this import; current responses in cache/llm/ are not deleted",
                         type: "boolean",
                         default: false,
                     })
@@ -304,7 +283,6 @@ const betaImportCommands = (yargs) =>
                     id: argv.id,
                     stage: argv.stage ?? null,
                     all: argv.all,
-                    file: argv.file ?? null,
                     llm: argv.llm,
                     dryRun: argv.dryRun,
                     url: argv.url,

@@ -13,9 +13,6 @@
     } from "../_components/upload.js";
 
     let selectedFile = $state(null);
-    let tocReview = $state(true);
-    let markdownClean = $state(true);
-    let batch = $state(false);
     let pauseAt = $state("");
     let testMode = $state(false);
     let maxDocuments = $state("4");
@@ -28,9 +25,7 @@
 
     const STAGE_KEYS = {
         metadata: "admin_import_stage_metadata",
-        toc_review: "admin_import_stage_toc_review",
         markdown: "admin_import_stage_markdown",
-        markdown_clean: "admin_import_stage_markdown_clean",
         chunks: "admin_import_stage_chunks",
         embeddings: "admin_import_stage_embeddings",
         index: "admin_import_stage_index",
@@ -91,9 +86,6 @@
 
         const target = uploadUrl({
             fileName: selectedFile.name,
-            tocReview,
-            markdownClean,
-            batch,
             pauseAt,
             maxDocuments: maxDocumentsValue,
             maxChunksPerDocument: maxChunksPerDocumentValue,
@@ -204,42 +196,6 @@
                     {/if}
                 </p>
             </div>
-
-            <fieldset class="m-0 border-0 p-0">
-                <legend class="mb-1.5 text-xs font-semibold text-gray-700">{m.admin_imports_options_label()}</legend>
-                <div class="flex flex-col gap-2">
-                    <label class="flex items-start gap-2 text-sm text-gray-700">
-                        <input
-                            class="mt-0.5"
-                            type="checkbox"
-                            checked={tocReview}
-                            disabled={uploading}
-                            onchange={(event) => (tocReview = event.currentTarget.checked)}
-                        />
-                        <span>{m.admin_imports_option_toc_review()}</span>
-                    </label>
-                    <label class="flex items-start gap-2 text-sm text-gray-700">
-                        <input
-                            class="mt-0.5"
-                            type="checkbox"
-                            checked={markdownClean}
-                            disabled={uploading}
-                            onchange={(event) => (markdownClean = event.currentTarget.checked)}
-                        />
-                        <span>{m.admin_imports_option_markdown_clean()}</span>
-                    </label>
-                    <label class="flex items-start gap-2 text-sm text-gray-700">
-                        <input
-                            class="mt-0.5"
-                            type="checkbox"
-                            checked={batch}
-                            disabled={uploading}
-                            onchange={(event) => (batch = event.currentTarget.checked)}
-                        />
-                        <span>{m.admin_imports_option_batch()}</span>
-                    </label>
-                </div>
-            </fieldset>
 
             <div class="max-w-md">
                 <label

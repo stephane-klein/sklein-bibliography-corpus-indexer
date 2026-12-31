@@ -26,21 +26,8 @@ export function validateUploadCandidate({ name, size }) {
     return { ok: true, contentType };
 }
 
-export function uploadUrl({
-    fileName,
-    tocReview = true,
-    markdownClean = true,
-    batch = false,
-    pauseAt = "",
-    maxDocuments = null,
-    maxChunksPerDocument = null,
-}) {
-    const params = new URLSearchParams({
-        file_name: fileName,
-        toc_review: tocReview ? "1" : "0",
-        markdown_clean: markdownClean ? "1" : "0",
-        batch: batch ? "1" : "0",
-    });
+export function uploadUrl({ fileName, pauseAt = "", maxDocuments = null, maxChunksPerDocument = null }) {
+    const params = new URLSearchParams({ file_name: fileName });
 
     if (pauseAt) {
         params.set("pause_at", pauseAt);

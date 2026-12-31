@@ -8,10 +8,7 @@ import { logger } from "./logger.js";
 
 export async function runBetaImportCreate({
     filePath,
-    tocReview = true,
-    markdownClean = true,
     pauseAt = null,
-    batch = false,
     testMode = false,
     maxDocuments = null,
     maxChunksPerDocument = null,
@@ -40,12 +37,7 @@ export async function runBetaImportCreate({
     }
 
     const sha256 = await hashFile(filePath);
-    const params = new URLSearchParams({
-        file_name: fileName,
-        toc_review: tocReview ? "1" : "0",
-        markdown_clean: markdownClean ? "1" : "0",
-        batch: batch ? "1" : "0",
-    });
+    const params = new URLSearchParams({ file_name: fileName });
 
     if (pauseAt) {
         params.set("pause_at", pauseAt);

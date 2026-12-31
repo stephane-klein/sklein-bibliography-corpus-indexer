@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { generateId } from "../../src/lib/server/auth/index.js";
 import { generateNanoid } from "../../src/lib/server/imports/nanoid.js";
+
+const MIGRATION_00070_SQL = readFileSync(
+    new URL("../../sqls/migrations/00070_remove_toc_review_and_markdown_clean.sql", import.meta.url),
+    "utf8",
+);
 
 const hasDatabase = Boolean(process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL);
 const { sql } = hasDatabase ? await import("../../src/lib/server/pg.js") : { sql: null };
@@ -59,17 +65,7 @@ async function createUser(tx, label) {
 
 async function createImport(
     tx,
-    {
-        ownerUserId,
-        sha,
-        pauseAt = null,
-        tocReviewEnabled = true,
-        markdownCleanEnabled = true,
-        llmBatchEnabled = false,
-        requestedAt = null,
-        maxDocuments = null,
-        maxChunksPerDocument = null,
-    },
+    { ownerUserId, sha, pauseAt = null, requestedAt = null, maxDocuments = null, maxChunksPerDocument = null },
 ) {
     const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
     const [row] = await tx.unsafe(
@@ -81,13 +77,10 @@ async function createImport(
             _source_byte_size => $5::bigint,
             _source_sha256 => $6::text,
             _source_object_key => $7::text,
-            _toc_review_enabled => $8::boolean,
-            _markdown_clean_enabled => $9::boolean,
-            _llm_batch_enabled => $10::boolean,
-            _pause_at_stage => $11::text,
-            _requested_at => $12::timestamptz,
-            _max_documents => $13::int,
-            _max_chunks_per_document => $14::int
+            _pause_at_stage => $8::text,
+            _requested_at => $9::timestamptz,
+            _max_documents => $10::int,
+            _max_chunks_per_document => $11::int
         ) AS data`,
         [
             sequence.id,
@@ -97,9 +90,6 @@ async function createImport(
             1234,
             sha,
             `imports/${sequence.id}/source/book.epub`,
-            tocReviewEnabled,
-            markdownCleanEnabled,
-            llmBatchEnabled,
             pauseAt,
             requestedAt,
             maxDocuments,
@@ -301,13 +291,12 @@ test.after(async () => {
     await sql?.end({ timeout: 5 });
 });
 
-test("create_import_with_stages creates seven stages and skips disabled ones", { skip: !hasDatabase }, async () => {
+test("create_import_with_stages creates five stages", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
         const ownerUserId = await createUser(tx, "create");
         const created = await createImport(tx, {
             ownerUserId,
             sha: sourceSha("create"),
-            tocReviewEnabled: false,
         });
 
         assert.match(created.id, /^\d+$/);
@@ -342,15 +331,12 @@ test("create_import_with_stages creates seven stages and skips disabled ones", {
             stages.map((stage) => [stage.stage, stage.position, stage.state]),
             [
                 ["metadata", 1, "pending"],
-                ["toc_review", 2, "skipped"],
-                ["markdown", 3, "pending"],
-                ["markdown_clean", 4, "pending"],
-                ["chunks", 5, "pending"],
-                ["embeddings", 6, "pending"],
-                ["index", 7, "pending"],
+                ["markdown", 2, "pending"],
+                ["chunks", 3, "pending"],
+                ["embeddings", 4, "pending"],
+                ["index", 5, "pending"],
             ],
         );
-        assert.equal(stages[1].result.reason, "option_disabled");
 
         const paused = await createImport(tx, {
             ownerUserId,
@@ -388,14 +374,13 @@ test("start and complete metadata schedule the next handled stage", { skip: !has
         assert.equal(completed.state, "pending");
         assert.equal(completed.next_stage, "markdown");
         assert.match(completed.job_id, /^\d+$/);
-        assert.deepEqual(completed.skipped_stages, ["toc_review"]);
+        assert.deepEqual(completed.skipped_stages, []);
 
         const stages = await stageRows(tx, created.id);
         assert.equal(stages[0].state, "succeeded");
         assert.equal(stages[0].result.title, "A Book");
-        assert.equal(stages[1].state, "skipped");
-        assert.equal(stages[1].result.reason, "handler_not_available");
-        assert.equal(stages[2].state, "pending");
+        assert.equal(stages[1].state, "pending");
+        assert.equal(stages[1].stage, "markdown");
 
         const [importRow] = await tx`
             SELECT title, title_slug, root_slug, state
@@ -456,10 +441,8 @@ test("complete runs all stages to succeeded when every stage is handled", { skip
         const created = await createImport(tx, {
             ownerUserId,
             sha: sourceSha("all"),
-            tocReviewEnabled: false,
-            markdownCleanEnabled: false,
         });
-        const stages = ["metadata", "toc_review", "markdown", "markdown_clean", "chunks", "embeddings", "index"];
+        const stages = ["metadata", "markdown", "chunks", "embeddings", "index"];
 
         for (const stage of stages) {
             const started = await startStage(tx, created.id, stage);
@@ -487,15 +470,7 @@ test("complete runs all stages to succeeded when every stage is handled", { skip
 test("stage runner exposes the implemented import stages", async () => {
     const { handledImportStages } = await import("../../src/lib/server/imports/stage-runner.js");
 
-    assert.deepEqual(handledImportStages(), [
-        "metadata",
-        "toc_review",
-        "markdown",
-        "markdown_clean",
-        "chunks",
-        "embeddings",
-        "index",
-    ]);
+    assert.deepEqual(handledImportStages(), ["metadata", "markdown", "chunks", "embeddings", "index"]);
 });
 
 test("fail_import_stage records the error and a retry starts the stage again", { skip: !hasDatabase }, async () => {
@@ -667,9 +642,8 @@ test("metadata conflict stops in waiting_confirmation and confirm continues", { 
         assert.notEqual(afterConfirm.slug_confirmed_at, null);
 
         const stages = await stageRows(tx, second.id);
-        assert.equal(stages[1].state, "skipped");
-        assert.equal(stages[1].result.reason, "handler_not_available");
-        assert.equal(stages[2].state, "pending");
+        assert.equal(stages[1].stage, "markdown");
+        assert.equal(stages[1].state, "pending");
 
         const [again] = await tx.unsafe(
             `SELECT confirm_import_slug(
@@ -922,8 +896,7 @@ test("pause stops before the target stage and resume continues", { skip: !hasDat
         assert.equal(resumedRow.pause_at_stage, null);
 
         const stages = await stageRows(tx, created.id);
-        assert.equal(stages[1].state, "skipped");
-        assert.equal(stages[2].state, "pending");
+        assert.equal(stages[1].state, "pending");
 
         const again = await resumeImport(tx, created.id, ["metadata", "markdown"]);
         assert.equal(again.ok, false);
@@ -1142,7 +1115,7 @@ test("cancel_import cancels active stages, tasks and pending jobs permanently", 
         assert.match(cancelled.cancelled_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
         assert.equal(cancelled.cancelled_batches, 0);
         assert.equal(cancelled.stopped_jobs, 1);
-        assert.equal(cancelled.skipped_stages, 7);
+        assert.equal(cancelled.skipped_stages, 5);
         assert.equal(cancelled.skipped_tasks, 1);
 
         const [row] = await tx`
@@ -1162,7 +1135,7 @@ test("cancel_import cancels active stages, tasks and pending jobs permanently", 
              WHERE import_id = ${created.id}::bigint
              ORDER BY position
         `;
-        assert.equal(stages.length, 7);
+        assert.equal(stages.length, 5);
         for (const stage of stages) {
             assert.equal(stage.state, "skipped");
             assert.equal(stage.result.reason, "import_cancelled");
@@ -1217,9 +1190,7 @@ test("cancel_import cancels active stages, tasks and pending jobs permanently", 
 
         const rerun = await rerunImport(tx, created.id, "metadata", [
             "metadata",
-            "toc_review",
             "markdown",
-            "markdown_clean",
             "chunks",
             "embeddings",
             "index",
@@ -1236,7 +1207,7 @@ test("cancel_import cancels active batches and their pending jobs", { skip: !has
             ownerUserId,
             sha: sourceSha("cancel-batch"),
         });
-        await startStage(tx, created.id, "markdown_clean");
+        await startStage(tx, created.id, "embeddings");
         const [batch] = await tx.unsafe(
             `SELECT start_import_stage_batch(
                 _import_id => $1::bigint,
@@ -1253,19 +1224,19 @@ test("cancel_import cancels active batches and their pending jobs", { skip: !has
             ) AS data`,
             [
                 created.id,
-                "markdown_clean",
-                `import:${created.id}:markdown_clean:0`,
+                "embeddings",
+                `import:${created.id}:embeddings:0`,
                 `sha256:${"9".repeat(64)}`,
                 `cache/prefix/${"9".repeat(64)}/`,
-                "import.markdown_clean.file",
+                "import.embeddings.batch",
                 "import",
                 tx.json([
-                    { importId: String(created.id), stage: "markdown_clean", position: 0, path: "a.md" },
-                    { importId: String(created.id), stage: "markdown_clean", position: 1, path: "b.md" },
+                    { importId: String(created.id), stage: "embeddings", position: 0, path: "a.md" },
+                    { importId: String(created.id), stage: "embeddings", position: 1, path: "b.md" },
                 ]),
-                "import.markdown_clean.finalize",
+                "import.embeddings.finalize",
                 "import",
-                tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+                tx.json({ importId: String(created.id), stage: "embeddings" }),
             ],
         );
 
@@ -1298,7 +1269,7 @@ test("cancel_import cancels active batches and their pending jobs", { skip: !has
             SELECT state, result
               FROM import_stages
              WHERE import_id = ${created.id}::bigint
-               AND stage = 'markdown_clean'
+               AND stage = 'embeddings'
         `;
         assert.equal(stage.state, "skipped");
         assert.equal(stage.result.reason, "import_cancelled");
@@ -1431,22 +1402,17 @@ test("rerun from markdown keeps metadata fields and schedules markdown", { skip:
     });
 });
 
-test("rerun refuses a disabled stage and an import with an active job", { skip: !hasDatabase }, async () => {
-    await withRollback(async (tx) => {
-        const ownerUserId = await createUser(tx, "rerun-refused");
-        const disabled = await createImport(tx, {
-            ownerUserId,
-            sha: sourceSha("rerun-disabled"),
-            tocReviewEnabled: false,
-        });
+test(
+    "rerun refuses an import with an active job and an incomplete previous stage",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "rerun-refused");
+            const stages = ["metadata", "markdown", "chunks", "embeddings", "index"];
 
-        const disabledResult = await rerunImport(tx, disabled.id, "toc_review", ["metadata"]);
-        assert.equal(disabledResult.ok, false);
-        assert.equal(disabledResult.reason, "stage_disabled");
-
-        const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
-        const [created] = await tx.unsafe(
-            `SELECT create_import_with_stages_and_first_job(
+            const [sequence] = await tx`SELECT nextval(pg_get_serial_sequence('imports', 'id'))::text AS id`;
+            const [created] = await tx.unsafe(
+                `SELECT create_import_with_stages_and_first_job(
                 _import_id => $1::bigint,
                 _owner_user_id => $2::text,
                 _source_file_name => 'active.epub',
@@ -1455,15 +1421,25 @@ test("rerun refuses a disabled stage and an import with an active job", { skip: 
                 _source_sha256 => $3::text,
                 _source_object_key => $4::text
             ) AS data`,
-            [sequence.id, ownerUserId, sourceSha("rerun-active"), `imports/${sequence.id}/source/active.epub`],
-        );
+                [sequence.id, ownerUserId, sourceSha("rerun-active"), `imports/${sequence.id}/source/active.epub`],
+            );
 
-        const activeResult = await rerunImport(tx, sequence.id, "metadata", ["metadata"]);
-        assert.equal(activeResult.ok, false);
-        assert.equal(activeResult.reason, "import_has_active_job");
-        assert.equal(created.data.next_stage, "metadata");
-    });
-});
+            const activeResult = await rerunImport(tx, sequence.id, "metadata", stages);
+            assert.equal(activeResult.ok, false);
+            assert.equal(activeResult.reason, "import_has_active_job");
+            assert.equal(created.data.next_stage, "metadata");
+
+            const incomplete = await createImport(tx, {
+                ownerUserId,
+                sha: sourceSha("rerun-incomplete"),
+            });
+
+            const refusedChunks = await rerunImport(tx, incomplete.id, "chunks", stages);
+            assert.equal(refusedChunks.ok, false);
+            assert.equal(refusedChunks.reason, "previous_stage_incomplete");
+        });
+    },
+);
 
 test("read functions return the imports list, detail, stages and costs", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {
@@ -1471,7 +1447,6 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         const created = await createImport(tx, {
             ownerUserId,
             sha: sourceSha("read"),
-            tocReviewEnabled: false,
             maxDocuments: 4,
             maxChunksPerDocument: 2,
         });
@@ -1511,8 +1486,8 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         assert.ok(found);
         assert.equal(found.state, "pending");
         assert.equal(found.root_nanoid, created.root_nanoid);
-        assert.equal(found.stages_done, 1);
-        assert.equal(found.stages_total, 7);
+        assert.equal(found.stages_done, 0);
+        assert.equal(found.stages_total, 5);
         assert.equal(found.max_documents, 4);
         assert.equal(found.max_chunks_per_document, 2);
         assert.match(found.created_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
@@ -1531,10 +1506,10 @@ test("read functions return the imports list, detail, stages and costs", { skip:
         assert.equal(detail.import.max_documents, 4);
         assert.equal(detail.import.max_chunks_per_document, 2);
         assert.match(detail.import.requested_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-        assert.equal(detail.stages.length, 7);
+        assert.equal(detail.stages.length, 5);
         assert.equal(detail.stages[0].stage, "metadata");
-        assert.equal(detail.stages[1].state, "skipped");
-        assert.equal(detail.stages[1].result.reason, "option_disabled");
+        assert.equal(detail.stages[1].stage, "markdown");
+        assert.equal(detail.stages[1].state, "pending");
         assert.equal(detail.cost.entries, 1);
         assert.equal(detail.cost.total_usd, 0.00006);
         assert.equal(detail.cost.has_unknown_amount, false);
@@ -1686,6 +1661,13 @@ test("import tasks record failures, reset by stage and delete with their stage",
         const markdownStage = await stageId(tx, created.id, "markdown");
         const indexStage = await stageId(tx, created.id, "index");
 
+        await startStage(tx, created.id, "metadata");
+        await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata"],
+            title: "Task Book",
+            titleSlug: "task-book",
+            rootSlug: `${created.root_nanoid}-task-book`,
+        });
         const metadataTask = await finishTask(tx, metadataStage, 0, "metadata", {
             result: { cache_hit: false },
         });
@@ -1773,10 +1755,8 @@ test("completing the index stage enqueues one BM25 reindex job", { skip: !hasDat
         const created = await createImport(tx, {
             ownerUserId,
             sha: sourceSha("reindex-job"),
-            tocReviewEnabled: false,
-            markdownCleanEnabled: false,
         });
-        const stages = ["metadata", "toc_review", "markdown", "markdown_clean", "chunks", "embeddings", "index"];
+        const stages = ["metadata", "markdown", "chunks", "embeddings", "index"];
 
         for (const stage of stages) {
             const started = await startStage(tx, created.id, stage);
@@ -1954,7 +1934,7 @@ test("delete_imported_book removes the subtree and source rows and keeps history
         assert.equal(remainingSources.count, 0);
         assert.notEqual(importRow.root_deleted_at, null);
         assert.equal(importRow.state, "pending");
-        assert.equal(stages.length, 7);
+        assert.equal(stages.length, 5);
     });
 });
 
@@ -2200,7 +2180,7 @@ test(
         await withRollback(async (tx) => {
             const ownerUserId = await createUser(tx, "plan-tasks");
             const created = await createImport(tx, { ownerUserId, sha: sourceSha("plan-tasks") });
-            const stage = await stageId(tx, created.id, "markdown_clean");
+            const stage = await stageId(tx, created.id, "embeddings");
 
             const [planned] = await tx.unsafe(
                 `SELECT plan_import_tasks(
@@ -2330,10 +2310,10 @@ test(
         await withRollback(async (tx) => {
             const ownerUserId = await createUser(tx, "stage-batch");
             const created = await createImport(tx, { ownerUserId, sha: sourceSha("stage-batch") });
-            const stage = await stageId(tx, created.id, "markdown_clean");
+            const stage = await stageId(tx, created.id, "embeddings");
 
-            await startStage(tx, created.id, "markdown_clean");
-            const batchKey = `import:${created.id}:markdown_clean:0`;
+            await startStage(tx, created.id, "embeddings");
+            const batchKey = `import:${created.id}:embeddings:0`;
 
             const [first] = await tx.unsafe(
                 `SELECT start_import_stage_batch(
@@ -2352,16 +2332,16 @@ test(
             ) AS data`,
                 [
                     created.id,
-                    "markdown_clean",
+                    "embeddings",
                     batchKey,
                     `sha256:${"d".repeat(64)}`,
                     `cache/prefix/${"d".repeat(64)}/`,
-                    "import.markdown_clean.file",
+                    "import.embeddings.batch",
                     "import",
-                    tx.json([{ importId: String(created.id), stage: "markdown_clean", position: 0, path: "a.md" }]),
-                    "import.markdown_clean.finalize",
+                    tx.json([{ importId: String(created.id), stage: "embeddings", position: 0, path: "a.md" }]),
+                    "import.embeddings.finalize",
                     "import",
-                    tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+                    tx.json({ importId: String(created.id), stage: "embeddings" }),
                     true,
                 ],
             );
@@ -2387,11 +2367,11 @@ test(
              WHERE batch_id = ${first.data.batch.id}::bigint
         `;
             assert.equal(jobs.length, 1);
-            assert.equal(jobs[0].kind, "import.markdown_clean.file");
+            assert.equal(jobs[0].kind, "import.embeddings.batch");
             assert.equal(jobs[0].queue, "import");
             assert.deepEqual(jobs[0].payload, {
                 importId: String(created.id),
-                stage: "markdown_clean",
+                stage: "embeddings",
                 position: 0,
                 path: "a.md",
             });
@@ -2413,16 +2393,16 @@ test(
             ) AS data`,
                 [
                     created.id,
-                    "markdown_clean",
+                    "embeddings",
                     batchKey,
                     `sha256:${"e".repeat(64)}`,
                     `cache/prefix/${"e".repeat(64)}/`,
-                    "import.markdown_clean.file",
+                    "import.embeddings.batch",
                     "import",
                     tx.json([]),
-                    "import.markdown_clean.finalize",
+                    "import.embeddings.finalize",
                     "import",
-                    tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+                    tx.json({ importId: String(created.id), stage: "embeddings" }),
                     true,
                 ],
             );
@@ -2444,7 +2424,8 @@ test("rerun is refused while a batch child or finalizer job is active", { skip: 
     await withRollback(async (tx) => {
         const ownerUserId = await createUser(tx, "rerun-batch-guard");
         const created = await createImport(tx, { ownerUserId, sha: sourceSha("rerun-batch-guard") });
-        await startStage(tx, created.id, "markdown_clean");
+        const stages = ["metadata", "markdown", "chunks", "embeddings", "index"];
+        await startStage(tx, created.id, "embeddings");
 
         await tx.unsafe(
             `SELECT start_import_stage_batch(
@@ -2462,20 +2443,20 @@ test("rerun is refused while a batch child or finalizer job is active", { skip: 
             )`,
             [
                 created.id,
-                "markdown_clean",
-                `import:${created.id}:markdown_clean:0`,
+                "embeddings",
+                `import:${created.id}:embeddings:0`,
                 `sha256:${"1".repeat(64)}`,
                 `cache/prefix/${"1".repeat(64)}/`,
-                "import.markdown_clean.file",
+                "import.embeddings.batch",
                 "import",
-                tx.json([{ importId: String(created.id), stage: "markdown_clean", position: 0, path: "a.md" }]),
-                "import.markdown_clean.finalize",
+                tx.json([{ importId: String(created.id), stage: "embeddings", position: 0, path: "a.md" }]),
+                "import.embeddings.finalize",
                 "import",
-                tx.json({ importId: String(created.id), stage: "markdown_clean" }),
+                tx.json({ importId: String(created.id), stage: "embeddings" }),
             ],
         );
 
-        const refusedChild = await rerunImport(tx, created.id, "markdown_clean", ["markdown_clean"]);
+        const refusedChild = await rerunImport(tx, created.id, "metadata", stages);
         assert.equal(refusedChild.ok, false);
         assert.equal(refusedChild.reason, "import_has_active_job");
 
@@ -2488,7 +2469,7 @@ test("rerun is refused while a batch child or finalizer job is active", { skip: 
             [child.id, "test-worker", child.attempts, tx.json({})],
         );
 
-        const refusedFinalizer = await rerunImport(tx, created.id, "markdown_clean", ["markdown_clean"]);
+        const refusedFinalizer = await rerunImport(tx, created.id, "metadata", stages);
         assert.equal(refusedFinalizer.ok, false);
         assert.equal(refusedFinalizer.reason, "import_has_active_job");
 
@@ -2496,21 +2477,272 @@ test("rerun is refused while a batch child or finalizer job is active", { skip: 
             "test-worker",
             "import",
         ]);
-        assert.equal(finalizer.kind, "import.markdown_clean.finalize");
+        assert.equal(finalizer.kind, "import.embeddings.finalize");
         await tx.unsafe(
             "SELECT complete_job(_id => $1::bigint, _worker_id => $2::text, _attempts => $3::int, _result => $4::jsonb)",
             [finalizer.id, "test-worker", finalizer.attempts, tx.json({})],
         );
 
-        const allowed = await rerunImport(tx, created.id, "markdown_clean", [
-            "metadata",
-            "toc_review",
-            "markdown",
-            "markdown_clean",
-            "chunks",
-            "embeddings",
-            "index",
-        ]);
+        const allowed = await rerunImport(tx, created.id, "metadata", stages);
         assert.equal(allowed.ok, true);
+    });
+});
+
+async function createLegacyImportSchema(tx) {
+    const schema = `import_migration_${generateNanoid()}`;
+
+    await tx.unsafe(`CREATE SCHEMA ${schema}`);
+    await tx.unsafe(`
+        CREATE TABLE ${schema}.jobs (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            state TEXT NOT NULL DEFAULT 'pending',
+            payload JSONB NOT NULL DEFAULT '{}'::jsonb
+        );
+        CREATE TABLE ${schema}.imports (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            state TEXT NOT NULL DEFAULT 'pending',
+            pause_at_stage TEXT,
+            toc_review_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            markdown_clean_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            llm_batch_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            CONSTRAINT imports_pause_at_stage_check
+                CHECK (pause_at_stage IS NULL OR pause_at_stage IN (
+                    'metadata', 'toc_review', 'markdown', 'markdown_clean', 'chunks', 'embeddings', 'index'
+                ))
+        );
+        CREATE TABLE ${schema}.import_stages (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            import_id BIGINT NOT NULL REFERENCES ${schema}.imports(id) ON DELETE CASCADE,
+            stage TEXT NOT NULL,
+            position SMALLINT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'pending',
+            cache_key TEXT,
+            artifact_prefix TEXT,
+            result JSONB NOT NULL DEFAULT '{}'::jsonb,
+            CONSTRAINT import_stages_stage_check CHECK (stage IN (
+                'metadata', 'toc_review', 'markdown', 'markdown_clean', 'chunks', 'embeddings', 'index'
+            )),
+            CONSTRAINT import_stages_position_check CHECK (position BETWEEN 1 AND 7),
+            CONSTRAINT import_stages_import_stage_key UNIQUE (import_id, stage),
+            CONSTRAINT import_stages_import_position_key UNIQUE (import_id, position)
+        );
+    `);
+    await tx.unsafe(`SET LOCAL search_path TO ${schema}, public`);
+
+    return schema;
+}
+
+async function insertLegacyStage(
+    tx,
+    { importId, stage, position, state, cacheKey = null, prefix = null, result = {} },
+) {
+    await tx.unsafe(
+        `INSERT INTO import_stages (import_id, stage, position, state, cache_key, artifact_prefix, result)
+         VALUES ($1::bigint, $2::text, $3::smallint, $4::text, $5::text, $6::text, $7::jsonb)`,
+        [importId, stage, position, state, cacheKey, prefix, tx.json(result)],
+    );
+}
+
+test("migration 00070 removes the two stages and protects cleaned books", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const schema = await createLegacyImportSchema(tx);
+        const legacyImport = async (pauseAt, { markdownCleanEnabled = true } = {}) => {
+            const [row] = await tx.unsafe(
+                `INSERT INTO imports (pause_at_stage, markdown_clean_enabled)
+                 VALUES ($1::text, $2::boolean)
+                 RETURNING id::text AS id`,
+                [pauseAt, markdownCleanEnabled],
+            );
+
+            return row.id;
+        };
+        const cleanedImport = await legacyImport("markdown_clean");
+        const disabledImport = await legacyImport("toc_review", { markdownCleanEnabled: false });
+        const otherImport = await legacyImport("markdown");
+
+        const legacyStages = [
+            ["metadata", 1],
+            ["toc_review", 2],
+            ["markdown", 3],
+            ["markdown_clean", 4],
+            ["chunks", 5],
+            ["embeddings", 6],
+            ["index", 7],
+        ];
+
+        for (const [stage, position] of legacyStages) {
+            await insertLegacyStage(tx, {
+                importId: cleanedImport,
+                stage,
+                position,
+                state: "succeeded",
+                cacheKey: `${stage}-key`,
+                prefix: `cache/${stage}/`,
+            });
+            await insertLegacyStage(tx, {
+                importId: disabledImport,
+                stage,
+                position,
+                state: stage === "toc_review" || stage === "markdown_clean" ? "skipped" : "succeeded",
+                cacheKey: `${stage}-key`,
+                prefix: `cache/${stage}/`,
+                result: stage === "toc_review" || stage === "markdown_clean" ? { reason: "option_disabled" } : {},
+            });
+            await insertLegacyStage(tx, {
+                importId: otherImport,
+                stage,
+                position,
+                state: "succeeded",
+                cacheKey: `${stage}-key`,
+                prefix: `cache/${stage}/`,
+            });
+        }
+
+        await tx.unsafe(MIGRATION_00070_SQL);
+
+        const droppedColumns = await tx`
+            SELECT column_name
+              FROM information_schema.columns
+             WHERE table_schema = ${schema}
+               AND table_name = 'imports'
+               AND column_name IN ('toc_review_enabled', 'markdown_clean_enabled', 'llm_batch_enabled')
+        `;
+        assert.deepEqual(
+            droppedColumns.map((row) => row.column_name),
+            [],
+        );
+
+        const constraints = await tx`
+            SELECT conname
+              FROM pg_constraint
+              JOIN pg_namespace n ON n.oid = connamespace
+             WHERE n.nspname = ${schema}
+               AND conname IN (
+                   'imports_pause_at_stage_check',
+                   'import_stages_stage_check',
+                   'import_stages_position_check',
+                   'import_stages_import_position_key'
+               )
+             ORDER BY conname
+        `;
+        assert.deepEqual(
+            constraints.map((row) => row.conname),
+            [
+                "import_stages_import_position_key",
+                "import_stages_position_check",
+                "import_stages_stage_check",
+                "imports_pause_at_stage_check",
+            ],
+        );
+
+        const stages = (importId) =>
+            tx`
+                SELECT stage, position, state, cache_key, artifact_prefix
+                  FROM import_stages
+                 WHERE import_id = ${importId}::bigint
+                 ORDER BY position
+            `;
+
+        const cleanedStages = await stages(cleanedImport);
+        assert.deepEqual(
+            cleanedStages.map((row) => [row.stage, row.position, row.state]),
+            [
+                ["metadata", 1, "succeeded"],
+                ["markdown", 2, "succeeded"],
+                ["chunks", 3, "succeeded"],
+                ["embeddings", 4, "succeeded"],
+                ["index", 5, "succeeded"],
+            ],
+        );
+        const cleanedMarkdown = cleanedStages.find((row) => row.stage === "markdown");
+        assert.equal(cleanedMarkdown.cache_key, null);
+        assert.equal(cleanedMarkdown.artifact_prefix, null);
+
+        const disabledStages = await stages(disabledImport);
+        assert.equal(disabledStages.length, 5);
+        const disabledMarkdown = disabledStages.find((row) => row.stage === "markdown");
+        assert.equal(disabledMarkdown.cache_key, "markdown-key");
+        assert.equal(disabledMarkdown.artifact_prefix, "cache/markdown/");
+
+        const pauses = await tx`
+            SELECT id::text AS id, pause_at_stage
+              FROM imports
+             ORDER BY id
+        `;
+        const pauseById = new Map(pauses.map((row) => [row.id, row.pause_at_stage]));
+        assert.equal(pauseById.get(cleanedImport), null);
+        assert.equal(pauseById.get(disabledImport), null);
+        assert.equal(pauseById.get(otherImport), "markdown");
+    });
+});
+
+test("migration 00070 stops when an import job is active", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const schema = await createLegacyImportSchema(tx);
+
+        await tx.unsafe(`INSERT INTO jobs (state, payload) VALUES ('pending', $1::jsonb)`, [
+            tx.json({ importId: "1", stage: "metadata" }),
+        ]);
+
+        await assert.rejects(
+            () =>
+                tx.savepoint(async (sp) => {
+                    await sp.unsafe(MIGRATION_00070_SQL);
+                }),
+            /Cannot remove import stages while an import job is active/,
+        );
+
+        const [columns] = await tx`
+            SELECT count(*)::int AS count
+              FROM information_schema.columns
+             WHERE table_schema = ${schema}
+               AND table_name = 'imports'
+               AND column_name = 'toc_review_enabled'
+        `;
+        assert.equal(columns.count, 1);
+    });
+});
+
+test("rerun refuses a cleaned book from chunks and allows metadata and markdown", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "rerun-cleaned");
+        const created = await createImport(tx, { ownerUserId, sha: sourceSha("rerun-cleaned") });
+        const stages = ["metadata", "markdown", "chunks", "embeddings", "index"];
+
+        await startStage(tx, created.id, "metadata");
+        await completeStage(tx, created.id, "metadata", {
+            handledStages: ["metadata"],
+            title: "Cleaned Book",
+            titleSlug: "cleaned-book",
+            rootSlug: `${created.root_nanoid}-cleaned-book`,
+        });
+        await startStage(tx, created.id, "markdown");
+        await completeStage(tx, created.id, "markdown", { handledStages: ["metadata"] });
+
+        await tx`
+            UPDATE import_stages
+               SET cache_key = NULL,
+                   artifact_prefix = NULL
+             WHERE import_id = ${created.id}::bigint
+               AND stage = 'markdown'
+        `;
+
+        const refused = await rerunImport(tx, created.id, "chunks", stages);
+        assert.equal(refused.ok, false);
+        assert.equal(refused.reason, "previous_stage_incomplete");
+
+        const allowedMarkdown = await rerunImport(tx, created.id, "markdown", stages);
+        assert.equal(allowedMarkdown.ok, true);
+        assert.equal(allowedMarkdown.next_stage, "markdown");
+
+        await tx`
+            UPDATE jobs
+               SET state = 'failed'
+             WHERE payload->>'importId' = ${created.id}
+               AND state IN ('pending', 'running')
+        `;
+        const allowedMetadata = await rerunImport(tx, created.id, "metadata", stages);
+        assert.equal(allowedMetadata.ok, true);
+        assert.equal(allowedMetadata.next_stage, "metadata");
     });
 });

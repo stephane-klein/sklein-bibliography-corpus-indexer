@@ -16,7 +16,7 @@ import { resolveStructureCandidates } from "./markdown/structure-review.js";
 import { readPdfContent } from "./readers/pdf/content.js";
 import { dumpYaml, parseYaml } from "./metadata.js";
 import { limitMarkdownFiles } from "./import-limits.js";
-import { loadImportStage, loadSucceededImportStage } from "./stage-inputs.js";
+import { loadSucceededImportStage } from "./stage-inputs.js";
 import { ImportCancelledError, ImportPauseNowError } from "./stage-context.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
@@ -136,7 +136,6 @@ function safeRelativePath(path) {
 
 export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, signal }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
-    const tocReviewStage = await loadImportStage(importRecord.id, "toc_review");
     const configText = await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`);
     const tocText = await readImportObjectText(`${metadataStage.artifact_prefix}toc.raw.yaml`);
     const config = parseYaml(configText);
@@ -146,19 +145,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
         throw new Error("Metadata toc.raw.yaml has no toc list");
     }
 
-    const tocReviewed = tocReviewStage.state === "succeeded";
-    let toc = tocRaw.toc;
-
-    if (tocReviewed) {
-        const reviewedDocument = parseYaml(await readImportObjectText(`${tocReviewStage.artifact_prefix}toc.yaml`));
-
-        if (!reviewedDocument || !Array.isArray(reviewedDocument.toc)) {
-            throw new Error("TOC review toc.yaml has no toc list");
-        }
-
-        toc = reviewedDocument.toc;
-    }
-
+    const toc = tocRaw.toc;
     const isEpub = importRecord.source_content_type === "application/epub+zip";
     const { config: llmConfig, error: llmConfigError } = isEpub
         ? resolveStructureLlmConfig()
@@ -168,7 +155,6 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
         stage: "markdown",
         options: {
             metadata_cache_key: metadataStage.cache_key,
-            toc_review_cache_key: tocReviewed ? tocReviewStage.cache_key : null,
             max_split_depth: config?.max_split_depth ?? null,
             max_line_length: config?.max_line_length ?? 120,
             ...(importRecord.max_documents == null ? {} : { max_documents: importRecord.max_documents }),
@@ -270,7 +256,6 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
         markdown_files: files.length,
         images: converted.images.length,
         toc_entries: converted.tocEntries,
-        toc_reviewed: tocReviewed,
         cache_hits: cacheHits,
         cache_hit: files.length > 0 && cacheHits === files.length,
         artifacts: [TOC_NAME, "markdown/"],

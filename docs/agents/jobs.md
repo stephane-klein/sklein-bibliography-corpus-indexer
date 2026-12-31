@@ -248,8 +248,7 @@ and HTTP requests only.
 `src/lib/server/jobs/queues.js` declares the queues and their job kinds:
 
 - `mail` — `email.send`, `email.invitation`, `email.inviter_notification`;
-- `import` — `import.stage`, `import.markdown_clean.file`,
-  `import.markdown_clean.finalize`, `import.embeddings.batch`,
+- `import` — `import.stage`, `import.embeddings.batch`,
   `import.embeddings.finalize`;
 - `pricing` — `pricing.refresh`;
 - `default` — every other kind (`stats.daily`, `bm25.reindex`, `demo.wait`).
@@ -285,12 +284,12 @@ An `import.stage` job runs one stage of an import. Its payload is
 `src/lib/server/imports/`. Stage transitions are stored functions in
 `sqls/functions.sql`; see [`imports.md`](imports.md) for the pipeline.
 
-The `markdown_clean` and `embeddings` stage jobs plan their tasks and start a
-job batch instead of doing every provider call in one job. They return a
-`deferred` outcome: the stage stays `running`, the child jobs work in the
-`import` queue, and the batch finalizer completes the stage through
-`complete_import_stage_and_enqueue_next`. `markdown_clean` uses one child per Markdown file and `embeddings` one child per
-embedding batch. Their payloads carry `importId` and `stage`; `importId` lets
+The `embeddings` stage job plans its tasks and starts a job batch instead of
+doing every provider call in one job. It returns a `deferred` outcome: the
+stage stays `running`, the child jobs work in the `import` queue, and the batch
+finalizer completes the stage through
+`complete_import_stage_and_enqueue_next`. `embeddings` uses one child per
+embedding batch. The payloads carry `importId` and `stage`; `importId` lets
 the active job guards of rerun, delete and the import page cover stage jobs,
 batch children and finalizers. `cancel_import` cancels active batches and
 pending jobs; running jobs stop at their next checkpoint.

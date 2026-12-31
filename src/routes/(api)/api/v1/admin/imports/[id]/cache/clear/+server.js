@@ -33,7 +33,6 @@ export async function POST(event) {
         importId: id,
         stage: parsed.output.stage ?? null,
         all: parsed.output.all === true,
-        file: parsed.output.file ?? null,
         llm: parsed.output.llm === true,
         dryRun: parsed.output.dry_run === true,
     });

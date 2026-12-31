@@ -426,9 +426,9 @@ The embedding endpoint uses Voyage by default. Configure it with:
 When `secrets.existingSecret` is set, the Secret must also expose
 `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_EMBEDDING_API_KEY`.
 
-### LLM TOC review and Markdown cleanup
+### LLM fallbacks
 
-The `toc_review` and `markdown_clean` import stages use Mistral 5 Nano.
+The import metadata and Markdown structure fallbacks use Mistral 5 Nano.
 Configure them with:
 
 - `llm.provider` (default `mistral`)

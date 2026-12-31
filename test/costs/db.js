@@ -83,7 +83,7 @@ async function createImport(tx) {
         importId: sequence.id,
         rootSlug,
         stageId: stages.find((stage) => stage.stage === "metadata").id,
-        secondStageId: stages.find((stage) => stage.stage === "toc_review").id,
+        secondStageId: stages.find((stage) => stage.stage === "markdown").id,
     };
 }
 

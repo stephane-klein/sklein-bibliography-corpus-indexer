@@ -6,11 +6,12 @@ import { importActionErrorKey } from "../../src/lib/shared/import-action-errors.
 
 test("maps known action refusals to translated message keys", () => {
     assert.equal(importActionErrorKey("import_has_active_job"), "admin_import_action_error_import_has_active_job");
-    assert.equal(importActionErrorKey("stage_disabled"), "admin_import_action_error_stage_disabled");
+    assert.equal(
+        importActionErrorKey("previous_stage_incomplete"),
+        "admin_import_action_error_previous_stage_incomplete",
+    );
     assert.equal(importActionErrorKey("invalid_cache_scope"), "admin_import_action_error_invalid_cache_scope");
     assert.equal(importActionErrorKey("stage_cache_missing"), "admin_import_action_error_stage_cache_missing");
-    assert.equal(importActionErrorKey("stage_file_not_found"), "admin_import_action_error_stage_file_not_found");
-    assert.equal(importActionErrorKey("invalid_cache_file"), "admin_import_action_error_invalid_cache_file");
     assert.equal(importActionErrorKey("book_already_deleted"), "admin_import_action_error_book_already_deleted");
     assert.equal(importActionErrorKey("unknown"), "admin_import_action_error_generic");
     assert.equal(importActionErrorKey(null), "admin_import_action_error_generic");

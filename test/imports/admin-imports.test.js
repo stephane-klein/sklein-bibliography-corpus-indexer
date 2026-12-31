@@ -44,26 +44,17 @@ test("validates the uploaded file name, size and content type", () => {
     assert.equal(validateUploadCandidate({ name: "book.epub", size: MAX_UPLOAD_BYTES + 1 }).error, "file_too_large");
 });
 
-test("builds the upload URL with options and pause stage", () => {
+test("builds the upload URL with pause stage and limits", () => {
     const url = uploadUrl({
         fileName: "book.epub",
-        tocReview: false,
-        markdownClean: true,
-        batch: true,
         pauseAt: "chunks",
     });
     const parsed = new URL(url, "https://example.test");
 
     assert.equal(parsed.pathname, "/admin/imports/upload");
     assert.equal(parsed.searchParams.get("file_name"), "book.epub");
-    assert.equal(parsed.searchParams.get("toc_review"), "0");
-    assert.equal(parsed.searchParams.get("markdown_clean"), "1");
-    assert.equal(parsed.searchParams.get("batch"), "1");
     assert.equal(parsed.searchParams.get("pause_at"), "chunks");
-    assert.equal(
-        uploadUrl({ fileName: "book.epub" }),
-        "/admin/imports/upload?file_name=book.epub&toc_review=1&markdown_clean=1&batch=0",
-    );
+    assert.equal(uploadUrl({ fileName: "book.epub" }), "/admin/imports/upload?file_name=book.epub");
 
     const limited = new URL(
         uploadUrl({

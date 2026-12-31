@@ -38,8 +38,8 @@ test("builds preview links only for YAML and JSON artifacts", () => {
         "/admin/imports/42/artifacts/metadata/preview/config.yaml",
     );
     assert.equal(
-        importArtifactPreviewUrl({ importId: 42, stage: "toc_review", artifact: "nested/toc.json" }),
-        "/admin/imports/42/artifacts/toc_review/preview/nested/toc.json",
+        importArtifactPreviewUrl({ importId: 42, stage: "markdown", artifact: "nested/toc.json" }),
+        "/admin/imports/42/artifacts/markdown/preview/nested/toc.json",
     );
     assert.equal(importArtifactPreviewUrl({ importId: "42", stage: "markdown", artifact: "markdown/" }), null);
     assert.equal(importArtifactPreviewUrl({ importId: "42", stage: "markdown", artifact: "file.md" }), null);

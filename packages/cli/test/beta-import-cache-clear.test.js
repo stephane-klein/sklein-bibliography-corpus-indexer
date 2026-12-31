@@ -20,14 +20,13 @@ function mockFetch(t, respond) {
     return calls;
 }
 
-test("clears an import cache with file, LLM and dry-run options", async (t) => {
+test("clears an import cache with LLM and dry-run options", async (t) => {
     const calls = mockFetch(t, () =>
         Response.json({
             data: {
                 ok: true,
                 import_id: "42",
-                stage: "markdown_clean",
-                file: "01.md",
+                stage: "markdown",
                 llm: true,
                 dry_run: true,
                 matched_objects: 3,
@@ -40,8 +39,7 @@ test("clears an import cache with file, LLM and dry-run options", async (t) => {
 
     const result = await runBetaImportCacheClear({
         id: "42",
-        stage: "markdown_clean",
-        file: "01.md",
+        stage: "markdown",
         llm: true,
         dryRun: true,
         url: "https://example.test",
@@ -51,8 +49,7 @@ test("clears an import cache with file, LLM and dry-run options", async (t) => {
     assert.equal(calls[0].url, "https://example.test/api/v1/admin/imports/42/cache/clear");
     assert.equal(calls[0].options.method, "POST");
     assert.deepEqual(JSON.parse(calls[0].options.body), {
-        stage: "markdown_clean",
-        file: "01.md",
+        stage: "markdown",
         llm: true,
         dry_run: true,
     });
@@ -68,7 +65,6 @@ test("clears the cache of every stage of an import", async (t) => {
                 import_id: "42",
                 stage: null,
                 all: true,
-                file: null,
                 llm: false,
                 dry_run: false,
                 matched_objects: 10,
@@ -98,8 +94,7 @@ test("cache clear without optional options sends only the stage", async (t) => {
             data: {
                 ok: true,
                 import_id: "42",
-                stage: "markdown_clean",
-                file: null,
+                stage: "markdown",
                 llm: false,
                 dry_run: false,
                 matched_objects: 0,
@@ -112,10 +107,10 @@ test("cache clear without optional options sends only the stage", async (t) => {
 
     await runBetaImportCacheClear({
         id: "42",
-        stage: "markdown_clean",
+        stage: "markdown",
         url: "https://example.test",
         token: "secret-token",
     });
 
-    assert.deepEqual(JSON.parse(calls[0].options.body), { stage: "markdown_clean" });
+    assert.deepEqual(JSON.parse(calls[0].options.body), { stage: "markdown" });
 });

@@ -3,11 +3,10 @@
 ## Context
 
 Importing an EPUB or PDF book is a long task with several stages: metadata and
-raw table of contents extraction, optional LLM review of the TOC, Markdown
-splitting and image extraction, optional Markdown cleanup, chunking, embeddings
-and indexing. A browser upload or CLI command cannot wait for the whole
-pipeline, and a crash in the middle must not lose completed work or pay for the
-same provider call twice.
+raw table of contents extraction, Markdown splitting and image extraction,
+chunking, embeddings and indexing. A browser upload or CLI command cannot wait
+for the whole pipeline, and a crash in the middle must not lose completed work
+or pay for the same provider call twice.
 
 The application already has a PostgreSQL job queue with retries and a private
 RustFS object storage. Remote function activation and the cost ledger are in
@@ -18,7 +17,7 @@ place from the previous iterations.
 - The import pipeline runs as jobs in the existing PostgreSQL `jobs` table.
   Each executed stage is one `import.stage` job with payload
   `{ importId, stage }`. The `imports` table records the uploaded source, the
-  root identity and the import state. The `import_stages` table has the seven
+  root identity and the import state. The `import_stages` table has the five
   fixed rows per import, created with the import.
 - SQL functions in `sqls/functions.sql` own the multi-statement transitions:
   create the import and its stages, start a stage, complete a stage and enqueue
@@ -34,9 +33,10 @@ place from the previous iterations.
   calling an external subprocess or publishing a server package. The CLI
   remains the driver: it streams files and calls the admin REST API.
 - An import can stop before a chosen stage (`pause`), stop a running stage at
-  its next safe checkpoint (`pause now`), resume and rerun from any stage. A
-  readable title slug conflict stops after the metadata stage in
-  `waiting_confirmation` until the admin confirms it.
+  its next safe checkpoint (`pause now`), resume and rerun from any stage
+  whose earlier stages completed with their cache. A readable title slug
+  conflict stops after the metadata stage in `waiting_confirmation` until the
+  admin confirms it.
 - The owner of an uploaded import is the configured admin account of the admin
   token. The imports bucket and all admin import endpoints remain reserved to
   administrators for this first iteration.

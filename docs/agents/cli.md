@@ -165,11 +165,8 @@ that case.
 `POST /api/v1/admin/model-prices/refresh` and prints the job id.
 
 `beta import create <file>` streams an EPUB or PDF file to
-`POST /api/v1/admin/imports`. The options `--no-toc-review`,
-`--no-markdown-clean`, `--pause-at <stage>` and `--batch` / `--no-batch` set the
-per-import options; `--batch` makes the TOC review use the Mistral batch API
-with the batch price basis. The `markdown_clean` stage cleans the prose
-paragraphs with Mistral in synchronous mode; `--no-markdown-clean` disables it.
+`POST /api/v1/admin/imports`. The option `--pause-at <stage>` sets the stage
+before which the import stops.
 `--test-mode` creates a partial administrator test import limited to the first
 4 Markdown content documents and 2 chunks per document. `--max-documents <n>`
 and `--max-chunks-per-document <n>` set or override each positive integer
@@ -194,12 +191,13 @@ import permanently, cancels waiting jobs and keeps cache, costs and history.
 `beta import rerun <id> [--from <stage>]` resets the chosen stage (default
 `metadata`) and later stages to pending and enqueues the next handled stage;
 past costs and cache artifacts stay.
-`beta import cache-clear <id> --stage <stage> [--file <chemin>] [--llm] [--dry-run]`
+`beta import cache-clear <id> --stage <stage> [--llm] [--dry-run]`
 deletes the cached stage artifacts and the later chunks and embeddings
 outputs. `--all` deletes every recorded stage prefix of the import, including
-the embeddings batches and the index summary. For `markdown_clean`, `--file`
-targets one Markdown file and `--llm` also deletes the shared LLM responses
-of the affected batches. The command does not change the import state. Run
+the embeddings batches and the index summary. `--llm` also deletes
+`cache/<source-sha256>/llm/` for this import. This folder is still empty in
+this version. Responses currently stored in the shared `cache/llm/` folder are
+not deleted. The command does not change the import state. Run
 `beta import rerun` after it to enqueue the stage again. `beta book delete <nanoid>`
 deletes an imported book, its nodes, chunks, final folder and source copy; the
 import history and cache stay.

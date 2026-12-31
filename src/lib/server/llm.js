@@ -1,25 +1,19 @@
 import { createHash } from "node:crypto";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { recordCostEntry } from "#lib/server/costs.js";
 import { stableStringify } from "#lib/server/imports/cache.js";
 
 export const DEFAULT_REASONING_EFFORT = "high";
-export const MISTRAL_BATCH_CUSTOM_ID = "toc_review";
-export const MISTRAL_BATCH_ENDPOINT = "/v1/chat/completions";
 
 const SUPPORTED_PROVIDERS = new Set(["mistral"]);
 const DEFAULT_PROVIDER = "mistral";
 const DEFAULT_MODEL = "mistral-5-nano";
 const DEFAULT_BASE_URL = "https://api.mistral.ai";
 const DEFAULT_TIMEOUT_MS = 300_000;
-const DEFAULT_BATCH_POLL_INTERVAL_MS = 5_000;
-const DEFAULT_BATCH_TIMEOUT_MS = 3_600_000;
 const REASONING_EFFORTS_BY_MODEL = {
     "mistral-5-nano": ["low", "high", "max"],
 };
 const KNOWN_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const PENDING_BATCH_STATUSES = new Set(["QUEUED", "RUNNING", "PENDING"]);
 
 function readEnvironment(env, name, fallback = "") {
     const value = env[name];
@@ -116,16 +110,6 @@ export function resolveLlmConfig(env = process.env) {
         base_url: baseUrl,
         api_key: readEnvironment(env, "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY"),
         timeout_ms: readDurationMs(env, "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_MS),
-        batch_poll_interval_ms: readDurationMs(
-            env,
-            "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BATCH_POLL_INTERVAL_SECONDS",
-            DEFAULT_BATCH_POLL_INTERVAL_MS,
-        ),
-        batch_timeout_ms: readDurationMs(
-            env,
-            "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BATCH_TIMEOUT_SECONDS",
-            DEFAULT_BATCH_TIMEOUT_MS,
-        ),
     };
 }
 
@@ -278,138 +262,6 @@ export async function sendChatCompletion({ config, body, fetchImpl = fetch, sign
         fetchImpl,
         signal,
     });
-
-    return parseChatCompletionResponse(payload);
-}
-
-export function batchRequestBody(body) {
-    return Object.fromEntries(Object.entries(body).filter(([key]) => key !== "model"));
-}
-
-export async function submitBatchJob({ config, body, fetchImpl = fetch, signal }) {
-    const job = await requestMistral({
-        config,
-        path: "/v1/batch/jobs",
-        method: "POST",
-        body: {
-            model: config.model,
-            endpoint: MISTRAL_BATCH_ENDPOINT,
-            requests: [{ custom_id: MISTRAL_BATCH_CUSTOM_ID, body: batchRequestBody(body) }],
-        },
-        fetchImpl,
-        signal,
-    });
-
-    if (!job || typeof job.id !== "string" || job.id === "") {
-        throw new Error("Mistral batch job response has no id");
-    }
-
-    return job;
-}
-
-export async function getBatchJob({ config, jobId, fetchImpl = fetch, signal }) {
-    return await requestMistral({
-        config,
-        path: `/v1/batch/jobs/${encodeURIComponent(jobId)}`,
-        fetchImpl,
-        signal,
-    });
-}
-
-export async function waitForBatchJob({
-    config,
-    jobId,
-    fetchImpl = fetch,
-    signal,
-    checkpoint = async () => {},
-    sleepImpl = sleep,
-    now = () => Date.now(),
-    pollIntervalMs = config.batch_poll_interval_ms,
-    timeoutMs = config.batch_timeout_ms,
-}) {
-    const deadline = now() + timeoutMs;
-
-    while (true) {
-        await checkpoint();
-
-        const job = await getBatchJob({ config, jobId, fetchImpl, signal });
-
-        if (job.status === "SUCCESS") return job;
-
-        if (!PENDING_BATCH_STATUSES.has(job.status)) {
-            const details =
-                Array.isArray(job.errors) && job.errors.length > 0
-                    ? `: ${job.errors.map((error) => error?.message ?? String(error)).join("; ")}`
-                    : "";
-
-            throw new Error(`Mistral batch job ${jobId} ended with status ${job.status}${details}`);
-        }
-
-        if (now() >= deadline) {
-            throw new Error(`Mistral batch job ${jobId} did not finish before the timeout (status: ${job.status})`);
-        }
-
-        await sleepImpl(pollIntervalMs, undefined, signal ? { signal } : undefined);
-    }
-}
-
-export async function downloadBatchOutput({ config, fileId, fetchImpl = fetch, signal }) {
-    if (typeof fileId !== "string" || fileId === "") {
-        throw new Error("Mistral batch job has no output_file");
-    }
-
-    return await requestMistral({
-        config,
-        path: `/v1/files/${encodeURIComponent(fileId)}/content`,
-        expectJson: false,
-        fetchImpl,
-        signal,
-    });
-}
-
-export function parseBatchOutput({ text, customId = MISTRAL_BATCH_CUSTOM_ID }) {
-    const lines = text
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line !== "");
-    const records = lines.map((line) => {
-        try {
-            return JSON.parse(line);
-        } catch (error) {
-            throw new Error(`Mistral batch output line is not JSON: ${error.message}`, { cause: error });
-        }
-    });
-    const record = records.find((entry) => entry.custom_id === customId);
-
-    if (!record) {
-        throw new Error(`Mistral batch output has no result for ${customId}`);
-    }
-
-    if (record.error) {
-        throw new Error(`Mistral batch request ${customId} failed: ${JSON.stringify(record.error)}`);
-    }
-
-    const response = record.response ?? {};
-    const statusCode = response.status_code;
-
-    if (statusCode !== 200) {
-        throw new Error(
-            `Mistral batch request ${customId} failed with status ${statusCode}: ${JSON.stringify(response.body).slice(0, 1000)}`,
-        );
-    }
-
-    const payload =
-        typeof response.body === "string"
-            ? (() => {
-                  try {
-                      return JSON.parse(response.body);
-                  } catch (error) {
-                      throw new Error(`Mistral batch response body is not JSON: ${error.message}`, {
-                          cause: error,
-                      });
-                  }
-              })()
-            : response.body;
 
     return parseChatCompletionResponse(payload);
 }

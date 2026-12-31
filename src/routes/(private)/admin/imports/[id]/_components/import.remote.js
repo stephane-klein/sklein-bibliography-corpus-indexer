@@ -26,7 +26,6 @@ const rerunFormSchema = v.object({ id: importIdSchema, from_stage: v.optional(st
 const cacheClearFormSchema = v.object({
     id: importIdSchema,
     stage: stageSchema,
-    file: v.optional(v.string()),
     llm: v.optional(v.boolean()),
 });
 const cacheClearAllFormSchema = v.object({
@@ -165,14 +164,12 @@ export const rerunImport = form(rerunFormSchema, async ({ id, from_stage }) => {
     return { ok: true, action: "rerun", state: data.state, from_stage: fromStage };
 });
 
-export const clearImportCacheAndRerun = form(cacheClearFormSchema, async ({ id, stage, file, llm }) => {
+export const clearImportCacheAndRerun = form(cacheClearFormSchema, async ({ id, stage, llm }) => {
     requireAdminSession();
 
-    const targetFile = typeof file === "string" && file.length > 0 ? file : null;
     const cleared = await clearImportCache({
         importId: id,
         stage,
-        file: targetFile,
         llm: llm === true,
     });
 
@@ -192,7 +189,6 @@ export const clearImportCacheAndRerun = form(cacheClearFormSchema, async ({ id, 
         action: "clear-cache-and-rerun",
         state: data.state,
         from_stage: stage,
-        file: targetFile,
         llm: llm === true,
         deleted_objects: cleared.deleted_objects,
         deleted_llm_entries: cleared.deleted_llm_entries,

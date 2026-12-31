@@ -2,17 +2,6 @@ import { sql } from "#lib/server/pg.js";
 import { validateSourceFileName } from "#lib/server/storage.js";
 import { IMPORT_STAGES, isImportStage } from "#lib/shared/import-stages.js";
 
-function parseBooleanFlag(searchParams, name, defaultValue) {
-    if (!searchParams.has(name)) return { ok: true, value: defaultValue };
-
-    const value = (searchParams.get(name) ?? "").trim().toLowerCase();
-
-    if (value === "1" || value === "true") return { ok: true, value: true };
-    if (value === "0" || value === "false") return { ok: true, value: false };
-
-    return { ok: false, detail: `${name} must be 0 or 1` };
-}
-
 function parseOptionalPositiveInteger(searchParams, name) {
     const raw = (searchParams.get(name) ?? "").trim();
 
@@ -37,15 +26,6 @@ export function parseImportCreateQuery(searchParams) {
         return { ok: false, detail: "file_name must be a single .epub or .pdf file name" };
     }
 
-    const tocReview = parseBooleanFlag(searchParams, "toc_review", true);
-    if (!tocReview.ok) return tocReview;
-
-    const markdownClean = parseBooleanFlag(searchParams, "markdown_clean", true);
-    if (!markdownClean.ok) return markdownClean;
-
-    const batch = parseBooleanFlag(searchParams, "batch", false);
-    if (!batch.ok) return batch;
-
     const pauseAt = (searchParams.get("pause_at") ?? "").trim();
     if (pauseAt !== "" && !isImportStage(pauseAt)) {
         return { ok: false, detail: `pause_at must be one of: ${IMPORT_STAGES.join(", ")}` };
@@ -62,9 +42,6 @@ export function parseImportCreateQuery(searchParams) {
         value: {
             fileName,
             contentType,
-            tocReviewEnabled: tocReview.value,
-            markdownCleanEnabled: markdownClean.value,
-            llmBatchEnabled: batch.value,
             pauseAtStage: pauseAt === "" ? null : pauseAt,
             maxDocuments: maxDocuments.value,
             maxChunksPerDocument: maxChunksPerDocument.value,

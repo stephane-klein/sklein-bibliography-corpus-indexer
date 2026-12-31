@@ -1,23 +1,11 @@
-import { resolveLlmConfig } from "#lib/server/llm.js";
 import { sql } from "#lib/server/pg.js";
 import { IMPORT_STAGES, isCacheClearableImportStage, isImportStage } from "#lib/shared/import-stages.js";
-import { loadMarkdownFiles } from "./book-files.js";
-import { deleteImportObjectKeys, listImportObjectKeys, readImportObjectText } from "./cache.js";
-import { buildFileWorkPlan } from "./markdown-clean-stage.js";
-import { parseYaml } from "./metadata.js";
+import { deleteImportObjectKeys, listImportObjectKeys } from "./cache.js";
 
 const IMPORT_ID = /^[1-9][0-9]*$/;
 
-export function isValidCacheFilePath(value) {
-    if (typeof value !== "string" || value.length === 0 || value.length > 1000) {
-        return false;
-    }
-
-    if (value.startsWith("/") || value.includes("\\") || value.includes("\0")) {
-        return false;
-    }
-
-    return value.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+function llmCachePrefix(sourceSha256) {
+    return `cache/${sourceSha256.slice("sha256:".length)}/llm/`;
 }
 
 function stagePosition(row) {
@@ -76,124 +64,10 @@ export function planImportAllCacheClear({ stages }) {
     return { ok: true, targets };
 }
 
-export function planMarkdownCleanFileCacheClear({ stages, file }) {
-    if (!isValidCacheFilePath(file)) {
-        return { ok: false, reason: "invalid_cache_file" };
-    }
-
-    const target = stages.find((row) => row.stage === "markdown_clean");
-
-    if (!target || !hasArtifactPrefix(target)) {
-        return { ok: false, reason: "stage_cache_missing" };
-    }
-
-    const stageByName = new Map(stages.map((row) => [row.stage, row]));
-    const chunksStage = stageByName.get("chunks");
-    const embeddingsStage = stageByName.get("embeddings");
-    const keys = [
-        {
-            stage: "markdown_clean",
-            key: `${target.artifact_prefix}markdown/${file}`,
-        },
-        ...(chunksStage && hasArtifactPrefix(chunksStage)
-            ? [
-                  {
-                      stage: "chunks",
-                      key: `${chunksStage.artifact_prefix}markdown/${file}.yaml`,
-                  },
-              ]
-            : []),
-        ...(embeddingsStage && hasArtifactPrefix(embeddingsStage)
-            ? [
-                  {
-                      stage: "embeddings",
-                      key: `${embeddingsStage.artifact_prefix}markdown/${file}.yaml`,
-                  },
-                  {
-                      stage: "embeddings",
-                      key: `${embeddingsStage.artifact_prefix}markdown/${file}.embeddings.bin`,
-                  },
-              ]
-            : []),
-    ];
-
-    return { ok: true, keys };
-}
-
-export function buildMarkdownCleanLlmCachePaths({ files, llmConfig, bookTitle, author, relativePath = null }) {
-    const selectedFiles = relativePath === null ? files : files.filter((file) => file.relativePath === relativePath);
-    const paths = selectedFiles.flatMap((file) => {
-        const plan = buildFileWorkPlan(file, { llmConfig, bookTitle, author });
-
-        return plan.batches.flatMap((batch) =>
-            batch.legacyCacheKey.path === batch.cacheKey.path
-                ? [batch.cacheKey.path]
-                : [batch.cacheKey.path, batch.legacyCacheKey.path],
-        );
-    });
-
-    return [...new Set(paths)].sort();
-}
-
-function markdownCleanBookContext(config) {
-    const bookTitle = typeof config?.title === "string" ? config.title : "";
-    const authors = Array.isArray(config?.bibliography?.authors) ? config.bibliography.authors : [];
-
-    return { bookTitle, author: authors.join(", ") };
-}
-
-function findSucceededStage(stages, stage) {
-    const row = stages.find((entry) => entry.stage === stage);
-
-    if (!row || row.state !== "succeeded" || !hasArtifactPrefix(row)) {
-        return null;
-    }
-
-    return row;
-}
-
-async function loadMarkdownCleanInputs(stages) {
-    const metadataStage = findSucceededStage(stages, "metadata");
-    const markdownStage = findSucceededStage(stages, "markdown");
-
-    if (!metadataStage || !markdownStage) {
-        return { ok: false, reason: "stage_cache_missing" };
-    }
-
-    const [configText, files] = await Promise.all([
-        readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`),
-        loadMarkdownFiles(markdownStage.artifact_prefix),
-    ]);
-
-    return { ok: true, config: parseYaml(configText), files };
-}
-
-async function filterExistingKeys(keys) {
-    const unique = [...new Set(keys)];
-
-    if (unique.length === 0) {
-        return [];
-    }
-
-    const byDirectory = unique.reduce((groups, key) => {
-        const directory = key.slice(0, key.lastIndexOf("/") + 1);
-
-        return { ...groups, [directory]: [...(groups[directory] ?? []), key] };
-    }, {});
-    const existingGroups = await Promise.all(
-        Object.entries(byDirectory).map(async ([directory, groupKeys]) => {
-            const listed = new Set(await listImportObjectKeys({ prefix: directory }));
-
-            return groupKeys.filter((key) => listed.has(key));
-        }),
-    );
-
-    return existingGroups.flat().sort();
-}
-
 async function loadImportCacheContext(importId) {
     const [importRow] = await sql`
         SELECT i.id::text AS id,
+               i.source_sha256,
                EXISTS (
                    SELECT 1
                      FROM jobs j
@@ -223,17 +97,19 @@ async function loadImportCacheContext(importId) {
          ORDER BY position
     `;
 
-    return { ok: true, stages };
+    return { ok: true, sourceSha256: importRow.source_sha256, stages };
 }
 
 export async function clearImportCache({
     importId,
     stage = null,
     all = false,
-    file = null,
     llm = false,
     dryRun = false,
-}) {
+    loadContext = loadImportCacheContext,
+    listKeys = listImportObjectKeys,
+    deleteKeys = deleteImportObjectKeys,
+} = {}) {
     if (!IMPORT_ID.test(String(importId ?? ""))) {
         return { ok: false, reason: "import_not_found" };
     }
@@ -249,133 +125,42 @@ export async function clearImportCache({
         return { ok: false, reason: "unknown_stage" };
     }
 
-    const targetFile = file ?? null;
-
-    if (targetFile !== null && (clearAll || stage !== "markdown_clean")) {
-        return { ok: false, reason: "file_cache_not_supported" };
-    }
-
-    if (targetFile !== null && !isValidCacheFilePath(targetFile)) {
-        return { ok: false, reason: "invalid_cache_file" };
-    }
-
-    if (llm && !clearAll && stage !== "markdown_clean") {
-        return { ok: false, reason: "llm_cache_not_supported" };
-    }
-
-    const context = await loadImportCacheContext(importId);
+    const context = await loadContext(importId);
 
     if (!context.ok) {
         return context;
     }
 
     const { stages } = context;
-    let prefixTargets = [];
-    let exactStageKeys = [];
+    const planned = clearAll ? planImportAllCacheClear({ stages }) : planImportStageCacheClear({ stages, stage });
 
-    if (clearAll) {
-        prefixTargets = planImportAllCacheClear({ stages }).targets;
-    } else if (targetFile === null) {
-        const planned = planImportStageCacheClear({ stages, stage });
-
-        if (!planned.ok) {
-            return planned;
-        }
-
-        prefixTargets = planned.targets;
-    } else {
-        const planned = planMarkdownCleanFileCacheClear({ stages, file: targetFile });
-
-        if (!planned.ok) {
-            return planned;
-        }
-
-        exactStageKeys = planned.keys;
-
-        if (!llm) {
-            const markdownStage = findSucceededStage(stages, "markdown");
-
-            if (!markdownStage) {
-                return { ok: false, reason: "stage_cache_missing" };
-            }
-
-            const markdownPrefix = `${markdownStage.artifact_prefix}markdown/`;
-            const markdownKeys = await listImportObjectKeys({ prefix: markdownPrefix });
-
-            if (!markdownKeys.includes(`${markdownPrefix}${targetFile}`)) {
-                return { ok: false, reason: "stage_file_not_found" };
-            }
-        }
+    if (!planned.ok) {
+        return planned;
     }
 
-    let llmPaths = [];
-
-    if (llm && clearAll) {
-        const inputs = await loadMarkdownCleanInputs(stages);
-
-        if (inputs.ok) {
-            const { bookTitle, author } = markdownCleanBookContext(inputs.config);
-
-            llmPaths = buildMarkdownCleanLlmCachePaths({
-                files: inputs.files,
-                llmConfig: resolveLlmConfig(),
-                bookTitle,
-                author,
-                relativePath: null,
-            });
-        }
-    } else if (llm) {
-        const inputs = await loadMarkdownCleanInputs(stages);
-
-        if (!inputs.ok) {
-            return inputs;
-        }
-
-        if (targetFile !== null && !inputs.files.some((entry) => entry.relativePath === targetFile)) {
-            return { ok: false, reason: "stage_file_not_found" };
-        }
-
-        const { bookTitle, author } = markdownCleanBookContext(inputs.config);
-
-        llmPaths = buildMarkdownCleanLlmCachePaths({
-            files: inputs.files,
-            llmConfig: resolveLlmConfig(),
-            bookTitle,
-            author,
-            relativePath: targetFile,
-        });
-    }
-
+    const prefixTargets = planned.targets;
     const prefixKeyGroups = await Promise.all(
         prefixTargets.map(async (target) => ({
             stage: target.stage,
-            keys: await listImportObjectKeys({ prefix: target.prefix }),
+            keys: await listKeys({ prefix: target.prefix }),
         })),
     );
-    const prefixKeys = prefixKeyGroups.flatMap((group) => group.keys);
-    const matchedExactStageKeys = await filterExistingKeys(exactStageKeys.map((entry) => entry.key));
-    const matchedLlmKeys = await filterExistingKeys(llmPaths);
-    const stageKeys = [...new Set([...prefixKeys, ...matchedExactStageKeys])];
+    const stageKeys = [...new Set(prefixKeyGroups.flatMap((group) => group.keys))];
+    const matchedLlmKeys = llm ? (await listKeys({ prefix: llmCachePrefix(context.sourceSha256) })).sort() : [];
     const allKeys = [...new Set([...stageKeys, ...matchedLlmKeys])].sort();
 
     if (!dryRun) {
-        await deleteImportObjectKeys(allKeys);
+        await deleteKeys(allKeys);
     }
-
-    const clearedStages =
-        targetFile === null
-            ? prefixTargets.map((target) => target.stage)
-            : [...new Set(exactStageKeys.map((entry) => entry.stage))];
 
     return {
         ok: true,
         import_id: String(importId),
         stage: clearAll ? null : stage,
         all: clearAll,
-        file: targetFile,
         llm: llm === true,
         dry_run: dryRun === true,
-        stages: clearedStages,
+        stages: prefixTargets.map((target) => target.stage),
         matched_stage_objects: stageKeys.length,
         deleted_stage_objects: dryRun ? 0 : stageKeys.length,
         matched_llm_entries: matchedLlmKeys.length,

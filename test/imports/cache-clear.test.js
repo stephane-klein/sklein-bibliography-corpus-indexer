@@ -2,14 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-    buildMarkdownCleanLlmCachePaths,
     clearImportCache,
-    isValidCacheFilePath,
     planImportAllCacheClear,
     planImportStageCacheClear,
-    planMarkdownCleanFileCacheClear,
 } from "../../src/lib/server/imports/cache-clear.js";
-import { resolveLlmConfig } from "../../src/lib/server/llm.js";
 
 const STAGES = [
     {
@@ -20,54 +16,40 @@ const STAGES = [
         artifact_prefix: "cache/source/metadata/metadata/",
     },
     {
-        stage: "toc_review",
-        position: 2,
-        state: "skipped",
-        cache_key: null,
-        artifact_prefix: null,
-    },
-    {
         stage: "markdown",
-        position: 3,
+        position: 2,
         state: "succeeded",
         cache_key: "sha256:markdown",
         artifact_prefix: "cache/source/markdown/markdown/",
     },
     {
-        stage: "markdown_clean",
-        position: 4,
-        state: "succeeded",
-        cache_key: "sha256:clean",
-        artifact_prefix: "cache/source/markdown_clean/clean/",
-    },
-    {
         stage: "chunks",
-        position: 5,
+        position: 3,
         state: "succeeded",
         cache_key: "sha256:chunks",
         artifact_prefix: "cache/source/chunks/chunks/",
     },
     {
         stage: "embeddings",
-        position: 6,
+        position: 4,
         state: "succeeded",
         cache_key: "sha256:embeddings",
         artifact_prefix: "cache/source/embeddings/embeddings/",
     },
     {
         stage: "index",
-        position: 7,
+        position: 5,
         state: "succeeded",
         cache_key: "sha256:index",
         artifact_prefix: "cache/source/index/index/",
     },
 ];
 
-test("plans the markdown_clean stage cache and its downstream outputs", () => {
-    assert.deepEqual(planImportStageCacheClear({ stages: STAGES, stage: "markdown_clean" }), {
+test("plans the markdown stage cache and its downstream outputs", () => {
+    assert.deepEqual(planImportStageCacheClear({ stages: STAGES, stage: "markdown" }), {
         ok: true,
         targets: [
-            { stage: "markdown_clean", prefix: "cache/source/markdown_clean/clean/" },
+            { stage: "markdown", prefix: "cache/source/markdown/markdown/" },
             { stage: "chunks", prefix: "cache/source/chunks/chunks/" },
             { stage: "embeddings", prefix: "cache/source/embeddings/embeddings/markdown/" },
         ],
@@ -75,11 +57,11 @@ test("plans the markdown_clean stage cache and its downstream outputs", () => {
 });
 
 test("plans earlier stages with every non-empty downstream prefix", () => {
-    assert.deepEqual(planImportStageCacheClear({ stages: STAGES, stage: "markdown" }), {
+    assert.deepEqual(planImportStageCacheClear({ stages: STAGES, stage: "metadata" }), {
         ok: true,
         targets: [
+            { stage: "metadata", prefix: "cache/source/metadata/metadata/" },
             { stage: "markdown", prefix: "cache/source/markdown/markdown/" },
-            { stage: "markdown_clean", prefix: "cache/source/markdown_clean/clean/" },
             { stage: "chunks", prefix: "cache/source/chunks/chunks/" },
             { stage: "embeddings", prefix: "cache/source/embeddings/embeddings/markdown/" },
         ],
@@ -98,7 +80,12 @@ test("rejects the index stage and a stage without a recorded prefix", () => {
         ok: false,
         reason: "stage_cache_not_supported",
     });
-    assert.deepEqual(planImportStageCacheClear({ stages: STAGES, stage: "toc_review" }), {
+
+    const stagesWithoutMarkdownPrefix = STAGES.map((row) =>
+        row.stage === "markdown" ? { ...row, artifact_prefix: null } : row,
+    );
+
+    assert.deepEqual(planImportStageCacheClear({ stages: stagesWithoutMarkdownPrefix, stage: "markdown" }), {
         ok: false,
         reason: "stage_cache_missing",
     });
@@ -114,57 +101,11 @@ test("plans every recorded stage prefix for an all-cache clear", () => {
         targets: [
             { stage: "metadata", prefix: "cache/source/metadata/metadata/" },
             { stage: "markdown", prefix: "cache/source/markdown/markdown/" },
-            { stage: "markdown_clean", prefix: "cache/source/markdown_clean/clean/" },
             { stage: "chunks", prefix: "cache/source/chunks/chunks/" },
             { stage: "embeddings", prefix: "cache/source/embeddings/embeddings/" },
             { stage: "index", prefix: "cache/source/index/index/" },
         ],
     });
-});
-
-test("plans one markdown_clean file and its chunks and embeddings outputs", () => {
-    assert.deepEqual(planMarkdownCleanFileCacheClear({ stages: STAGES, file: "chapter/01.md" }), {
-        ok: true,
-        keys: [
-            {
-                stage: "markdown_clean",
-                key: "cache/source/markdown_clean/clean/markdown/chapter/01.md",
-            },
-            { stage: "chunks", key: "cache/source/chunks/chunks/markdown/chapter/01.md.yaml" },
-            {
-                stage: "embeddings",
-                key: "cache/source/embeddings/embeddings/markdown/chapter/01.md.yaml",
-            },
-            {
-                stage: "embeddings",
-                key: "cache/source/embeddings/embeddings/markdown/chapter/01.md.embeddings.bin",
-            },
-        ],
-    });
-
-    const stagesWithoutDownstream = STAGES.map((row) =>
-        row.stage === "chunks" || row.stage === "embeddings" ? { ...row, artifact_prefix: null } : row,
-    );
-
-    assert.deepEqual(planMarkdownCleanFileCacheClear({ stages: stagesWithoutDownstream, file: "01.md" }), {
-        ok: true,
-        keys: [
-            {
-                stage: "markdown_clean",
-                key: "cache/source/markdown_clean/clean/markdown/01.md",
-            },
-        ],
-    });
-});
-
-test("validates cache file paths", () => {
-    assert.equal(isValidCacheFilePath("chapter/01.md"), true);
-    assert.equal(isValidCacheFilePath(""), false);
-    assert.equal(isValidCacheFilePath("/01.md"), false);
-    assert.equal(isValidCacheFilePath("../01.md"), false);
-    assert.equal(isValidCacheFilePath("chapter/../01.md"), false);
-    assert.equal(isValidCacheFilePath("chapter//01.md"), false);
-    assert.equal(isValidCacheFilePath("chapter\\01.md"), false);
 });
 
 test("rejects unsupported cache clear arguments before loading the import", async () => {
@@ -176,23 +117,7 @@ test("rejects unsupported cache clear arguments before loading the import", asyn
         ok: false,
         reason: "invalid_cache_scope",
     });
-    assert.deepEqual(await clearImportCache({ importId: "42", all: true, file: "01.md" }), {
-        ok: false,
-        reason: "file_cache_not_supported",
-    });
-    assert.deepEqual(await clearImportCache({ importId: "42", stage: "markdown", file: "01.md" }), {
-        ok: false,
-        reason: "file_cache_not_supported",
-    });
-    assert.deepEqual(await clearImportCache({ importId: "42", stage: "markdown", llm: true }), {
-        ok: false,
-        reason: "llm_cache_not_supported",
-    });
-    assert.deepEqual(await clearImportCache({ importId: "42", stage: "markdown_clean", file: "../01.md" }), {
-        ok: false,
-        reason: "invalid_cache_file",
-    });
-    assert.deepEqual(await clearImportCache({ importId: "0", stage: "markdown_clean" }), {
+    assert.deepEqual(await clearImportCache({ importId: "0", stage: "markdown" }), {
         ok: false,
         reason: "import_not_found",
     });
@@ -202,21 +127,104 @@ test("rejects unsupported cache clear arguments before loading the import", asyn
     });
 });
 
-test("builds the shared LLM cache paths of one markdown_clean file", () => {
-    const llmConfig = resolveLlmConfig({ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY: "test-key" });
-    const files = [
-        { relativePath: "01.md", raw: "# One\n\nFirst paragraph.", frontmatter: {} },
-        { relativePath: "02.md", raw: "# Two\n\nSecond paragraph.", frontmatter: {} },
-    ];
-    const context = { files, llmConfig, bookTitle: "Book", author: "Author" };
-    const allPaths = buildMarkdownCleanLlmCachePaths(context);
-    const firstFilePaths = buildMarkdownCleanLlmCachePaths({ ...context, relativePath: "01.md" });
-    const secondFilePaths = buildMarkdownCleanLlmCachePaths({ ...context, relativePath: "02.md" });
+const SOURCE_SHA_A = `sha256:${"a".repeat(64)}`;
+const SOURCE_HASH_A = "a".repeat(64);
+const SOURCE_HASH_B = "b".repeat(64);
+const LLM_KEYS = [
+    `cache/${SOURCE_HASH_A}/llm/metadata.json`,
+    `cache/${SOURCE_HASH_A}/llm/pages/0001.json`,
+    `cache/llm/mistral-mistral-5-nano/openlibrary-match-v1/request.json`,
+    `cache/${SOURCE_HASH_B}/llm/metadata.json`,
+];
 
-    assert.equal(allPaths.length, 4);
-    assert.equal(firstFilePaths.length, 2);
-    assert.equal(secondFilePaths.length, 2);
-    assert.deepEqual(allPaths, [...new Set([...firstFilePaths, ...secondFilePaths])].sort());
-    assert.ok(firstFilePaths.every((path) => path.startsWith("cache/llm/mistral-mistral-5-nano/markdown-clean-v1/")));
-    assert.ok(firstFilePaths.every((path) => !secondFilePaths.includes(path)));
+function createFakeStorage(initialKeys) {
+    const keys = new Set(initialKeys);
+    const deletedKeys = [];
+    let deleteCalls = 0;
+
+    return {
+        keys,
+        deletedKeys,
+        get deleteCalls() {
+            return deleteCalls;
+        },
+        async listKeys({ prefix }) {
+            return [...keys].filter((key) => key.startsWith(prefix)).sort();
+        },
+        async deleteKeys(selectedKeys) {
+            deleteCalls += 1;
+            deletedKeys.push(...selectedKeys);
+
+            for (const key of selectedKeys) {
+                keys.delete(key);
+            }
+
+            return selectedKeys.length;
+        },
+    };
+}
+
+function fakeCacheDependencies(sourceSha256, storage, stages = []) {
+    return {
+        loadContext: async () => ({ ok: true, sourceSha256, stages }),
+        listKeys: storage.listKeys,
+        deleteKeys: storage.deleteKeys,
+    };
+}
+
+test("clears only the LLM cache folder of the import book", async () => {
+    const storage = createFakeStorage(LLM_KEYS);
+
+    const result = await clearImportCache({
+        importId: "42",
+        all: true,
+        llm: true,
+        ...fakeCacheDependencies(SOURCE_SHA_A, storage),
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.matched_llm_entries, 2);
+    assert.equal(result.deleted_llm_entries, 2);
+    assert.deepEqual([...storage.keys].sort(), [
+        `cache/${SOURCE_HASH_B}/llm/metadata.json`,
+        "cache/llm/mistral-mistral-5-nano/openlibrary-match-v1/request.json",
+    ]);
+});
+
+test("llm=false leaves every LLM cache entry in place", async () => {
+    const storage = createFakeStorage(LLM_KEYS);
+
+    const result = await clearImportCache({
+        importId: "42",
+        all: true,
+        llm: false,
+        ...fakeCacheDependencies(SOURCE_SHA_A, storage),
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.matched_llm_entries, 0);
+    assert.equal(result.deleted_llm_entries, 0);
+    assert.deepEqual(storage.deletedKeys, []);
+    assert.deepEqual([...storage.keys].sort(), [...LLM_KEYS].sort());
+});
+
+test("dry_run=true deletes nothing", async () => {
+    const storage = createFakeStorage(LLM_KEYS);
+
+    const result = await clearImportCache({
+        importId: "42",
+        all: true,
+        llm: true,
+        dryRun: true,
+        ...fakeCacheDependencies(SOURCE_SHA_A, storage),
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.dry_run, true);
+    assert.equal(result.matched_llm_entries, 2);
+    assert.equal(result.deleted_llm_entries, 0);
+    assert.equal(result.matched_objects, 2);
+    assert.equal(result.deleted_objects, 0);
+    assert.equal(storage.deleteCalls, 0);
+    assert.deepEqual([...storage.keys].sort(), [...LLM_KEYS].sort());
 });

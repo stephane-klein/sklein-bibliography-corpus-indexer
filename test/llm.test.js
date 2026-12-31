@@ -4,16 +4,12 @@ import test from "node:test";
 import {
     buildChatBody,
     buildLlmCacheKey,
-    downloadBatchOutput,
     extractMessageText,
     getLlmInfo,
-    parseBatchOutput,
     parseChatCompletionResponse,
     recordLlmCost,
     resolveLlmConfig,
     sendChatCompletion,
-    submitBatchJob,
-    waitForBatchJob,
 } from "../src/lib/server/llm.js";
 
 function jsonResponse(data, status = 200) {
@@ -54,8 +50,7 @@ test("resolves LLM defaults and validates reasoning effort", () => {
     assert.equal(config.model, "mistral-5-nano");
     assert.equal(config.reasoning_effort, "high");
     assert.equal(config.base_url, "https://api.mistral.ai");
-    assert.equal(config.batch_poll_interval_ms, 5000);
-    assert.equal(config.batch_timeout_ms, 3_600_000);
+    assert.equal(config.timeout_ms, 300_000);
     assert.equal(config.api_key, "");
 
     for (const effort of ["low", "high", "max"]) {
@@ -74,7 +69,7 @@ test("resolves LLM defaults and validates reasoning effort", () => {
         /Unsupported LLM provider/,
     );
     assert.throws(
-        () => resolveLlmConfig({ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_BATCH_TIMEOUT_SECONDS: "0" }),
+        () => resolveLlmConfig({ SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_TIMEOUT_SECONDS: "0" }),
         /positive number of seconds/,
     );
     assert.equal(CONFIG.base_url, "https://mistral.example.test");
@@ -96,14 +91,14 @@ test("builds a chat body with reasoning effort and strict schema", () => {
     const body = buildChatBody({
         config: CONFIG,
         messages: [{ role: "user", content: "hello" }],
-        responseFormat: { type: "json_schema", json_schema: { name: "toc_review", strict: true, schema } },
+        responseFormat: { type: "json_schema", json_schema: { name: "test_schema", strict: true, schema } },
         maxTokens: 4096,
     });
 
     assert.deepEqual(body, {
         model: "mistral-5-nano",
         messages: [{ role: "user", content: "hello" }],
-        response_format: { type: "json_schema", json_schema: { name: "toc_review", strict: true, schema } },
+        response_format: { type: "json_schema", json_schema: { name: "test_schema", strict: true, schema } },
         max_tokens: 4096,
         reasoning_effort: "high",
     });
@@ -194,113 +189,6 @@ test("sends a chat completion request to Mistral", async () => {
     );
 });
 
-test("submits and polls a Mistral batch job", async () => {
-    const requests = [];
-
-    const job = await submitBatchJob({
-        config: CONFIG,
-        body: {
-            model: "mistral-5-nano",
-            messages: [{ role: "user", content: "hi" }],
-            response_format: { type: "json_schema", json_schema: { name: "toc_review", strict: true } },
-            max_tokens: 4096,
-            temperature: 0,
-            reasoning_effort: "high",
-        },
-        fetchImpl: async (url, options) => {
-            requests.push({ url, options });
-
-            if (options.method === "POST") return jsonResponse({ id: "batch-1", status: "QUEUED" });
-
-            if (url.endsWith("/batch-1"))
-                return jsonResponse({ id: "batch-1", status: "SUCCESS", output_file: "file-1" });
-
-            throw new Error(`Unexpected request: ${options.method} ${url}`);
-        },
-    });
-
-    assert.equal(job.id, "batch-1");
-    const submitted = JSON.parse(requests[0].options.body);
-    assert.equal(submitted.model, "mistral-5-nano");
-    assert.equal(submitted.endpoint, "/v1/chat/completions");
-    assert.equal(submitted.requests[0].custom_id, "toc_review");
-    assert.equal(submitted.requests[0].body.model, undefined);
-    assert.equal(submitted.requests[0].body.reasoning_effort, "high");
-
-    const finished = await waitForBatchJob({
-        config: CONFIG,
-        jobId: "batch-1",
-        fetchImpl: async (url) => {
-            requests.push({ url, options: { method: "GET" } });
-            return jsonResponse({ id: "batch-1", status: "SUCCESS", output_file: "file-1" });
-        },
-        sleepImpl: async () => {},
-    });
-
-    assert.equal(finished.status, "SUCCESS");
-
-    const output = await downloadBatchOutput({
-        config: CONFIG,
-        fileId: "file-1",
-        fetchImpl: async (url, options) => {
-            requests.push({ url, options });
-            return new Response(
-                `${JSON.stringify({
-                    custom_id: "toc_review",
-                    response: { status_code: 200, body: mistralCompletion('{"entries":[]}') },
-                    error: null,
-                })}\n`,
-                { status: 200, headers: { "content-type": "text/plain" } },
-            );
-        },
-    });
-    const parsed = parseBatchOutput({ text: output });
-
-    assert.equal(parsed.text, '{"entries":[]}');
-    assert.equal(parsed.usage.output_tokens, 14);
-    assert.equal(requests.at(-1).url, "https://mistral.example.test/v1/files/file-1/content");
-});
-
-test("fails a batch job on an error status or timeout", async () => {
-    await assert.rejects(
-        () =>
-            waitForBatchJob({
-                config: CONFIG,
-                jobId: "batch-2",
-                fetchImpl: async () =>
-                    jsonResponse({ id: "batch-2", status: "FAILED", errors: [{ message: "bad input" }] }),
-                sleepImpl: async () => {},
-            }),
-        /FAILED: bad input/,
-    );
-
-    let calls = 0;
-
-    await assert.rejects(
-        () =>
-            waitForBatchJob({
-                config: CONFIG,
-                jobId: "batch-3",
-                fetchImpl: async () => jsonResponse({ id: "batch-3", status: "RUNNING" }),
-                sleepImpl: async () => {},
-                now: () => {
-                    calls += 1;
-                    return calls * 1000;
-                },
-                timeoutMs: 500,
-            }),
-        /did not finish before the timeout/,
-    );
-
-    assert.throws(
-        () =>
-            parseBatchOutput({
-                text: JSON.stringify({ custom_id: "toc_review", error: { message: "rejected" }, response: null }),
-            }),
-        /failed: /,
-    );
-});
-
 test("records LLM cost with provider tokens and billing basis", async () => {
     let recorded;
 
@@ -313,7 +201,7 @@ test("records LLM cost with provider tokens and billing basis", async () => {
             importId: "42",
             stageId: "7",
             origin: "import",
-            operation: "toc_review",
+            operation: "openlibrary_match",
         },
         recordCost: async (entry) => {
             recorded = entry;
@@ -333,7 +221,7 @@ test("records LLM cost with provider tokens and billing basis", async () => {
         importId: "42",
         stageId: "7",
         origin: "import",
-        operation: "toc_review",
+        operation: "openlibrary_match",
         provider: "mistral",
         model: "mistral-5-nano",
         inputTokens: 20,
@@ -355,25 +243,25 @@ test("builds stable LLM cache keys that change with reasoning effort", () => {
     const first = buildLlmCacheKey({
         provider: "mistral",
         model: "mistral-5-nano",
-        promptVersion: "toc-review-v1",
+        promptVersion: "openlibrary-match-v1",
         request: body,
     });
     const same = buildLlmCacheKey({
         provider: "mistral",
         model: "mistral-5-nano",
-        promptVersion: "toc-review-v1",
+        promptVersion: "openlibrary-match-v1",
         request: { messages: [], reasoning_effort: "high", model: "mistral-5-nano" },
     });
     const different = buildLlmCacheKey({
         provider: "mistral",
         model: "mistral-5-nano",
-        promptVersion: "toc-review-v1",
+        promptVersion: "openlibrary-match-v1",
         request: { ...body, reasoning_effort: "low" },
     });
 
     assert.equal(first.path, same.path);
     assert.notEqual(first.path, different.path);
-    assert.match(first.path, /^cache\/llm\/mistral-mistral-5-nano\/toc-review-v1\/[0-9a-f]{64}\.json$/);
+    assert.match(first.path, /^cache\/llm\/mistral-mistral-5-nano\/openlibrary-match-v1\/[0-9a-f]{64}\.json$/);
     assert.match(first.requestHash, /^sha256:[0-9a-f]{64}$/);
 });
 
@@ -381,7 +269,7 @@ test("ignores selected fields in a cache key while keeping legacy keys computabl
     const options = {
         provider: "mistral",
         model: "mistral-5-nano",
-        promptVersion: "markdown-clean-v1",
+        promptVersion: "test-prompt-v1",
     };
     const request = { model: "mistral-5-nano", messages: [{ role: "user", content: "hi" }], max_tokens: 8192 };
     const legacy = buildLlmCacheKey({ ...options, request });
