@@ -91,6 +91,37 @@ test("real list before notes", () => {
     includes(markdown, "1. Un point.\n2. Un autre point.");
 });
 
+test("last page of notes read as text", () => {
+    const [markdown, report] = assemble([
+        page(1, "Un[^1], deux[^2] et trois[^3]."),
+        page(2, "[^1]: La note", "notes"),
+        page(3, "continue ici.\n\n2. Note B.\n\n3. Note C."),
+    ]);
+    includes(markdown, "[^1]: La note continue ici.\n\n[^2]: Note B.\n\n[^3]: Note C.");
+    assert.deepEqual(repairs(report)[0], [3, "last page of notes"]);
+
+    const [written] = assemble([
+        page(1, "Un[^1] et deux[^2]."),
+        page(2, "[^1]: La note", "notes"),
+        page(3, "continue ici.\n\n[^2]: Note B."),
+    ]);
+    includes(written, "[^1]: La note continue ici.\n\n[^2]: Note B.");
+});
+
+test("text after a page of notes", () => {
+    const start = [page(1, "Un appel[^1]."), page(2, "[^1]: Une note.", "notes")];
+
+    for (const text of [
+        "Un texte.\n\n1. Un point.\n\n2. Un autre.",
+        "## Titre\n\n2. Un point.",
+        "Un texte.\n\n2. Un point.\n\nLa suite.",
+        "Un appel[^2].\n\n[^2]: Une note.",
+    ]) {
+        const [, report] = assemble([...start, page(3, text)]);
+        assert.ok(!repairs(report).some(([, repair]) => repair === "last page of notes"), text);
+    }
+});
+
 test("page between notes", () => {
     const [markdown] = assemble([
         page(1, "Un appel[^1] et un autre[^2]."),

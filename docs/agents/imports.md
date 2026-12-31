@@ -392,12 +392,14 @@ order and the headings:
   the heading. The code joins them.
 
 The model makes small mistakes, and they must not lose a whole book. The code repairs
-the known ones: raised letters written as a note call (`XX[^e]`), and a note with the
-number of the note before it. After the assembly and after the split into sections,
+the known ones: raised letters written as a note call (`XX[^e]`), a note with the
+number of the note before it, and the last page of the notes read as normal text. After the assembly and after the split into sections,
 the code compares the words. A small difference goes to `report.json` and to the
 import page. The conversion fails only when more than 1 % of the words are missing or
 added. A call without a note, or a second call to the same note, becomes a raised
-number. `note_problems` lists these calls.
+number. `note_problems` lists these calls on the import page.
+
+When the code cannot find each figure of a page, it keeps one image of the whole page.
 
 No model call assembles the book. One call can find the heading levels when the
 PDF has no usable bookmarks.

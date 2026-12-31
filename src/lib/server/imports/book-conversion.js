@@ -181,7 +181,10 @@ export function summarizePdfReport(report) {
         pages_kept: report.pages.kept,
         flagged_pages: [...new Set(flagged)].sort((a, b) => a - b),
         orphan_notes: report.orphan_notes.length,
-        note_problems: report.note_problems ?? [],
+        note_problems: [
+            ...(report.unmatched_calls ?? []).map(({ page, label }) => `Page ${page}: note ${label} has no text`),
+            ...(report.note_problems ?? []),
+        ],
         ...pdfWordDifferences(report),
         cost_usd: report.estimated_cost_usd,
         cost_basis: "list_price",

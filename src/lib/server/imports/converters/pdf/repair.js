@@ -172,6 +172,26 @@ function repairShiftedLabel({ page, raw, scanned, lastLabel, adjustments }) {
     return true;
 }
 
+// The model read the last page of the notes as normal text. Its first note has the number
+// that follows the last note of the page before. Only the end of a note can stand above.
+function repairLastPageOfNotes({ page, before, lastLabel }) {
+    if (page.kind !== "body" || before?.kind !== "notes" || lastLabel === null) return false;
+
+    const isNumbered = (block) => block.kind === "note" || (block.kind === "list" && ITEM_RE.test(block.text));
+    const first = page.blocks.findIndex(isNumbered);
+
+    if (first < 0 || !page.blocks.slice(first).every(isNumbered)) return false;
+
+    const above = page.blocks.slice(0, first);
+
+    if (above.some((block) => block.kind !== "paragraph" || HAS_CALL_RE.test(block.text))) return false;
+    if (labelsOf({ ...page, kind: "notes" }, first)[0] !== String(Number(lastLabel) + 1)) return false;
+
+    page.kind = "notes";
+
+    return true;
+}
+
 // A long note fills the whole page, between two pages of notes.
 function repairPageBetweenNotes({ page, before, after }) {
     if (page.kind !== "body" || before?.kind !== "notes" || after?.kind !== "notes") return false;
@@ -307,6 +327,7 @@ function repairParagraphsOfNotes({ page, before }) {
 
 const NOTE_REPAIRS = {
     "list before notes": repairListBeforeNotes,
+    "last page of notes": repairLastPageOfNotes,
     "page between notes": repairPageBetweenNotes,
     "printed label": repairPrintedLabel,
     "shifted label": repairShiftedLabel,

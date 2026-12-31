@@ -310,3 +310,18 @@ test("blank page", () => {
     includes(markdown, "Début du paragraphe fin du paragraphe.");
     excludes(markdown, "\n\nfin du paragraphe.");
 });
+
+test("a full page image stands only once", () => {
+    const pdfPage = {
+        width: 100,
+        height: 100,
+        cropBox: [0, 0, 100, 100],
+        objectBoxes: () => [],
+        render: () => ({ width: 1, height: 1, channels: 3, data: Buffer.alloc(3) }),
+    };
+    const pdf = { withPage: (_, callback) => callback(pdfPage) };
+    const [markdown, report] = assemble([page(1, "Avant.\n\n![](figure)\n![](figure)\n\nAprès.")], { pdf });
+
+    assert.equal(markdown, "Avant.\n\n![](images/page-0001.png)\n\nAprès.\n");
+    assert.deepEqual(report.full_page_figures, [1]);
+});

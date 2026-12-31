@@ -93,10 +93,13 @@ function replaceFigures(page, pdf, images, report) {
         images.set(name, encodePng(cutFigure(pdfPage)));
         report.full_page_figures.push(page.number);
 
-        return Array(parts.length - 1).fill(name);
+        // The image shows the whole page, so it stands only once.
+        return [name];
     });
 
-    page.markdown = parts.reduce((text, part, index) => `${text}![](images/${names[index - 1]})${part}`);
+    page.markdown = parts.reduce((text, part, index) =>
+        names[index - 1] ? `${text}![](images/${names[index - 1]})${part}` : `${text}${part.replace(/^\n+/u, "")}`,
+    );
 }
 
 // Finds the signature of each quote: its last paragraph, or the paragraph after it.
