@@ -5,6 +5,7 @@ build/
 tmp/
 dumps/
 mise.local.toml
+fnox.local.toml
 config/stu/download/
 config/stu/*.log
 .pitchfork-webapp-port
