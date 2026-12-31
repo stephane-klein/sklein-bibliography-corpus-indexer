@@ -1,7 +1,7 @@
 import { requireUser } from "#lib/server/auth/require-user.js";
 import { createImportFromUploadedSource } from "#lib/server/imports/create-import.js";
 import { uploadImportSource } from "#lib/server/imports/stream-upload.js";
-import { parseImportCreateQuery, reserveImportId } from "#lib/server/imports/upload.js";
+import { isMissingModelForUpload, parseImportCreateQuery, reserveImportId } from "#lib/server/imports/upload.js";
 import { logger } from "#lib/server/logger.js";
 import { isImportsStorageConfigured } from "#lib/server/storage.js";
 
@@ -52,6 +52,15 @@ export async function POST(event) {
 
     if (!isImportsStorageConfigured()) {
         return uploadProblem(503, "storage_unavailable", "Import object storage is not configured", event.request.url);
+    }
+
+    if (isMissingModelForUpload(contentType)) {
+        return uploadProblem(
+            503,
+            "llm_unavailable",
+            "A PDF import needs a language model, and no API key is configured",
+            event.request.url,
+        );
     }
 
     const requestContentType = (event.request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();

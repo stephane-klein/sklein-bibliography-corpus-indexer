@@ -93,8 +93,12 @@ worker:
         memory: 96Mi
       limits:
         cpu: 500m
-        memory: 512Mi
+        memory: 1.5Gi
 ```
+
+Use the worker Deployment to import PDF books. The worker draws each page of a
+PDF, and a scan of 288 pages needs about 730 MiB. The default memory limit of the
+web container is too small for this work.
 
 When `worker.deployment.enabled` is true, the chart renders a separate
 `worker` Deployment. It runs `/entrypoint.sh worker` with the same

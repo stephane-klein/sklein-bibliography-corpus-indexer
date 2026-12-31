@@ -309,7 +309,8 @@ test("sends a Mistral request with reasoning, no temperature and image parts", a
         assert.equal(request.url, "/v1/chat/completions");
         assert.equal(request.body.model, "mistral-5-nano");
         assert.equal(request.body.reasoning_effort, "low");
-        assert.equal(request.body.max_tokens, 6000);
+        // The reasoning gets 6000 tokens more than the answer.
+        assert.equal(request.body.max_tokens, 12000);
         assert.equal("temperature" in request.body, false);
         assert.equal(request.body.messages[0].role, "system");
         assert.equal(request.body.messages[0].content, "You read a page.");

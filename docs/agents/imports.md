@@ -171,7 +171,13 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   sidecar with its embedding fields. One `import_tasks` row tracks each batch.
   Each batch cache entry is stored as `batches/<cache-hash>.json` under the
   stage prefix before the finalizer assembles the files.
-- LLM responses: `cache/<source-sha256-hex>/llm/<key>.json`. The EPUB roles
+- For a PDF, `markdown` also writes `report.json`. This file is written last, so
+  its presence tells that the other files of the stage are complete.
+- LLM responses: `cache/<source-sha256-hex>/llm/<key>.json`. A PDF uses
+  `pages/0001.json` for each page, `metadata.json` and `heading-levels.json`. The
+  `metadata` and `markdown` stages share them. They never go under the prefix of
+  the `metadata` stage, because the `index` stage publishes that whole prefix.
+  The EPUB roles
   fallback stores each batch under `roles/0001.json`. The record stores the
   prompt version, model, input signature, roles and cost. A cached answer is
   reused only when all of them match.
@@ -202,6 +208,9 @@ all calls of the current run. The caller checks it before a page or a batch of
 blocks, never between two calls of the same page. The default timeout is 300
 seconds for one attempt.
 
+The reasoning of a model counts in the length of its answer. When the reasoning
+effort is not `none`, the client adds 6000 tokens to the maximum length.
+
 Input token counts exclude the tokens read from the provider cache. The cached
 tokens have their own count and use the cached input price, so the cost is
 counted once.
@@ -211,7 +220,8 @@ counted once.
 - `POST /api/v1/admin/imports?file_name=<name>` streams the raw EPUB or PDF
   body into `imports/<id>/source/<file-name>` with `Content-Length` and
   `X-Content-SHA256`. Options: `pause_at=<stage>`, `max_documents` and
-  `max_chunks_per_document`. A duplicate active SHA-256 returns `409`.
+  `max_chunks_per_document`. A duplicate active SHA-256 returns `409`. A PDF
+  returns `503` when no LLM API key is configured. An EPUB is always accepted.
 - `GET /api/v1/admin/imports` lists imports (`page_size`, `offset`).
 - `GET /api/v1/admin/imports/<id>` returns the import, stages, cost totals and
   `has_active_job`.
@@ -262,15 +272,22 @@ handled stage.
 
 The `metadata` stage is handled by
 `src/lib/server/imports/metadata-stage.js`. It reads the source object from the
-imports bucket, extracts metadata and the raw TOC with the reader for the
-source type, and writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json` to
+imports bucket, finds the metadata, and writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json` to
 the stage cache. When a root content node with `root_nanoid` is already
 published, the stage keeps its slug for `config.yaml` and derives `title_slug`
 from that slug, so only the displayed title changes on a rerun. The EPUB reader
-(`readers/epub.js`, using `fflate` and `fast-xml-parser`) and the PDF reader
-(`readers/pdf/`, using `unpdf`, the outline or the typography fallback) produce
-the same artifact shape, including `publisher` and `isbn` when the source
-carries them. TOC nodes without a non-empty title are dropped before
+(`readers/epub.js`, using `fflate` and `fast-xml-parser`) reads the metadata and
+the raw TOC of the file, including `publisher` and `isbn` when the source carries
+them.
+
+For a PDF, `converters/pdf/metadata.js` asks the model. It reads the first pages
+in groups of five. It stops after the second body page with more than 150 words,
+or after 12,000 characters. It also reads the last two pages. One more call finds
+the metadata in these pages. The `markdown` stage finds the pages in the cache and
+does not pay for them again. The `toc.raw.yaml` of a PDF has an empty list. The
+`markdown` stage builds the real table of contents.
+
+TOC nodes without a non-empty title are dropped before
 annotation; children of an untitled node move up one level. The stage result
 lists title, authors, contributors, language, publisher, ISBN, dates,
 `title_slug`, `root_slug`, `toc_entries`, `artifacts`, `cache_hit` and the Open
@@ -339,26 +356,64 @@ stages that have a handler.
 
 The `markdown` stage is handled by
 `src/lib/server/imports/markdown-stage.js`. It reads `config.yaml` and
-`toc.raw.yaml` from the completed `metadata` stage cache. It
-splits the EPUB spine or rendered PDF pages into Markdown files with the ported
-`epub-to-markdown` algorithm, writes a deterministic `toc.yaml` copy of the
-selected TOC, and extracts referenced images to `markdown/images/`. EPUB images
-are read from the archive. The PDF reader extracts visible images as PNG with
-their page bounds and uses the embedded font names to keep italic and bold text.
-It also reads stroked rectangles drawn around text to turn boxed passages into
-callouts. Headings are placed at their real position on the page, including
-wrapped headings below the top of the page. An outline entry that targets a
-blank page searches the next pages for its heading. Internal link annotations
-pair footnote markers with small-font note blocks such as `[1] ↑ ...`
-or `1. ...`. The PDF reader
-emits the references and definitions for the shared footnote collector, which
-turns them into Markdown footnotes. Each output file is cached and tracked by
-one `import_tasks` row. A cached file is reused without being rewritten.
+`toc.raw.yaml` from the completed `metadata` stage cache. For an EPUB, it
+splits the spine into Markdown files with the ported `epub-to-markdown`
+algorithm, writes a deterministic `toc.yaml` copy of the selected TOC, and
+extracts referenced images from the archive to `markdown/images/`. Each output
+file is cached and tracked by one `import_tasks` row. A cached file is reused
+without being rewritten.
 
-The markdown stage runs the deterministic EPUB structure analysis described
+For an EPUB, the stage runs the deterministic structure analysis described
 below. When ambiguous blocks remain, it may call the LLM fallback. The stage
 result stores the structure counts under `structure` and the fallback summary
 under `structure.llm`.
+
+### PDF conversion
+
+`pdf-conversion.js` connects the stages to the converter in `converters/pdf/`.
+The converter receives bytes and returns files. It does not use the database, the
+object storage, the environment variables or the logger. The rationale lives in
+[ADR 016](../decisions/2026-12_016-pdf-page-vision.md).
+
+The model reads each page once, from its image and its text layer. The code then
+compares the words of the answer with the text layer, and it checks the notes, the
+quotations and the order of the text. When a check finds a problem, the model
+reads the page a second time. The better answer stays. Two checks look at the
+order and the headings:
+
+- A block of 30 words or more at another place of the page is a problem. The
+  longest block on 1433 correct pages has 26 words.
+- A line of text directly below a heading, without an empty line, is the end of
+  the heading. The code joins them.
+
+No model call assembles the book. One call can find the heading levels when the
+PDF has no usable bookmarks.
+
+One `import.stage` job converts the whole PDF:
+
+- Five pages are read at the same time.
+- PDFium keeps the PDF in memory, so the converter opens it for 20 pages, then
+  closes it. `withPdf()` in `converters/pdf/pdfium.js` lets the process open only
+  one PDF at a time. The PDF is closed during the model calls. Never call a model
+  inside `withPdf()`.
+- The stage checks the pause and the cancellation between two groups of 20 pages.
+- Each page goes to the cache as soon as it is read. After a failure, a new run
+  pays only the missing pages. A page is read again when the model, the reasoning
+  effort or the prompt version changes.
+- A `ConversionError` comes back at each try. The stage changes it to a
+  `NonRetryableJobError`.
+- `max_documents` applies after the conversion. A test import still reads all the
+  pages.
+
+The cost entries use the operations `pdf_metadata` and `pdf_conversion`. The
+stage result contains a `pdf` object with the pages read and kept, the flagged
+pages, the number of notes without a call and the cost of the book. The import
+page shows it. This cost counts every page, also the pages from the cache. The
+cost lines of the import count only the paid calls. `report.json` gives the
+details.
+
+`@hyzyla/pdfium` has an exact version, because `pdfium.js` reads a private field
+of this package. Check `pdfium.js` before you change the version.
 
 ### Callouts
 
@@ -375,8 +430,7 @@ The renderer supports `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` and
 `ENCADRÉ`. A title can follow the marker on the same line. An unknown marker
 stays a normal blockquote. The renderer emits an `<aside class="callout">`
 block with a title paragraph. Callouts do not receive `quote_kind` or
-`quote_attribution`. The PDF reader emits `ENCADRÉ` for text inside a stroked
-box. Other indented PDF blocks become standard blockquotes.
+`quote_attribution`. The PDF converter writes them for the boxes that the model marks on a page.
 
 ### EPUB semantic conversion
 

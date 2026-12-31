@@ -40,7 +40,8 @@ consent:
 # empty to start no worker in the web process. Mail and import concurrency
 # override the defaults in src/lib/server/jobs/queues.js.
 # When deployment.enabled is true, a dedicated worker Deployment runs the
-# worker and the web container receives an empty worker mode.
+# worker and the web container receives an empty worker mode. Enable it to import
+# PDF books: the default memory limit of the web container is too small for them.
 worker:
   mode: in-process
   mailConcurrency: 20
@@ -53,9 +54,10 @@ worker:
       requests:
         cpu: 50m
         memory: 96Mi
+      # A PDF import draws each page. A scan of 288 pages needs about 730 MiB.
       limits:
         cpu: 500m
-        memory: 512Mi
+        memory: 1.5Gi
     nodeSelector: {}
     tolerations: []
     affinity: {}
@@ -252,7 +254,9 @@ embedding:
   baseUrl: ""
   apiKey: ""
 
-# Model calls for imports. OpenRouter with tencent/hy4-flash is the default;
+# Model calls for imports. A model reads each page of a PDF, so a PDF is refused
+# without an API key. An EPUB can be imported without a model. A book of 250 to 450
+# pages costs about 10 to 20 cents. OpenRouter with tencent/hy4-flash is the default;
 # tencent/hy4.1-flash and Mistral (mistral-5-nano) are also supported. Leave
 # reasoningEffort empty to use the model default. For mistral-5-nano, the
 # allowed values are low, high and max. The API key is only used when

@@ -19,6 +19,8 @@ const PROVIDER_DEFAULTS = {
 const DEFAULT_PROVIDER = "openrouter";
 const DEFAULT_TIMEOUT_MS = 300_000;
 const DEFAULT_MAX_CENTS = 100;
+// The reasoning of a model counts in the length of its answer, so the answer needs more room.
+const REASONING_TOKENS = 6000;
 const COST_BASIS = "list_price";
 // One call, then three other tries after 3, 6 and 9 seconds.
 const RETRY_WAITS_MS = [3000, 6000, 9000];
@@ -281,6 +283,10 @@ export function resolveLlmConfig(env = process.env) {
     };
 }
 
+export function isLlmConfigured(env = process.env) {
+    return readEnvironment(env, "SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY") !== "";
+}
+
 export function getLlmInfo(env = process.env) {
     const config = resolveLlmConfig(env);
 
@@ -345,7 +351,7 @@ class LlmClient {
             model: this.#model,
             messages,
             allowSystemInMessages: true,
-            maxOutputTokens: maxTokens,
+            maxOutputTokens: maxTokens + (this.#config.reasoning_effort === "none" ? 0 : REASONING_TOKENS),
             maxRetries: 0,
             abortSignal: attemptSignal,
             reasoning: this.#config.reasoning_effort,

@@ -37,6 +37,7 @@
     "@aws-sdk/client-s3": "~3.1197.0",
     "@aws-sdk/lib-storage": "~3.1197.0",
     "@floating-ui/dom": "~1.8.1",
+    "@hyzyla/pdfium": "3.0.1",
     "@mixmark-io/domino": "~2.3.0",
     "@modelcontextprotocol/sdk": "~1.32.3",
     "@node-rs/argon2": "~2.2.2",
@@ -69,7 +70,6 @@
     "svelecte": "~5.4.1",
     "svelte-floating-attach": "~1.0.7",
     "turndown": "~7.2.5",
-    "unpdf": "~3.1.0",
     "valibot": "~1.6.0",
     "voyage-ai-provider": "~5.0.0",
     "yargs": "~18.2.1"

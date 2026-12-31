@@ -887,6 +887,40 @@
                     </div>
                 {/if}
 
+                {#if stage.result?.pdf}
+                    {const pdf = $derived(stage.result.pdf)}
+                    <dl class="mt-2 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">{m.admin_import_pdf_pages_label()}</dt>
+                            <dd class="tabular-nums text-gray-800">
+                                {m.admin_import_pdf_pages_value({ read: pdf.pages_read, kept: pdf.pages_kept })}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">{m.admin_import_pdf_cost_label()}</dt>
+                            <dd class="tabular-nums text-gray-800">{formatUsd(pdf.cost_usd)}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_pdf_orphan_notes_label()}
+                            </dt>
+                            <dd class="tabular-nums text-gray-800">{pdf.orphan_notes}</dd>
+                        </div>
+                        <div class="sm:col-span-3">
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_pdf_flagged_label()}
+                            </dt>
+                            <dd class="break-words tabular-nums text-gray-800">
+                                {#if pdf.flagged_pages.length > 0}
+                                    {pdf.flagged_pages.length} ({pdf.flagged_pages.join(", ")})
+                                {:else}
+                                    0
+                                {/if}
+                            </dd>
+                        </div>
+                    </dl>
+                {/if}
+
                 {#if stage.tasks?.length}
                     <details
                         class="mt-2"

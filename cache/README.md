@@ -39,15 +39,17 @@ books/
   `openlibrary.json`.
 - The `markdown` stage reads `toc.raw.yaml` from `metadata`. It writes its own
   `toc.yaml` copy, the Markdown files under `markdown/`, and their images under
-  `markdown/images/`.
+  `markdown/images/`. For a PDF, it builds `toc.yaml` from the headings of the
+  pages, and it writes `report.json` last.
 - The `chunks` stage reads the Markdown files from `markdown` and writes one
   `.md.yaml` sidecar next to each included Markdown file.
 - The `embeddings` stage writes the `.md.embeddings.bin` files, completed
   sidecars and one cached JSON result per embedding batch under `batches/`.
 - `cache/<source-sha256-hex>/llm/<key>.json` caches each LLM response for one
-  source file. The EPUB role batches use keys such as `roles/0001.json`. Each
-  record stores the prompt version, model, input signature and cost, so an
-  answer is reused only when all of them match.
+  source file. The EPUB role batches use keys such as `roles/0001.json`. A PDF
+  uses one `pages/0001.json` file per page, `metadata.json` and
+  `heading-levels.json`. Each record stores the model and the cost. An answer is
+  reused only when its model and its input or prompt version still match.
 - `books/<root-nanoid>-<title-slug>/` is assembled by the `index` stage from
   the metadata, markdown and embeddings caches and published before the nodes
   and chunks are committed. The old folder is replaced on each index run.

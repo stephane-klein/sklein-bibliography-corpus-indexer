@@ -23,8 +23,8 @@ import {
     parseOpenLibrarySnapshot,
     summarizeOpenLibraryLookup,
 } from "./open-library.js";
+import { PDF_CONTENT_TYPE, pdfModelOptions, readImportPdfMetadata } from "./pdf-conversion.js";
 import { readEpubBook } from "./readers/epub.js";
-import { readPdfBook } from "./readers/pdf/index.js";
 import { findSlugConflictRootNanoid } from "./slug-conflict.js";
 
 const CONFIG_NAME = "config.yaml";
@@ -33,8 +33,12 @@ const OPENLIBRARY_NAME = "openlibrary.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
 const METADATA_CODE_VERSION = "6";
 const READERS = new Map([
-    ["application/epub+zip", (bytes, { fileName }) => readEpubBook(bytes, { fileName })],
-    ["application/pdf", (bytes, { fileName }) => readPdfBook(bytes, { fileName })],
+    [
+        "application/epub+zip",
+        ({ bytes, importRecord }) => readEpubBook(bytes, { fileName: importRecord.source_file_name }),
+    ],
+    // A PDF gets its table of contents in the markdown stage, from the headings of its pages.
+    [PDF_CONTENT_TYPE, async (source) => ({ metadata: await readImportPdfMetadata(source), toc: { toc: [] } })],
 ]);
 
 async function lookupOpenLibraryForImport({ metadata, signal, importRecord, stageRecord }) {
@@ -95,6 +99,7 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
         options: {
             root_nanoid: importRecord.root_nanoid,
             published_root_slug: publishedRootSlug,
+            ...(importRecord.source_content_type === PDF_CONTENT_TYPE ? { pdf: pdfModelOptions() } : {}),
         },
         codeVersion: METADATA_CODE_VERSION,
     });
@@ -157,7 +162,7 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
         const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
         await checkpoint();
 
-        const book = await reader(sourceBytes, { fileName: importRecord.source_file_name });
+        const book = await reader({ bytes: sourceBytes, importRecord, stageRecord, checkpoint, signal });
         await checkpoint();
 
         const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");

@@ -23,6 +23,9 @@ importers:
       '@floating-ui/dom':
         specifier: ~1.8.1
         version: 1.8.1
+      '@hyzyla/pdfium':
+        specifier: 3.0.1
+        version: 3.0.1
       '@mixmark-io/domino':
         specifier: ~2.3.0
         version: 2.3.0
@@ -119,9 +122,6 @@ importers:
       turndown:
         specifier: ~7.2.5
         version: 7.2.5
-      unpdf:
-        specifier: ~3.1.0
-        version: 3.1.0
       valibot:
         specifier: ~1.6.0
         version: 1.6.0
@@ -618,6 +618,10 @@ packages:
   '@humanwhocodes/retry@0.4.3':
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
+
+  '@hyzyla/pdfium@3.0.1':
+    resolution: {integrity: sha512-/SyNGvZh/XVIKRrKtLpAzowo8nLKWXRz3bQ2yJxoHrYsvhkIuW1q2MlmvMqekMtfy7+eAHp5gOHlp2xwGj9niQ==}
+    engines: {node: '>=22'}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -3617,17 +3621,6 @@ packages:
       '@unocss/webpack':
         optional: true
 
-  unpdf@3.1.0:
-    resolution: {integrity: sha512-QR8UEfSvfKoj6dJ94p9Ao91ozcyGQlUHwYs3/ev0fYXW++WMBo7KFQYQ9VAvnDzbx+WHeaf/ZsacUaUqnWfhYg==}
-    peerDependencies:
-      '@napi-rs/canvas': ^0.1.69 || ^1.0.0
-      pdfjs-dist: '*'
-    peerDependenciesMeta:
-      '@napi-rs/canvas':
-        optional: true
-      pdfjs-dist:
-        optional: true
-
   unpipe@1.0.0:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
     engines: {node: '>= 0.8'}
@@ -4297,6 +4290,8 @@ snapshots:
   '@humanwhocodes/module-importer@1.0.1': {}
 
   '@humanwhocodes/retry@0.4.3': {}
+
+  '@hyzyla/pdfium@3.0.1': {}
 
   '@iconify/types@2.0.0': {}
 
@@ -7222,8 +7217,6 @@ snapshots:
       - rollup
       - srvx
       - vite
-
-  unpdf@3.1.0: {}
 
   unpipe@1.0.0: {}
 

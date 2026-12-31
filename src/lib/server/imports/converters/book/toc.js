@@ -1,4 +1,4 @@
-import { importTitleSlug } from "../slug.js";
+import { importTitleSlug } from "../../slug.js";
 
 const ordinal = (index, total) => String(index + 1).padStart(String(total).length, "0");
 const slugBase = (title) => importTitleSlug(title) || "section";

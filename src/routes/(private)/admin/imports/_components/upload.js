@@ -94,6 +94,10 @@ export function parseUploadResult({ status, body }) {
         return { ok: false, kind: "file_too_large" };
     }
 
+    if (reason === "llm_unavailable") {
+        return { ok: false, kind: "llm_unavailable" };
+    }
+
     if (status === 503 || reason === "storage_unavailable") {
         return { ok: false, kind: "storage_unavailable" };
     }

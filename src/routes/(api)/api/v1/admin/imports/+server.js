@@ -8,6 +8,7 @@ import {
     duplicateShaDetail,
     findExistingImportBySha,
     findExistingSourceFileBySha,
+    isMissingModelForUpload,
     parseImportCreateQuery,
     reserveImportId,
 } from "#lib/server/imports/upload.js";
@@ -53,6 +54,10 @@ export async function POST(event) {
 
     if (!isImportsStorageConfigured()) {
         return problem(503, "Import object storage is not configured", event.request.url);
+    }
+
+    if (isMissingModelForUpload(contentType)) {
+        return problem(503, "A PDF import needs a language model, and no API key is configured", event.request.url);
     }
 
     const requestContentType = (event.request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();

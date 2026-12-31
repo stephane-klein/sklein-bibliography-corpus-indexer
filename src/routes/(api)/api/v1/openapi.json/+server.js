@@ -989,7 +989,7 @@ export function GET() {
                 post: {
                     summary: "Create an import from a streamed EPUB or PDF (admin)",
                     description:
-                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409. The import and its five stages are created with the first metadata job unless paused before metadata. Optional max_documents and max_chunks_per_document parameters create an incomplete administrator test import.",
+                        "Streams the raw request body into imports/<import-id>/source/<file-name> in the imports bucket. Requires Content-Type matching the file extension, positive Content-Length up to 256 MiB, and X-Content-SHA256 (sha256:<hex>). The same SHA-256 already present in an active import or book source file is rejected with 409. The import and its five stages are created with the first metadata job unless paused before metadata. Optional max_documents and max_chunks_per_document parameters create an incomplete administrator test import. A PDF is refused with 503 when no language model key is configured, because a model reads its pages.",
                     security: [{ adminBearer: [] }],
                     parameters: [
                         { name: "file_name", in: "query", required: true, schema: { type: "string" } },

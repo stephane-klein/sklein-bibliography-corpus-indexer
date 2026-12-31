@@ -102,6 +102,7 @@ test("computes upload progress and parses responses", () => {
     assert.equal(parseUploadResult({ status: 403, body: null }).kind, "forbidden");
     assert.equal(parseUploadResult({ status: 413, body: null }).kind, "file_too_large");
     assert.equal(parseUploadResult({ status: 503, body: null }).kind, "storage_unavailable");
+    assert.equal(parseUploadResult({ status: 503, body: { reason: "llm_unavailable" } }).kind, "llm_unavailable");
     assert.equal(parseUploadResult({ status: 500, body: null }).kind, "server_error");
 });
 

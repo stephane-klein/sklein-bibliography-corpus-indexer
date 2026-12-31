@@ -51,6 +51,7 @@
             network_error: "admin_imports_upload_network_error",
             forbidden: "admin_imports_upload_forbidden",
             storage_unavailable: "admin_imports_upload_storage_unavailable",
+            llm_unavailable: "admin_imports_upload_llm_unavailable",
             invalid_options: "admin_imports_upload_invalid_options",
             invalid_test_limits: "admin_imports_upload_invalid_test_limits",
             server_error: "admin_imports_upload_server_error",

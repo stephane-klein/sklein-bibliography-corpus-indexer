@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { duplicateShaDetail, parseImportCreateQuery } from "../../src/lib/server/imports/upload.js";
+import {
+    duplicateShaDetail,
+    isMissingModelForUpload,
+    parseImportCreateQuery,
+} from "../../src/lib/server/imports/upload.js";
 
 test("parses import creation options with defaults", () => {
     const parsed = parseImportCreateQuery(new URLSearchParams({ file_name: "book.epub" }));
@@ -29,6 +33,14 @@ test("parses the file name and pause stage", () => {
     assert.equal(parsed.ok, true);
     assert.equal(parsed.value.contentType, "application/pdf");
     assert.equal(parsed.value.pauseAtStage, "embeddings");
+});
+
+test("refuses a PDF without a model key and always accepts an EPUB", () => {
+    const configured = { SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY: "test" };
+
+    assert.equal(isMissingModelForUpload("application/pdf", {}), true);
+    assert.equal(isMissingModelForUpload("application/pdf", configured), false);
+    assert.equal(isMissingModelForUpload("application/epub+zip", {}), false);
 });
 
 test("parses test mode limits and rejects invalid values", () => {

@@ -4,7 +4,7 @@ import { unzipSync } from "fflate";
 
 import { formatAuthorName } from "../author-name.js";
 import { findIsbn } from "../isbn.js";
-import { annotateToc } from "./toc.js";
+import { annotateToc } from "../converters/book/toc.js";
 
 const parser = new XMLParser({
     ignoreAttributes: false,

@@ -1,3 +1,4 @@
+import { isLlmConfigured } from "#lib/server/llm.js";
 import { sql } from "#lib/server/pg.js";
 import { validateSourceFileName } from "#lib/server/storage.js";
 import { IMPORT_STAGES, isImportStage } from "#lib/shared/import-stages.js";
@@ -47,6 +48,11 @@ export function parseImportCreateQuery(searchParams) {
             maxChunksPerDocument: maxChunksPerDocument.value,
         },
     };
+}
+
+// A model reads each page of a PDF. An EPUB can be converted without a model.
+export function isMissingModelForUpload(contentType, env = process.env) {
+    return contentType === "application/pdf" && !isLlmConfigured(env);
 }
 
 export async function findExistingImportBySha(sourceSha256, { db = sql } = {}) {
