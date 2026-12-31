@@ -1219,7 +1219,7 @@
   "admin_imports_state_cancelled": "Cancelled",
   "admin_import_stage_metadata": "Metadata",
   "admin_import_stage_toc_review": "Table of contents review",
-  "admin_import_stage_markdown": "Markdown split",
+  "admin_import_stage_markdown": "Markdown conversion",
   "admin_import_stage_markdown_clean": "Markdown cleanup",
   "admin_import_stage_chunks": "Chunking",
   "admin_import_stage_embeddings": "Embeddings",
