@@ -7,6 +7,7 @@ import {
     dumpYaml,
     parseYaml,
     readMetadataFromConfig,
+    resolveRootSlugs,
 } from "../../src/lib/server/imports/metadata.js";
 
 const metadata = {
@@ -43,6 +44,18 @@ test("builds the initial config and reads it back", () => {
     assert.equal(parsed.isbn, "9780140328721");
     assert.equal(parsed.original_published_date, "1999");
     assert.equal(parsed.edition_date, "2020-01-02");
+});
+
+test("keeps a published root slug when the title changes", () => {
+    const kept = resolveRootSlugs({
+        rootNanoid: "aaaaaaaaaa",
+        title: "A New Title",
+        publishedRootSlug: "aaaaaaaaaa-old-title",
+    });
+    assert.deepEqual(kept, { rootSlug: "aaaaaaaaaa-old-title", titleSlug: "old-title" });
+
+    const fresh = resolveRootSlugs({ rootNanoid: "aaaaaaaaaa", title: "A New Title" });
+    assert.deepEqual(fresh, { rootSlug: "aaaaaaaaaa-a-new-title", titleSlug: "a-new-title" });
 });
 
 test("builds a metadata result with TOC count and artifacts", () => {

@@ -3,12 +3,25 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { generateId } from "../../src/lib/server/auth/index.js";
+import { generateNanoid } from "../../src/lib/server/imports/nanoid.js";
 
 const hasDatabase = Boolean(process.env.SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_POSTGRES_URL);
 const { sql } = hasDatabase ? await import("../../src/lib/server/pg.js") : { sql: null };
 const { findSlugConflictRootNanoid } = hasDatabase
     ? await import("../../src/lib/server/imports/slug-conflict.js")
     : { findSlugConflictRootNanoid: null };
+const { findPublishedRootSlug } = hasDatabase
+    ? await import("../../src/lib/server/imports/metadata-stage.js")
+    : { findPublishedRootSlug: null };
+const { buildNodeSyncBody } = hasDatabase
+    ? await import("../../src/lib/server/imports/index-stage.js")
+    : { buildNodeSyncBody: null };
+const { buildImportConfig, resolveRootSlugs } = hasDatabase
+    ? await import("../../src/lib/server/imports/metadata.js")
+    : { buildImportConfig: null, resolveRootSlugs: null };
+const nodeSync = hasDatabase
+    ? await import("../../src/lib/server/content-node-sync-request.js")
+    : { syncContentNodes: null, validateContentNodeSyncRequest: null };
 const { recordCostEntry } = hasDatabase ? await import("../../src/lib/server/costs.js") : { recordCostEntry: null };
 const chunkSync = hasDatabase
     ? await import("../../src/lib/server/content-chunk-sync-request.js")
@@ -600,6 +613,7 @@ test("metadata conflict stops in waiting_confirmation and confirm continues", { 
         const conflictRootNanoid = await findSlugConflictRootNanoid(
             {
                 importId: Number(second.id),
+                rootNanoid: second.root_nanoid,
                 titleSlug: "same-title",
                 sourceSha256: sourceSha("conflict-second"),
             },
@@ -666,6 +680,190 @@ test("metadata conflict stops in waiting_confirmation and confirm continues", { 
         );
         assert.equal(again.data.ok, false);
         assert.equal(again.data.reason, "import_not_waiting_confirmation");
+    });
+});
+
+test(
+    "rerun with another title keeps the published root slug and removes old sections",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "keep-published-slug");
+            const created = await createImport(tx, {
+                ownerUserId,
+                sha: sourceSha("keep-published-slug"),
+            });
+            const oldRootSlug = `${created.root_nanoid}-old-title`;
+            const oldConfig = buildImportConfig({
+                importRecord: { root_nanoid: created.root_nanoid },
+                metadata: { authors: [], contributors: [], language: "en", source_kind: "epub" },
+                title: "Old Title",
+                rootSlug: oldRootSlug,
+            });
+            const oldSectionNanoid = generateNanoid();
+            const oldFiles = [
+                {
+                    relativePath: "old-section.md",
+                    raw: `---\nepub_to_markdown_schema: 1\npath: old-section\nnanoid: ${oldSectionNanoid}\ntitle: Old Section\n---\n# Old Section\n\nOld body\n`,
+                    frontmatter: {
+                        epub_to_markdown_schema: 1,
+                        path: "old-section",
+                        nanoid: oldSectionNanoid,
+                        title: "Old Section",
+                    },
+                    body: "# Old Section\n\nOld body\n",
+                },
+            ];
+            const oldRequest = nodeSync.validateContentNodeSyncRequest(
+                buildNodeSyncBody({ config: oldConfig, files: oldFiles }),
+            );
+            await nodeSync.syncContentNodes(tx, { ...oldRequest, ownerUserId });
+
+            const publishedRootSlug = await findPublishedRootSlug(created.root_nanoid, { db: tx });
+            assert.equal(publishedRootSlug, oldRootSlug);
+
+            const slugs = resolveRootSlugs({
+                rootNanoid: created.root_nanoid,
+                title: "New Title",
+                publishedRootSlug,
+            });
+            assert.equal(slugs.rootSlug, oldRootSlug);
+            assert.equal(slugs.titleSlug, "old-title");
+
+            const newConfig = buildImportConfig({
+                importRecord: { root_nanoid: created.root_nanoid },
+                metadata: { authors: [], contributors: [], language: "en", source_kind: "epub" },
+                title: "New Title",
+                rootSlug: slugs.rootSlug,
+            });
+            const newSectionNanoid = generateNanoid();
+            const newFiles = [
+                {
+                    relativePath: "new-section.md",
+                    raw: `---\nepub_to_markdown_schema: 1\npath: new-section\nnanoid: ${newSectionNanoid}\ntitle: New Section\n---\n# New Section\n\nNew body\n`,
+                    frontmatter: {
+                        epub_to_markdown_schema: 1,
+                        path: "new-section",
+                        nanoid: newSectionNanoid,
+                        title: "New Section",
+                    },
+                    body: "# New Section\n\nNew body\n",
+                },
+            ];
+            const newRequest = nodeSync.validateContentNodeSyncRequest(
+                buildNodeSyncBody({ config: newConfig, files: newFiles }),
+            );
+            await nodeSync.syncContentNodes(tx, { ...newRequest, ownerUserId });
+
+            const rows = await tx`
+                SELECT slug, title
+                  FROM hierarchical_content_nodes
+                 WHERE slug = ${oldRootSlug}
+                    OR starts_with(slug, ${`${oldRootSlug}/`})
+                 ORDER BY depth, position, slug
+            `;
+            assert.deepEqual(
+                rows.map((row) => [row.slug, row.title]),
+                [
+                    [oldRootSlug, "New Title"],
+                    [`${oldRootSlug}/new-section`, "New Section"],
+                ],
+            );
+
+            const [newRoot] = await tx`
+                SELECT count(*)::int AS count
+                  FROM hierarchical_content_nodes
+                 WHERE slug = ${`${created.root_nanoid}-new-title`}
+            `;
+            assert.equal(newRoot.count, 0);
+
+            const conflictRootNanoid = await findSlugConflictRootNanoid(
+                {
+                    importId: Number(created.id),
+                    rootNanoid: created.root_nanoid,
+                    titleSlug: slugs.titleSlug,
+                    sourceSha256: sourceSha("keep-published-slug"),
+                },
+                { db: tx },
+            );
+            assert.equal(conflictRootNanoid, null);
+        });
+    },
+);
+
+test("a new book takes its root slug from its title", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "new-book-slug");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("new-book-slug"),
+        });
+
+        const publishedRootSlug = await findPublishedRootSlug(created.root_nanoid, { db: tx });
+        assert.equal(publishedRootSlug, null);
+
+        const slugs = resolveRootSlugs({
+            rootNanoid: created.root_nanoid,
+            title: "A Brand New Book",
+            publishedRootSlug,
+        });
+        assert.deepEqual(slugs, {
+            rootSlug: `${created.root_nanoid}-a-brand-new-book`,
+            titleSlug: "a-brand-new-book",
+        });
+    });
+});
+
+test("findSlugConflictRootNanoid ignores the import own root node", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "self-conflict");
+        const created = await createImport(tx, {
+            ownerUserId,
+            sha: sourceSha("self-conflict"),
+        });
+
+        await tx`
+            INSERT INTO hierarchical_content_nodes (
+                nanoid,
+                slug,
+                depth,
+                position,
+                title,
+                markdown_source_file_estimate_token_count,
+                owner_user_id
+            )
+            VALUES (
+                ${created.root_nanoid},
+                'shared-title',
+                0,
+                0,
+                'Shared Title',
+                0,
+                ${ownerUserId}
+            )
+        `;
+
+        const ownConflict = await findSlugConflictRootNanoid(
+            {
+                importId: Number(created.id),
+                rootNanoid: created.root_nanoid,
+                titleSlug: "shared-title",
+                sourceSha256: sourceSha("self-conflict"),
+            },
+            { db: tx },
+        );
+        assert.equal(ownConflict, null);
+
+        const otherConflict = await findSlugConflictRootNanoid(
+            {
+                importId: Number(created.id),
+                rootNanoid: "zzzzzzzzzz",
+                titleSlug: "shared-title",
+                sourceSha256: sourceSha("self-conflict"),
+            },
+            { db: tx },
+        );
+        assert.equal(otherConflict, created.root_nanoid);
     });
 });
 

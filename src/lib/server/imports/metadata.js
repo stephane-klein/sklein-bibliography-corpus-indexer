@@ -98,6 +98,19 @@ export function buildMetadataResult({
     };
 }
 
+export function titleSlugFromRootSlug({ rootSlug, rootNanoid, title }) {
+    return rootSlug.startsWith(`${rootNanoid}-`) ? rootSlug.slice(rootNanoid.length + 1) : importTitleSlug(title);
+}
+
+export function resolveRootSlugs({ rootNanoid, title, publishedRootSlug = null }) {
+    const rootSlug = publishedRootSlug ?? `${rootNanoid}-${importTitleSlug(title)}`;
+
+    return {
+        rootSlug,
+        titleSlug: titleSlugFromRootSlug({ rootSlug, rootNanoid, title }),
+    };
+}
+
 export function readMetadataFromConfig(config, rootNanoid) {
     const title = typeof config?.title === "string" ? config.title.trim() : "";
     const rootSlug = typeof config?.slug === "string" ? config.slug.trim() : "";
@@ -108,9 +121,7 @@ export function readMetadataFromConfig(config, rootNanoid) {
     const titleSlug =
         typeof config?.title_slug === "string" && config.title_slug.trim() !== ""
             ? config.title_slug.trim()
-            : rootSlug.startsWith(`${rootNanoid}-`)
-              ? rootSlug.slice(rootNanoid.length + 1)
-              : importTitleSlug(title);
+            : titleSlugFromRootSlug({ rootSlug, rootNanoid, title });
     const bibliography = config?.bibliography ?? {};
 
     return {

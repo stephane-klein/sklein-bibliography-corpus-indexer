@@ -50,7 +50,7 @@ function toApiDocument({ node, config, bookDirName, language }) {
     };
 }
 
-function buildNodeSyncBody({ config, files }) {
+export function buildNodeSyncBody({ config, files }) {
     const rootSlug = config.slug;
     const language = resolveImportLanguage(config.bibliography?.language) ?? "en";
     const nodes = buildBookDocuments({ config, files }).map((document) => document.node);

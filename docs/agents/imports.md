@@ -161,7 +161,8 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   - The cache hash is `sha256` of the canonical JSON of source hash, stage,
     stage options and the pipeline code version. The metadata stage includes
     `root_nanoid` in its options, so a deleted source imported again gets its
-    own config and root slug.
+    own config and root slug. It also includes the published root slug when
+    that node exists, so a rerun keeps the slug.
   - `metadata` writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json`.
 - `toc_review` writes `toc.yaml`, and `batch-job.json` while a Mistral batch
   job is pending.
@@ -247,16 +248,18 @@ The `metadata` stage is handled by
 `src/lib/server/imports/metadata-stage.js`. It reads the source object from the
 imports bucket, extracts metadata and the raw TOC with the reader for the
 source type, and writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json` to
-the stage cache. The EPUB reader (`readers/epub.js`, using `fflate` and
-`fast-xml-parser`) and the PDF reader (`readers/pdf/`, using `unpdf`, the
-outline or the typography fallback) produce the same artifact shape, including
-`publisher` and `isbn` when the source carries them. TOC nodes without a
-non-empty title are dropped before annotation; children of an untitled node
-move up one level. The stage result lists
-title, authors, contributors, language, publisher, ISBN, dates, `title_slug`,
-`root_slug`, `toc_entries`, `artifacts`, `cache_hit` and the Open Library
-summary. A cache hit reads the three artifacts without re-extracting the source
-or calling Open Library again.
+the stage cache. When a root content node with `root_nanoid` is already
+published, the stage keeps its slug for `config.yaml` and derives `title_slug`
+from that slug, so only the displayed title changes on a rerun. The EPUB reader
+(`readers/epub.js`, using `fflate` and `fast-xml-parser`) and the PDF reader
+(`readers/pdf/`, using `unpdf`, the outline or the typography fallback) produce
+the same artifact shape, including `publisher` and `isbn` when the source
+carries them. TOC nodes without a non-empty title are dropped before
+annotation; children of an untitled node move up one level. The stage result
+lists title, authors, contributors, language, publisher, ISBN, dates,
+`title_slug`, `root_slug`, `toc_entries`, `artifacts`, `cache_hit` and the Open
+Library summary. A cache hit reads the three artifacts without re-extracting
+the source or calling Open Library again.
 
 Before writing `config.yaml`, the stage looks up the book on Open Library. It
 uses the ISBN edition endpoint first, then the title and author search

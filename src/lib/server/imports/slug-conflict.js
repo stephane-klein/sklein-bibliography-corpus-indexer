@@ -1,6 +1,6 @@
 import { sql } from "#lib/server/pg.js";
 
-export async function findSlugConflictRootNanoid({ importId, titleSlug, sourceSha256 }, { db = sql } = {}) {
+export async function findSlugConflictRootNanoid({ importId, rootNanoid, titleSlug, sourceSha256 }, { db = sql } = {}) {
     if (typeof titleSlug !== "string" || titleSlug.trim() === "") return null;
 
     const [existingImport] = await db`
@@ -22,6 +22,7 @@ export async function findSlugConflictRootNanoid({ importId, titleSlug, sourceSh
          WHERE parent_id IS NULL
            AND derivative_kind IS NULL
            AND slug = ${titleSlug}
+           AND nanoid <> ${rootNanoid}
          ORDER BY id
          LIMIT 1
     `;

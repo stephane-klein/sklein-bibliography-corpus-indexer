@@ -1,4 +1,5 @@
 import { logger } from "#lib/server/logger.js";
+import { sql } from "#lib/server/pg.js";
 
 import {
     buildImportStageCache,
@@ -8,7 +9,14 @@ import {
     writeImportObjectText,
 } from "./cache.js";
 import { resolveImportLanguage } from "./language.js";
-import { buildImportConfig, buildMetadataResult, dumpYaml, parseYaml, readMetadataFromConfig } from "./metadata.js";
+import {
+    buildImportConfig,
+    buildMetadataResult,
+    dumpYaml,
+    parseYaml,
+    readMetadataFromConfig,
+    resolveRootSlugs,
+} from "./metadata.js";
 import {
     lookupOpenLibrary,
     mergeOpenLibraryMetadata,
@@ -17,14 +25,13 @@ import {
 } from "./open-library.js";
 import { readEpubBook } from "./readers/epub.js";
 import { readPdfBook } from "./readers/pdf/index.js";
-import { importTitleSlug } from "./slug.js";
 import { findSlugConflictRootNanoid } from "./slug-conflict.js";
 
 const CONFIG_NAME = "config.yaml";
 const TOC_RAW_NAME = "toc.raw.yaml";
 const OPENLIBRARY_NAME = "openlibrary.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const METADATA_CODE_VERSION = "5";
+const METADATA_CODE_VERSION = "6";
 const READERS = new Map([
     ["application/epub+zip", (bytes, { fileName }) => readEpubBook(bytes, { fileName })],
     ["application/pdf", (bytes, { fileName }) => readPdfBook(bytes, { fileName })],
@@ -66,11 +73,29 @@ async function lookupOpenLibraryForImport({ metadata, signal, importRecord, stag
     }
 }
 
+export async function findPublishedRootSlug(rootNanoid, { db = sql } = {}) {
+    const [root] = await db`
+        SELECT slug
+          FROM hierarchical_content_nodes
+         WHERE nanoid = ${rootNanoid}
+           AND parent_id IS NULL
+           AND derivative_kind IS NULL
+         ORDER BY id
+         LIMIT 1
+    `;
+
+    return root?.slug ?? null;
+}
+
 export async function runMetadataStage({ importRecord, stageRecord, checkpoint, signal }) {
+    const publishedRootSlug = await findPublishedRootSlug(importRecord.root_nanoid);
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "metadata",
-        options: { root_nanoid: importRecord.root_nanoid },
+        options: {
+            root_nanoid: importRecord.root_nanoid,
+            published_root_slug: publishedRootSlug,
+        },
         codeVersion: METADATA_CODE_VERSION,
     });
     const configKey = `${cache.artifactPrefix}${CONFIG_NAME}`;
@@ -102,15 +127,22 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
 
         const parsed = readMetadataFromConfig(config, importRecord.root_nanoid);
         const language = resolveImportLanguage(parsed.language) ?? "";
+        const { rootSlug, titleSlug } = resolveRootSlugs({
+            rootNanoid: importRecord.root_nanoid,
+            title: parsed.title,
+            publishedRootSlug,
+        });
 
         prepared = {
             title: parsed.title,
-            titleSlug: parsed.titleSlug,
-            rootSlug: parsed.rootSlug,
+            titleSlug,
+            rootSlug,
             toc: tocRaw.toc,
             cacheHit: true,
             resultBase: {
                 ...parsed,
+                titleSlug,
+                rootSlug,
                 language,
                 openlibrary: summarizeOpenLibraryLookup(openLibrary),
             },
@@ -142,8 +174,11 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
             stageRecord,
         });
         const metadata = mergeOpenLibraryMetadata({ ...book.metadata, title }, openLibrary);
-        const titleSlug = importTitleSlug(title);
-        const rootSlug = `${importRecord.root_nanoid}-${titleSlug}`;
+        const { rootSlug, titleSlug } = resolveRootSlugs({
+            rootNanoid: importRecord.root_nanoid,
+            title,
+            publishedRootSlug,
+        });
         const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
         const toc = book.toc.toc;
         const tocRaw = { title, toc };
@@ -174,6 +209,7 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
 
     const conflictRootNanoid = await findSlugConflictRootNanoid({
         importId: Number(importRecord.id),
+        rootNanoid: importRecord.root_nanoid,
         titleSlug: prepared.titleSlug,
         sourceSha256: importRecord.source_sha256,
     });
