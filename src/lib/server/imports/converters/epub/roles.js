@@ -1,6 +1,6 @@
 // Asks the model for the role of the blocks that the style sheet does not explain.
 
-const PROMPT_VERSION = "epub-roles-v1";
+export const ROLES_PROMPT_VERSION = "epub-roles-v1";
 const BATCH_SIZE = 40;
 const MAX_TOKENS = 4000;
 const ROLES = new Set([
@@ -50,7 +50,11 @@ export async function findRoles(candidates, { title, llm, cache, onProgress, rep
         const signature = JSON.stringify(batch);
         let result = await cache.get(key);
 
-        if (result?.signature !== signature || result.prompt_version !== PROMPT_VERSION || result.model !== llm.model) {
+        if (
+            result?.signature !== signature ||
+            result.prompt_version !== ROLES_PROMPT_VERSION ||
+            result.model !== llm.model
+        ) {
             llm.checkBudget();
 
             const answer = await llm.askJson({
@@ -63,7 +67,7 @@ export async function findRoles(candidates, { title, llm, cache, onProgress, rep
 
             try {
                 result = {
-                    prompt_version: PROMPT_VERSION,
+                    prompt_version: ROLES_PROMPT_VERSION,
                     model: llm.model,
                     signature,
                     roles: checkRoles(answer.data?.roles, batch),

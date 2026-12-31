@@ -58,24 +58,21 @@ test("keeps a published root slug when the title changes", () => {
     assert.deepEqual(fresh, { rootSlug: "aaaaaaaaaa-a-new-title", titleSlug: "a-new-title" });
 });
 
-test("builds a metadata result with TOC count and artifacts", () => {
-    const toc = [{ title: "One", children: [{ title: "Two" }] }, { title: "Three" }];
+test("builds a metadata result with its artifacts", () => {
     const result = buildMetadataResult({
         ...metadata,
         titleSlug: "a-book",
         rootSlug: "aaaaaaaaaa-a-book",
-        toc,
         cacheHit: false,
     });
 
     assert.equal(result.title, "A Book");
     assert.equal(result.title_slug, "a-book");
     assert.equal(result.root_slug, "aaaaaaaaaa-a-book");
-    assert.equal(result.toc_entries, 3);
     assert.equal(result.publisher, "Editor");
     assert.equal(result.isbn, "9780140328721");
     assert.equal(result.openlibrary, null);
-    assert.deepEqual(result.artifacts, ["config.yaml", "toc.raw.yaml", "openlibrary.json"]);
+    assert.deepEqual(result.artifacts, ["config.yaml", "openlibrary.json"]);
     assert.equal(result.cache_hit, false);
 });
 

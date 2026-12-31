@@ -220,42 +220,6 @@ export const extractLead = (html, title) => {
     return lead;
 };
 
-const flatten = (nodes) => (nodes ?? []).flatMap((node) => [node, ...flatten(node.children)]);
-
-const anchorStart = (html, anchor) => {
-    let index = html.indexOf(`id="${anchor}"`);
-    if (index < 0) index = html.indexOf(`id='${anchor}'`);
-    return index < 0 ? -1 : html.lastIndexOf("<", index);
-};
-
-export const extractLeads = (epub, toc) => {
-    const entries = flatten(toc).filter((node) => typeof node?.href === "string" && node.href.includes("#"));
-    const byDocument = new Map();
-
-    for (const entry of entries) {
-        const [document, anchor] = entry.href.split("#");
-        if (!document || !anchor) continue;
-        if (!byDocument.has(document)) byDocument.set(document, []);
-        byDocument.get(document).push({ href: entry.href, title: entry.title, anchor });
-    }
-
-    const leads = new Map();
-    for (const [document, list] of byDocument) {
-        const html = epub.readText(document);
-        for (let index = 0; index < list.length; index++) {
-            const entry = list[index];
-            const start = anchorStart(html, entry.anchor);
-            if (start < 0) continue;
-            const next = index + 1 < list.length ? anchorStart(html, list[index + 1].anchor) : -1;
-            const end = next > start ? next : html.length;
-            const lead = extractLead(html.slice(start, end), entry.title);
-            if (lead) leads.set(entry.href, lead);
-        }
-    }
-
-    return leads;
-};
-
 const walkTitles = (nodes, leads, stats) =>
     nodes.map((node) => {
         let title = node.title;

@@ -8,6 +8,7 @@ import {
     readImportObjectText,
     writeImportObjectText,
 } from "./cache.js";
+import { findImportSource } from "./book-conversion.js";
 import { resolveImportLanguage } from "./language.js";
 import {
     buildImportConfig,
@@ -23,23 +24,12 @@ import {
     parseOpenLibrarySnapshot,
     summarizeOpenLibraryLookup,
 } from "./open-library.js";
-import { PDF_CONTENT_TYPE, pdfModelOptions, readImportPdfMetadata } from "./pdf-conversion.js";
-import { readEpubBook } from "./readers/epub.js";
 import { findSlugConflictRootNanoid } from "./slug-conflict.js";
 
 const CONFIG_NAME = "config.yaml";
-const TOC_RAW_NAME = "toc.raw.yaml";
 const OPENLIBRARY_NAME = "openlibrary.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const METADATA_CODE_VERSION = "6";
-const READERS = new Map([
-    [
-        "application/epub+zip",
-        ({ bytes, importRecord }) => readEpubBook(bytes, { fileName: importRecord.source_file_name }),
-    ],
-    // A PDF gets its table of contents in the markdown stage, from the headings of its pages.
-    [PDF_CONTENT_TYPE, async (source) => ({ metadata: await readImportPdfMetadata(source), toc: { toc: [] } })],
-]);
+const METADATA_CODE_VERSION = "7";
 
 async function lookupOpenLibraryForImport({ metadata, signal, importRecord, stageRecord }) {
     try {
@@ -92,6 +82,7 @@ export async function findPublishedRootSlug(rootNanoid, { db = sql } = {}) {
 }
 
 export async function runMetadataStage({ importRecord, stageRecord, checkpoint, signal }) {
+    const source = findImportSource(importRecord.source_content_type);
     const publishedRootSlug = await findPublishedRootSlug(importRecord.root_nanoid);
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
@@ -99,36 +90,29 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
         options: {
             root_nanoid: importRecord.root_nanoid,
             published_root_slug: publishedRootSlug,
-            ...(importRecord.source_content_type === PDF_CONTENT_TYPE ? { pdf: pdfModelOptions() } : {}),
+            // The model finds the metadata of a PDF. The file gives the metadata of an EPUB.
+            ...(source.kind === "pdf" ? { pdf: source.modelOptions(importRecord) } : {}),
         },
         codeVersion: METADATA_CODE_VERSION,
     });
     const configKey = `${cache.artifactPrefix}${CONFIG_NAME}`;
-    const tocKey = `${cache.artifactPrefix}${TOC_RAW_NAME}`;
     const openLibraryKey = `${cache.artifactPrefix}${OPENLIBRARY_NAME}`;
 
     await checkpoint();
 
-    const [configExists, tocExists, openLibraryExists] = await Promise.all([
+    const [configExists, openLibraryExists] = await Promise.all([
         importObjectExists(configKey),
-        importObjectExists(tocKey),
         importObjectExists(openLibraryKey),
     ]);
     let prepared;
 
-    if (configExists && tocExists && openLibraryExists) {
-        const [configText, tocText, openLibraryText] = await Promise.all([
+    if (configExists && openLibraryExists) {
+        const [configText, openLibraryText] = await Promise.all([
             readImportObjectText(configKey),
-            readImportObjectText(tocKey),
             readImportObjectText(openLibraryKey),
         ]);
         const config = parseYaml(configText);
-        const tocRaw = parseYaml(tocText);
         const openLibrary = parseOpenLibrarySnapshot(openLibraryText);
-
-        if (!tocRaw || !Array.isArray(tocRaw.toc)) {
-            throw new Error("Cached toc.raw.yaml has no toc list");
-        }
 
         const parsed = readMetadataFromConfig(config, importRecord.root_nanoid);
         const language = resolveImportLanguage(parsed.language) ?? "";
@@ -142,7 +126,6 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
             title: parsed.title,
             titleSlug,
             rootSlug,
-            toc: tocRaw.toc,
             cacheHit: true,
             resultBase: {
                 ...parsed,
@@ -153,40 +136,38 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
             },
         };
     } else {
-        const reader = READERS.get(importRecord.source_content_type);
-
-        if (!reader) {
-            throw new Error(`Unsupported source content type for metadata: ${importRecord.source_content_type}`);
-        }
-
         const sourceBytes = await readImportObjectBytes(importRecord.source_object_key);
         await checkpoint();
 
-        const book = await reader({ bytes: sourceBytes, importRecord, stageRecord, checkpoint, signal });
+        const extracted = await source.readMetadata({
+            bytes: sourceBytes,
+            importRecord,
+            stageRecord,
+            checkpoint,
+            signal,
+        });
         await checkpoint();
 
         const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
-        const title = (book.metadata.title ?? "").trim() || fallbackTitle;
+        const title = (extracted.title ?? "").trim() || fallbackTitle;
         const openLibrary = await lookupOpenLibraryForImport({
             metadata: {
-                title: (book.metadata.title ?? "").trim(),
-                authors: book.metadata.authors ?? [],
-                language: book.metadata.language ?? "",
-                isbn: book.metadata.isbn ?? "",
+                title: (extracted.title ?? "").trim(),
+                authors: extracted.authors ?? [],
+                language: extracted.language ?? "",
+                isbn: extracted.isbn ?? "",
             },
             signal,
             importRecord,
             stageRecord,
         });
-        const metadata = mergeOpenLibraryMetadata({ ...book.metadata, title }, openLibrary);
+        const metadata = mergeOpenLibraryMetadata({ ...extracted, title }, openLibrary);
         const { rootSlug, titleSlug } = resolveRootSlugs({
             rootNanoid: importRecord.root_nanoid,
             title,
             publishedRootSlug,
         });
         const config = buildImportConfig({ importRecord, metadata, title, rootSlug });
-        const toc = book.toc.toc;
-        const tocRaw = { title, toc };
 
         await writeImportObjectText(openLibraryKey, JSON.stringify(openLibrary, null, 2), {
             contentType: JSON_CONTENT_TYPE,
@@ -194,14 +175,11 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
         await checkpoint();
         await writeImportObjectText(configKey, dumpYaml(config));
         await checkpoint();
-        await writeImportObjectText(tocKey, dumpYaml(tocRaw));
-        await checkpoint();
 
         prepared = {
             title,
             titleSlug,
             rootSlug,
-            toc,
             cacheHit: false,
             resultBase: {
                 ...metadata,
@@ -220,7 +198,6 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
     });
     const result = buildMetadataResult({
         ...prepared.resultBase,
-        toc: prepared.toc,
         cacheHit: prepared.cacheHit,
         slugConflictRootNanoid: conflictRootNanoid,
     });

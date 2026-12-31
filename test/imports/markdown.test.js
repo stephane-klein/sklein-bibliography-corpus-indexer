@@ -1,70 +1,35 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import * as yaml from "js-yaml";
 
-import { convertBookToMarkdown, readMarkdownOptions } from "../../src/lib/server/imports/markdown/book.js";
-import { readEpubContent } from "../../src/lib/server/imports/markdown/epub-source.js";
-import { readEpubBook } from "../../src/lib/server/imports/readers/epub.js";
+import { summarizeEpubReport } from "../../src/lib/server/imports/book-conversion.js";
+import { chunkMarkdown } from "../../src/lib/server/imports/chunking.js";
+import { convertEpub } from "../../src/lib/server/imports/converters/epub/convert.js";
+import { epubFiles } from "../../src/lib/server/imports/converters/epub/files.js";
+import { parseMarkdown } from "../../src/lib/server/imports/markdown-files.js";
 
-const BOOK_DIR = fileURLToPath(
-    new URL("../../contents/books/principales-of-political-economy-by-john-stuart-mill", import.meta.url),
-);
 const EPUB_NAME = "principales-of-political-economy-by-john-stuart-mill.epub";
+const EPUB_PATH = fileURLToPath(
+    new URL(`../../contents/books/principales-of-political-economy-by-john-stuart-mill/${EPUB_NAME}`, import.meta.url),
+);
 
-function convertFixture() {
-    const bytes = readFileSync(join(BOOK_DIR, EPUB_NAME));
-    const metadata = readEpubBook(bytes);
-    const config = yaml.load(readFileSync(join(BOOK_DIR, "config.yaml"), "utf8"));
+test("converts a whole EPUB book without a model and loses no word", async () => {
+    const book = await convertEpub(readFileSync(EPUB_PATH), { fileName: EPUB_NAME });
+    const files = [...epubFiles(book, EPUB_NAME)].filter(([path]) => path.endsWith(".md"));
+    const summary = summarizeEpubReport(book.report);
+    const images = files.flatMap(([, text]) => [...text.matchAll(/\]\(images\/([^)\s]+)/gu)].map((match) => match[1]));
 
-    // The corpus files were generated before structure analysis. Keep the
-    // legacy conversion path to check that the ported algorithm still matches.
-    return convertBookToMarkdown({
-        book: readEpubContent(bytes),
-        config,
-        toc: metadata.toc.toc,
-        sourceFileName: EPUB_NAME,
-        analyzeStructure: false,
-    });
-}
+    assert.ok(files.length > 50);
+    assert.equal(summary.missing_words, 0);
+    assert.ok(summary.words > 100_000);
+    assert.ok(summary.removed_sections.length > 0);
+    assert.deepEqual([...new Set(images)].sort(), [...book.images.keys()].sort());
 
-test("keeps the legacy EPUB fixture output stable without structure analysis", () => {
-    const converted = convertFixture();
-    const markdownDir = join(BOOK_DIR, "markdown");
-    const existingPaths = readdirSync(markdownDir, { recursive: true })
-        .filter((fileName) => fileName.endsWith(".md"))
-        .map((fileName) => fileName.split(sep).join("/"))
-        .sort();
-    const generatedPaths = converted.files.map((file) => file.path).sort();
+    for (const [path, text] of files) {
+        const { frontmatter, body } = parseMarkdown(text);
 
-    assert.deepEqual(generatedPaths, existingPaths);
-
-    for (const file of converted.files) {
-        const existing = readFileSync(join(markdownDir, file.path), "utf8");
-        assert.equal(file.content, existing, `Markdown differs for ${file.path}`);
+        assert.equal(typeof frontmatter.title, "string", path);
+        assert.ok(chunkMarkdown(body, "Mill"), path);
     }
-
-    const existingImages = readdirSync(join(markdownDir, "images")).sort();
-    const generatedImages = converted.images.map((image) => image.name).sort();
-
-    assert.deepEqual(generatedImages, existingImages);
-
-    for (const image of converted.images) {
-        assert.deepEqual(Buffer.from(image.bytes), readFileSync(join(markdownDir, "images", image.name)));
-    }
-
-    assert.equal(converted.kind, "epub");
-    assert.ok(converted.files.some((file) => file.content.includes("](images/")));
-    assert.ok(converted.tocEntries > 0);
-});
-
-test("validates the Markdown split depth and line length", () => {
-    assert.deepEqual(readMarkdownOptions({ max_split_depth: 2 }), {
-        maxSplitDepth: 2,
-        maxLineLength: 120,
-    });
-    assert.throws(() => readMarkdownOptions({}), /max_split_depth/);
-    assert.throws(() => readMarkdownOptions({ max_split_depth: 2, max_line_length: -1 }), /max_line_length/);
 });

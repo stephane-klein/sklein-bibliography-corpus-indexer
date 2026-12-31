@@ -160,9 +160,8 @@ uploaded there by `src/ensure-bucket.js` on every startup.
     `root_nanoid` in its options, so a deleted source imported again gets its
     own config and root slug. It also includes the published root slug when
     that node exists, so a rerun keeps the slug.
-  - `metadata` writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json`.
-- `markdown` reads `toc.raw.yaml` from `metadata`, then writes `toc.yaml` and
-  `markdown/<file>.md`, with extracted images under `markdown/images/`. One
+  - `metadata` writes `config.yaml` and `openlibrary.json`.
+- `markdown` writes `toc.yaml` and `markdown/<file>.md`, with extracted images under `markdown/images/`. One
   `import_tasks` row tracks each Markdown file.
 - `chunks` reads the Markdown files from `markdown` and writes one
   `markdown/<file>.md.yaml` sidecar per included Markdown file. Each sidecar
@@ -171,7 +170,7 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   sidecar with its embedding fields. One `import_tasks` row tracks each batch.
   Each batch cache entry is stored as `batches/<cache-hash>.json` under the
   stage prefix before the finalizer assembles the files.
-- For a PDF, `markdown` also writes `report.json`. This file is written last, so
+- `markdown` also writes `report.json`. This file is written last, so
   its presence tells that the other files of the stage are complete.
 - LLM responses: `cache/<source-sha256-hex>/llm/<key>.json`. A PDF uses
   `pages/0001.json` for each page, `metadata.json` and `heading-levels.json`. The
@@ -272,26 +271,23 @@ handled stage.
 
 The `metadata` stage is handled by
 `src/lib/server/imports/metadata-stage.js`. It reads the source object from the
-imports bucket, finds the metadata, and writes `config.yaml`, `toc.raw.yaml` and `openlibrary.json` to
-the stage cache. When a root content node with `root_nanoid` is already
+imports bucket, finds the metadata, and writes `config.yaml` and `openlibrary.json` to the stage
+cache. When a root content node with `root_nanoid` is already
 published, the stage keeps its slug for `config.yaml` and derives `title_slug`
-from that slug, so only the displayed title changes on a rerun. The EPUB reader
-(`readers/epub.js`, using `fflate` and `fast-xml-parser`) reads the metadata and
-the raw TOC of the file, including `publisher` and `isbn` when the source carries
-them.
+from that slug, so only the displayed title changes on a rerun. For an EPUB,
+`openEpub()` in `converters/epub/source.js` reads the metadata of the file, with
+`publisher` and `isbn` when the file has them. It calls no model.
 
 For a PDF, `converters/pdf/metadata.js` asks the model. It reads the first pages
 in groups of five. It stops after the second body page with more than 150 words,
 or after 12,000 characters. It also reads the last two pages. One more call finds
 the metadata in these pages. The `markdown` stage finds the pages in the cache and
-does not pay for them again. The `toc.raw.yaml` of a PDF has an empty list. The
-`markdown` stage builds the real table of contents.
+does not pay for them again.
 
-TOC nodes without a non-empty title are dropped before
-annotation; children of an untitled node move up one level. The stage result
+The `markdown` stage builds the table of contents for both formats. The stage result
 lists title, authors, contributors, language, publisher, ISBN, dates,
-`title_slug`, `root_slug`, `toc_entries`, `artifacts`, `cache_hit` and the Open
-Library summary. A cache hit reads the three artifacts without re-extracting
+`title_slug`, `root_slug`, `artifacts`, `cache_hit` and the Open
+Library summary. A cache hit reads the two artifacts without re-extracting
 the source or calling Open Library again.
 
 Before writing `config.yaml`, the stage looks up the book on Open Library. It
@@ -355,24 +351,21 @@ stages that have a handler.
 ## Markdown stage
 
 The `markdown` stage is handled by
-`src/lib/server/imports/markdown-stage.js`. It reads `config.yaml` and
-`toc.raw.yaml` from the completed `metadata` stage cache. For an EPUB, it
-splits the spine into Markdown files with the ported `epub-to-markdown`
-algorithm, writes a deterministic `toc.yaml` copy of the selected TOC, and
-extracts referenced images from the archive to `markdown/images/`. Each output
-file is cached and tracked by one `import_tasks` row. A cached file is reused
-without being rewritten.
+`src/lib/server/imports/markdown-stage.js`. `convertImportBook()` in
+`book-conversion.js` chooses the converter from the content type of the file:
+`converters/epub/` or `converters/pdf/`. A converter receives bytes and returns
+files. It does not use the database, the object storage, the environment variables
+or the logger.
 
-For an EPUB, the stage runs the deterministic structure analysis described
-below. When ambiguous blocks remain, it may call the LLM fallback. The stage
-result stores the structure counts under `structure` and the fallback summary
-under `structure.llm`.
+The stage writes `toc.yaml`, the Markdown files, the images and `report.json`.
+One `import_tasks` row tracks each Markdown file. When `report.json` is in the
+stage cache, the stage reuses all the files and does not convert the book again.
+A `ConversionError` comes back at each try, so `book-conversion.js` changes it to
+a `NonRetryableJobError`.
 
 ### PDF conversion
 
-`pdf-conversion.js` connects the stages to the converter in `converters/pdf/`.
-The converter receives bytes and returns files. It does not use the database, the
-object storage, the environment variables or the logger. The rationale lives in
+The converter is in `converters/pdf/`. The rationale lives in
 [ADR 016](../decisions/2026-12_016-pdf-page-vision.md).
 
 The model reads each page once, from its image and its text layer. The code then
@@ -400,8 +393,6 @@ One `import.stage` job converts the whole PDF:
 - Each page goes to the cache as soon as it is read. After a failure, a new run
   pays only the missing pages. A page is read again when the model, the reasoning
   effort or the prompt version changes.
-- A `ConversionError` comes back at each try. The stage changes it to a
-  `NonRetryableJobError`.
 - `max_documents` applies after the conversion. A test import still reads all the
   pages.
 
@@ -432,7 +423,29 @@ stays a normal blockquote. The renderer emits an `<aside class="callout">`
 block with a title paragraph. Callouts do not receive `quote_kind` or
 `quote_attribution`. The PDF converter writes them for the boxes that the model marks on a page.
 
-### EPUB semantic conversion
+### EPUB conversion
+
+The converter is in `converters/epub/`. `convert.js` runs these steps:
+
+- `toc.js` repairs the table of contents. It adds a chapter that the table of
+  contents forgets, and it reports the entries that the book does not have.
+- `split.js` cuts the documents into sections. A section starts at the anchor of
+  its entry.
+- `plain-notes.js` links the notes that have a number in brackets and no HTML
+  link. It links them only when the numbers of the calls and of the notes agree.
+- The converter removes the cover, the title pages, the printed table of contents
+  and the empty lists of notes. `report.json` lists each removed section with its
+  number of words.
+- It compares the words of the EPUB with the words of the sections.
+  `report.json` lists the lost and the added words.
+
+The stage result contains an `epub` object with the lost words, the removed
+sections, the unclear blocks, the rejected answers of the model and the cost. The
+import page shows it. A lost word is a word of the EPUB that is in no section,
+also when the converter removes that section later. The words of a removed section
+are therefore not lost words.
+
+### EPUB structure analysis
 
 The EPUB converter keeps the document structure in standard Markdown. It uses
 no custom container or raw HTML.
@@ -489,18 +502,16 @@ and the `list_price` basis. The LLM configuration and prompt version are part
 of the markdown stage cache options.
 
 A missing API key, an invalid configuration, a network error or an invalid
-response never fails the markdown stage. The stage logs a warning and keeps all
-ambiguous blocks as ordinary paragraphs. The stage result reports the fallback
-status, role errors, unclear blocks and cost under `structure.llm`.
+response never fails the markdown stage. The unclear blocks stay ordinary
+paragraphs. After an error of the model, the stage logs a warning, and
+`role_errors` contains the message. The stage cache keeps this result.
 
 ### Structure diagnostics
 
-The stage result contains a `structure` object with the counts
+`report.json` contains a `structure` object with the counts
 `semantic_quotes`, `style_quotes`, `attributions`, `semantic_headings`,
 `style_headings`, `ambiguous_quotes`, `ambiguous_headings`, `verse_blocks`,
-`llm_quotes`, `llm_headings`, `llm_normal` and `candidates`. The `llm` entry
-holds the status (`resolved`, `skipped` or `error`), the reason when skipped,
-the prompt version, candidates, unclear blocks, role errors and cost.
+`llm_quotes`, `llm_headings` and `llm_normal`.
 
 ## Chunks stage
 

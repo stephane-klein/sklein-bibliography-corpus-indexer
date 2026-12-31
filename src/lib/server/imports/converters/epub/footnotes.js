@@ -119,17 +119,36 @@ const blockOf = (node) => {
     return parent && parent.nodeType === 1 ? parent : node;
 };
 
+// Returns the other paragraphs and tables of a note, or null when the container holds
+// several notes.
+const restOfNote = (block, container) => {
+    if (!container) return "";
+    const others = [...container.querySelectorAll("[id]")].filter((node) => !block.contains(node));
+    const isShared = others.some((node) => node.nodeName === "A" || NOTE_CONTAINER.test(node.getAttribute("id")));
+
+    return isShared ? null : followingSiblings(block);
+};
+
 const anchorDefinition = (element) => {
     const backLink = backLinkOf(element.node);
+    const block = blockOf(element.node);
+    const container = noteContainer(block);
+    const rest = restOfNote(block, container);
     let html = backLink ? followingSiblings(backLink) : "";
+    let definition = null;
+
     if (plainText(html) === "" && !/<img\b/i.test(html)) {
         const parent = element.node.parentNode;
         const next = parent?.nextElementSibling;
-        if (next && DEFINITION_TERMS.test(parent.nodeName)) html = next.outerHTML;
+        if (next && DEFINITION_TERMS.test(parent.nodeName)) {
+            html = next.outerHTML;
+            definition = next.nodeName;
+        }
+    } else if (rest) {
+        html = `<p>${html}</p>${rest}`;
     }
-    const block = blockOf(element.node);
-    const container = noteContainer(block);
-    return { html, removal: container ?? block, contains: element.id };
+
+    return { html, removal: container && rest !== null ? container : block, contains: element.id, definition };
 };
 
 const containerDefinition = (element) => {
@@ -145,9 +164,8 @@ const containerDefinition = (element) => {
 // A note block is found by its own identifier when it carries one, or by the
 // anchor it contains otherwise. CSS classes are not used: a generic class such
 // as "p5" would remove every paragraph of the book.
-const removalInfo = (document, referenceDocument, node, contains) => ({
+const removalInfo = (document, node, contains) => ({
     document,
-    referenceDocument,
     id: node.getAttribute("id") ?? null,
     contains: contains ? { id: contains, nodeName: node.nodeName } : null,
 });
@@ -181,12 +199,22 @@ export const collectFootnotes = ({ documents }) => {
         if (!backLinkMatches(target, targetKey(element.document, element.id))) continue;
 
         const isContainer = target.node.nodeName !== "A";
-        const { html, removal, contains } = isContainer ? containerDefinition(target) : anchorDefinition(target);
+        const { html, removal, contains, definition } = isContainer
+            ? containerDefinition(target)
+            : anchorDefinition(target);
         if (plainText(html) === "" && !/<img\b/i.test(html)) continue;
 
         const label = plainText(link.node.textContent).replace(/[[\]]/g, "").trim() || element.id;
         references.set(link.href, { label, definitionHtml: html });
-        if (removal) removals.push(removalInfo(target.document, element.document, removal, contains));
+        if (removal) removals.push(removalInfo(target.document, removal, contains));
+        // The text of the note is in the next element: <dt>1</dt><dd>The note</dd>.
+        if (definition) {
+            removals.push({
+                document: target.document,
+                id: null,
+                contains: { id: contains, nodeName: definition, isNext: true },
+            });
+        }
     }
 
     return { references, removals };
@@ -194,33 +222,26 @@ export const collectFootnotes = ({ documents }) => {
 
 export const createFootnoteTracker = (references) => {
     const assigned = new Map();
-    const taken = new Set();
     const used = [];
-
-    const keyOf = (node) => (node.getAttribute ? node.getAttribute("href") : null);
+    const keyOf = (node) => node.getAttribute?.("href") ?? null;
 
     return {
         has: (node) => references.has(keyOf(node)),
+        // The numbers start at 1 in each section.
         resolve: (node) => {
             const key = keyOf(node);
-            const reference = references.get(key);
-            if (!reference) return null;
+
             if (!assigned.has(key)) {
-                const base = String(reference.label);
-                let label = base;
-                let suffix = 2;
-                while (taken.has(label)) label = `${base}-${suffix++}`;
-                taken.add(label);
+                const label = String(used.length + 1);
                 assigned.set(key, label);
-                used.push({ label, definitionHtml: reference.definitionHtml });
+                used.push({ label, definitionHtml: references.get(key).definitionHtml });
             }
+
             return assigned.get(key);
         },
         used,
     };
 };
-
-const documentOf = (href) => href.split("#")[0];
 
 const parentOfType = (node, nodeName) => {
     let current = node.parentNode;
@@ -233,13 +254,11 @@ const parentOfType = (node, nodeName) => {
 
 const attributeId = (value) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
-// A note defined in another document belongs to a dedicated notes section.
-// Keep that section as is, and remove a note only from the document that
-// references it, where its text becomes a Markdown footnote.
+// The text of a note becomes a Markdown footnote in the section that calls it. So this
+// removes the note from its first place, also when it is in a section for the notes.
 export const footnoteRemover = (removals) => {
     const byDocument = new Map();
     for (const removal of removals) {
-        if (removal.document !== removal.referenceDocument) continue;
         let entry = byDocument.get(removal.document);
         if (!entry) {
             entry = { ids: new Set(), anchors: [] };
@@ -255,13 +274,14 @@ export const footnoteRemover = (removals) => {
             const id = node.getAttribute?.("id");
             if (id && entry.ids.has(id)) return true;
             if (!node.querySelector) return false;
-            return entry.anchors.some(({ id: anchorId, nodeName }) => {
+            return entry.anchors.some(({ id: anchorId, nodeName, isNext }) => {
                 if (node.nodeName !== nodeName) return false;
+                if (isNext) {
+                    return Boolean(node.previousElementSibling?.querySelector(`[id="${attributeId(anchorId)}"]`));
+                }
                 const target = node.querySelector(`[id="${attributeId(anchorId)}"]`);
                 return Boolean(target) && parentOfType(target, nodeName) === node;
             });
         };
     };
 };
-
-export { documentOf };

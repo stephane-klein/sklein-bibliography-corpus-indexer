@@ -921,6 +921,53 @@
                     </dl>
                 {/if}
 
+                {#if stage.result?.epub}
+                    {const epub = $derived(stage.result.epub)}
+                    <dl class="mt-2 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_epub_missing_words_label()}
+                            </dt>
+                            <dd class="break-words tabular-nums text-gray-800">
+                                {m.admin_import_epub_missing_words_value({
+                                    missing: epub.missing_words,
+                                    total: epub.words,
+                                })}
+                                {#if epub.missing_word_list.length > 0}
+                                    ({epub.missing_word_list.join(", ")})
+                                {/if}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_epub_role_errors_label()}
+                            </dt>
+                            <dd class="tabular-nums text-gray-800">{epub.role_errors.length}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_pdf_cost_label()}
+                            </dt>
+                            <dd class="tabular-nums text-gray-800">{formatUsd(epub.cost_usd)}</dd>
+                        </div>
+                        <div class="sm:col-span-3">
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_epub_removed_sections_label()}
+                            </dt>
+                            <dd class="break-words text-gray-800">
+                                {epub.removed_sections.length}
+                                {#if epub.removed_sections.length > 0}
+                                    : {epub.removed_sections
+                                        .map(({ title, words }) =>
+                                            m.admin_import_epub_removed_section({ title, words }),
+                                        )
+                                        .join(", ")}
+                                {/if}
+                            </dd>
+                        </div>
+                    </dl>
+                {/if}
+
                 {#if stage.tasks?.length}
                     <details
                         class="mt-2"

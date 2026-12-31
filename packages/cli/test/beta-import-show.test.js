@@ -24,7 +24,7 @@ function importDocument(overrides = {}) {
                 stage: "metadata",
                 position: 1,
                 state: "succeeded",
-                result: { artifacts: ["config.yaml", "toc.raw.yaml"] },
+                result: { artifacts: ["config.yaml", "openlibrary.json"] },
             },
             { stage: "markdown", position: 2, state: "pending", result: {}, error: null },
         ],
@@ -106,7 +106,7 @@ function importStages(metadataState, markdownState) {
             stage: "metadata",
             position: 1,
             state: metadataState,
-            result: metadataState === "succeeded" ? { artifacts: ["config.yaml", "toc.raw.yaml"] } : {},
+            result: metadataState === "succeeded" ? { artifacts: ["config.yaml", "openlibrary.json"] } : {},
             error: null,
         },
         {
