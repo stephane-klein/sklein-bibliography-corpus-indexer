@@ -100,6 +100,10 @@ run ="pnpm run check"
 description = "Check the agent documentation invariants"
 run = "pnpm run check:agents"
 
+[tasks.compare-epub]
+description = "Convert the local EPUB books and compare the Markdown with a saved baseline"
+run = "node scripts/compare-epub.js"
+
 [tasks.lint-pkg]
 run = "pnpm run lint:pkg"
 

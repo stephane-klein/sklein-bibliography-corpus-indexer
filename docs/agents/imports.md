@@ -698,3 +698,9 @@ and also check `locals.user.is_admin === true`.
   idempotence and failures in rolled-back transactions.
 - `mise run ensure-bucket` creates the imports bucket and syncs
   `cache/README.md`.
+- `mise run compare-epub` converts the EPUB books of
+  `tmp/epub-comparison/books/<name>/` and compares the Markdown with a saved
+  baseline. Add `-- --save-baseline` to save the baseline. It makes no paid call
+  without `--llm`. `--max-cents` limits the cost of a run with `--llm`. A book
+  folder can hold a `checks.yaml` file with `contains`, `not_contains`, `matches`
+  and `not_matches` checks. The books and the results are not versioned.
