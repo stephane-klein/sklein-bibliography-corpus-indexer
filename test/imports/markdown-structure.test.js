@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { convert } from "./converters/epub-book.js";
 
-// roles gives the answer of the model. Without roles, there is no model.
+// roles gives the answer of the model: text -> role. The other blocks are normal. Without roles, there is no model.
 async function convertPage(html, css, roles = null) {
     let blocks = [];
     const llm = roles && {
@@ -12,7 +12,10 @@ async function convertPage(html, css, roles = null) {
         askJson: async ({ user }) => {
             blocks = user.blocks;
 
-            return { data: { roles }, cost: 0 };
+            return {
+                data: { roles: Object.fromEntries(blocks.map(({ id, text }) => [id, roles[text] ?? "normal"])) },
+                cost: 0,
+            };
         },
     };
     const { texts, report } = await convert({ "chapter.xhtml": html }, [["Chapitre", "chapter.xhtml"]], { css, llm });
@@ -94,12 +97,12 @@ test("keeps an ambiguous indented block as a paragraph until the LLM role resolv
     assert.match(unchanged.markdown, /^Passage decale\.$/m);
     assert.doesNotMatch(unchanged.markdown, /^>/m);
 
-    const { markdown, report, blocks } = await convertPage(html, styles, { c1: "quote" });
+    const { markdown, report, blocks } = await convertPage(html, styles, { "Passage decale.": "quote" });
 
     assert.match(markdown, /^> Passage decale\.$/m);
     assert.deepEqual(
-        blocks.map((block) => [block.id, block.kind]),
-        [["c1", "quote"]],
+        blocks.map(({ style }) => style),
+        [undefined, "left margin 1em", undefined],
     );
     assert.equal(report.structure.llm_quotes, 1);
 });
@@ -118,12 +121,12 @@ test("keeps an ambiguous heading as a paragraph until the LLM role resolves it",
 
     assert.match(unchanged.markdown, /^Titre de section$/m);
 
-    const { markdown, report, blocks } = await convertPage(html, styles, { c1: "heading_1" });
+    const { markdown, report, blocks } = await convertPage(html, styles, { "Titre de section": "heading_1" });
 
     assert.match(markdown, /^## Titre de section$/m);
     assert.deepEqual(
-        blocks.map((block) => [block.id, block.kind]),
-        [["c1", "heading"]],
+        blocks.map(({ style }) => style),
+        [undefined, "font size 1.1, bold", undefined],
     );
     assert.equal(report.structure.llm_headings, 1);
 });

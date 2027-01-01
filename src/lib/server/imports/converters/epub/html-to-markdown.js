@@ -23,15 +23,19 @@ const calloutMarkerOf = (type) => {
 const BASE_HEADING_LEVELS = new Map([["pre-title", 2]]);
 
 const semanticHeadingRole = (node) => {
-    if (node.nodeName !== "P") return null;
+    if (node.nodeName !== "P" && node.nodeName !== "DIV") return null;
 
     return node.getAttribute?.(HEADING_ROLE_ATTRIBUTE) ?? null;
 };
 
-const semanticHeadingLevel = (role, seenPreTitle) => {
+// The role "under-1" is one level below the last heading of the book itself, because the
+// model does not know the level of the chapter it reads.
+const semanticHeadingLevel = (role, { seenPreTitle, parentLevel }) => {
+    const underMatch = role.match(/^under-(\d+)$/);
     const levelMatch = role.match(/^level-(\d+)$/);
-    const base = levelMatch ? 2 + (Number(levelMatch[1]) - 1) : (BASE_HEADING_LEVELS.get(role) ?? 2);
-    const offset = seenPreTitle && role !== "pre-title" ? 1 : 0;
+    const ownLevel = levelMatch ? 2 + (Number(levelMatch[1]) - 1) : (BASE_HEADING_LEVELS.get(role) ?? 2);
+    const base = underMatch ? parentLevel + Number(underMatch[1]) : ownLevel;
+    const offset = seenPreTitle && !underMatch && role !== "pre-title" ? 1 : 0;
 
     return Math.min(6, base + offset);
 };
@@ -83,6 +87,8 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
         },
     });
 
+    const semanticHeadingState = { seenPreTitle: false, parentLevel: 1 };
+
     if (headingLevel) {
         service.addRule("tocHeading", {
             filter: ["h1", "h2", "h3", "h4", "h5", "h6"],
@@ -91,12 +97,11 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
                 if (!text) return "";
                 const level = headingLevel(node);
                 if (level === null || level === undefined) return `\n\n${text}\n\n`;
+                semanticHeadingState.parentLevel = level;
                 return `\n\n${"#".repeat(level)} ${text}\n\n`;
             },
         });
     }
-
-    const semanticHeadingState = { seenPreTitle: false };
 
     service.addRule("semanticHeading", {
         filter: (node) => semanticHeadingRole(node) !== null,
@@ -105,7 +110,7 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
             const role = semanticHeadingRole(node);
             if (!text || role === null) return "";
             if (role === "pre-title") semanticHeadingState.seenPreTitle = true;
-            const level = semanticHeadingLevel(role, semanticHeadingState.seenPreTitle);
+            const level = semanticHeadingLevel(role, semanticHeadingState);
             return `\n\n${"#".repeat(level)} ${text}\n\n`;
         },
     });

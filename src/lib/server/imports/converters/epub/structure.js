@@ -4,7 +4,8 @@ import { DEFAULT_STYLE } from "./styles.js";
 
 export const ROLE_ATTRIBUTE = "data-md-role";
 export const HEADING_ROLE_ATTRIBUTE = "data-md-heading-role";
-export const CANDIDATE_ATTRIBUTE = "data-md-candidate-id";
+// Marks a role that only the style gives. The answer of the model replaces it.
+export const VISUAL_ATTRIBUTE = "data-md-visual";
 export const VERSE_LINE_ATTRIBUTE = "data-md-verse-line";
 
 const SKIPPED_TAGS = new Set([
@@ -126,12 +127,12 @@ export const createStructureDiagnostics = () => ({
     verse_blocks: 0,
     llm_quotes: 0,
     llm_headings: 0,
+    llm_callouts: 0,
+    llm_list_items: 0,
     llm_normal: 0,
 });
 
 export const createStructureState = () => ({
-    nextCandidateId: 1,
-    candidates: [],
     diagnostics: createStructureDiagnostics(),
 });
 
@@ -140,15 +141,7 @@ const normalizeText = (value) =>
         .replace(/\s+/g, " ")
         .trim();
 
-const clip = (value, maxLength) => {
-    if (value.length <= maxLength) return value;
-
-    return `${value.slice(0, maxLength - 1).trimEnd()}…`;
-};
-
 const tagOf = (element) => String(element.nodeName ?? "").toUpperCase();
-
-const classesOf = (element) => (element.getAttribute?.("class") ?? "").split(/\s+/).filter(Boolean);
 
 const tokenize = (value) =>
     String(value ?? "")
@@ -191,17 +184,6 @@ const nextElementOf = (element) => {
     while (sibling) {
         if (sibling.nodeType === 1) return sibling;
         sibling = sibling.nextSibling;
-    }
-
-    return null;
-};
-
-const previousElementOf = (element) => {
-    let sibling = element.previousSibling;
-
-    while (sibling) {
-        if (sibling.nodeType === 1) return sibling;
-        sibling = sibling.previousSibling;
     }
 
     return null;
@@ -319,30 +301,6 @@ const isSmallerFont = (style, baseline) => style.fontSize <= baseline.fontSize *
 const isRightAligned = (style) => style.textAlign === "right";
 const isItalic = (style) => style.fontStyle === "italic";
 
-const describeStyle = (style, baseline) => {
-    const round = (value) => Math.round(value * 100) / 100;
-    const offsets = offsetsOf(style, baseline);
-
-    return {
-        margin_left_em: round(offsets.left / baseline.fontSize),
-        margin_right_em: round(offsets.right / baseline.fontSize),
-        font_size_ratio: round(style.fontSize / baseline.fontSize),
-        font_style: style.fontStyle,
-        font_weight: style.fontWeight,
-        text_align: style.textAlign,
-        page_break_after: style.pageBreakAfter,
-    };
-};
-
-const neighborText = (element, direction) => {
-    const sibling = direction === "previous" ? previousElementOf(element) : nextElementOf(element);
-    if (!sibling) return "";
-
-    const text = textOf(sibling);
-
-    return text === "" ? "" : clip(text, 160);
-};
-
 export function computeBaseline(sectionRoots, styleEngine) {
     const signatures = new Map();
     let totalWeight = 0;
@@ -392,44 +350,31 @@ export function computeBaseline(sectionRoots, styleEngine) {
     return { ...best.style };
 }
 
-const createCandidate = ({ element, kind, style, baseline, sectionTitle, href, state }) => {
-    if (element.getAttribute?.(CANDIDATE_ATTRIBUTE)) return;
-
-    const id = `c${state.nextCandidateId++}`;
-    element.setAttribute(CANDIDATE_ATTRIBUTE, id);
-    state.candidates.push({
-        id,
-        kind,
-        tag: tagOf(element).toLowerCase(),
-        classes: classesOf(element).slice(0, 8),
-        text: clip(textOf(element), 300),
-        style: describeStyle(style, baseline),
-        context_before: neighborText(element, "previous"),
-        context_after: neighborText(element, "next"),
-        section_title: sectionTitle ?? "",
-        href: href ?? "",
-    });
-
-    if (kind === "heading") {
-        state.diagnostics.ambiguous_headings += 1;
-    } else {
-        state.diagnostics.ambiguous_quotes += 1;
-    }
-};
-
 const markRole = (element, role) => {
     element.setAttribute(ROLE_ATTRIBUTE, role);
 };
 
-export function analyzeSectionStructure({
-    root,
-    sectionTitle = "",
-    href = "",
-    styleEngine,
-    baseline,
-    isExcluded,
-    state,
-}) {
+const markVisual = (element) => {
+    element.setAttribute(VISUAL_ATTRIBUTE, "true");
+};
+
+export const isVisualRole = (element) => element.hasAttribute(VISUAL_ATTRIBUTE);
+
+// Removes the role that the style gives. A role from a tag or a class name stays.
+export const clearVisualRole = (element) => {
+    if (!isVisualRole(element)) return;
+
+    for (const name of [VISUAL_ATTRIBUTE, ROLE_ATTRIBUTE, HEADING_ROLE_ATTRIBUTE]) element.removeAttribute(name);
+};
+
+// Tells if the analysis ignores this element: a table, a list, a note or a hidden block.
+export const isSkippedElement = (element, { styleEngine, isExcluded }) =>
+    SKIPPED_TAGS.has(tagOf(element)) ||
+    isExcludedNode(element, isExcluded) ||
+    hasNoteAncestor(element) ||
+    styleEngine.styleOf(element).display === "none";
+
+export function analyzeSectionStructure({ root, styleEngine, baseline, isExcluded, state }) {
     const thresholds = indentationThresholds(baseline);
 
     const markVerse = (element) => {
@@ -486,12 +431,13 @@ export function analyzeSectionStructure({
 
         if (!centered && (bothSides || indentedSmaller || indentedItalic || rightAlignedSmaller)) {
             markRole(element, "quote");
+            markVisual(element);
             state.diagnostics.style_quotes += 1;
             return;
         }
 
         if (!centered && (weaklyIndented || rightAligned)) {
-            createCandidate({ element, kind: "quote", style, baseline, sectionTitle, href, state });
+            state.diagnostics.ambiguous_quotes += 1;
             return;
         }
 
@@ -502,6 +448,7 @@ export function analyzeSectionStructure({
 
         if (larger || boldLarger) {
             element.setAttribute(HEADING_ROLE_ATTRIBUTE, "level-1");
+            markVisual(element);
             state.diagnostics.style_headings += 1;
             return;
         }
@@ -513,19 +460,16 @@ export function analyzeSectionStructure({
             (style.textAlign === "center" && style.fontSize >= baseline.fontSize * 1.05);
 
         if (headingCandidate) {
-            createCandidate({ element, kind: "heading", style, baseline, sectionTitle, href, state });
+            state.diagnostics.ambiguous_headings += 1;
         }
     };
 
     const visitElement = (element, insideQuote) => {
         const tag = tagOf(element);
 
-        if (SKIPPED_TAGS.has(tag)) return;
-        if (isExcludedNode(element, isExcluded)) return;
-        if (hasNoteAncestor(element)) return;
+        if (isSkippedElement(element, { styleEngine, isExcluded })) return;
 
         const style = styleEngine.styleOf(element);
-        if (style.display === "none") return;
 
         if (tag === "BLOCKQUOTE") {
             visitChildren(element, true);
@@ -592,13 +536,14 @@ export function analyzeSectionStructure({
 
                 if (strongVisual) {
                     markRole(element, "quote");
+                    markVisual(element);
                     state.diagnostics.style_quotes += 1;
                     visitChildren(element, true);
                     return;
                 }
 
                 if (!blockedVisual && (weaklyIndented || rightAligned)) {
-                    createCandidate({ element, kind: "quote", style, baseline, sectionTitle, href, state });
+                    state.diagnostics.ambiguous_quotes += 1;
                 }
             }
 
@@ -616,48 +561,6 @@ export function analyzeSectionStructure({
 
     visitChildren(root, false);
 }
-
-const applyCandidateRoles = ({ root, roles, diagnostics }) => {
-    if (!roles) return;
-
-    const lookup = (id) => (roles instanceof Map ? roles.get(id) : roles[id]);
-
-    for (const element of Array.from(root.querySelectorAll(`[${CANDIDATE_ATTRIBUTE}]`))) {
-        const id = element.getAttribute(CANDIDATE_ATTRIBUTE);
-        const role = lookup(id);
-        if (!role) continue;
-
-        if (role === "quote") {
-            markRole(element, "quote");
-            diagnostics.llm_quotes += 1;
-            continue;
-        }
-
-        if (role === "attribution" && tagOf(element) === "P") {
-            markRole(element, "quote-source");
-            diagnostics.llm_quotes += 1;
-            continue;
-        }
-
-        if (role === "pre_title") {
-            element.setAttribute(HEADING_ROLE_ATTRIBUTE, "pre-title");
-            diagnostics.llm_headings += 1;
-            continue;
-        }
-
-        const headingMatch = role.match(/^heading_(\d+)$/);
-
-        if (headingMatch) {
-            element.setAttribute(HEADING_ROLE_ATTRIBUTE, `level-${headingMatch[1]}`);
-            diagnostics.llm_headings += 1;
-            continue;
-        }
-
-        if (role === "normal") {
-            diagnostics.llm_normal += 1;
-        }
-    }
-};
 
 const startsWithAttributionDash = (text) => /^—\s*/u.test(text);
 
@@ -810,9 +713,7 @@ const wrapLooseQuoteParagraphs = ({ root, styleEngine, baseline, diagnostics }) 
     visit(root);
 };
 
-export function finalizeSectionStructure({ root, roles, styleEngine, baseline, diagnostics }) {
-    applyCandidateRoles({ root, roles, diagnostics });
-
+export function finalizeSectionStructure({ root, styleEngine, baseline, diagnostics }) {
     const containers = Array.from(root.querySelectorAll(`blockquote, [${ROLE_ATTRIBUTE}="quote"]`)).filter(
         isQuoteContainer,
     );

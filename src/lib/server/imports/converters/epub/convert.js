@@ -1,5 +1,6 @@
-// Converts an EPUB book to Markdown. The style sheet of the book gives most of the
-// structure. A small model reads only the blocks that stay unclear.
+// Converts an EPUB book to Markdown. The tags and the class names give a part of the
+// structure. A small model labels the other blocks, one chapter at a time. Without a model,
+// rules on the style of the blocks replace it.
 //
 // Like the PDF converter, this file does not know the disk or the command line.
 
@@ -12,6 +13,7 @@ import { parseHeading } from "../lib/headings.js";
 import { isDigits } from "../lib/text.js";
 import { countWords, markdownToText, words } from "../pdf/page-text.js";
 import { headingCase, styleHeading, wordForms } from "../pdf/style.js";
+import { applyRoles, listBlocks } from "./blocks.js";
 import { convertBulletParagraphsToLists } from "./bullet-lists.js";
 import { collectFootnotes, createFootnoteTracker, footnoteRemover } from "./footnotes.js";
 import { bodyOf, plainText } from "./html.js";
@@ -180,7 +182,7 @@ function compareWords(documents, texts) {
 
 // Returns { metadata, toc, sections, images, report }. Each section is { node, markdown },
 // and node is the source of one entry of toc.
-export async function convertEpub(bytes, { fileName, llm = null, cache = noCache, onProgress = () => {} }) {
+export async function convertEpub(bytes, { fileName, llm = null, cache = noCache, onProgress = () => {}, checkpoint }) {
     const book = openEpub(bytes);
     const report = {
         book: fileName,
@@ -232,11 +234,9 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         styleEngine,
     );
 
-    for (const { root, node, isNote } of sections) {
+    for (const { root, isNote } of sections) {
         analyzeSectionStructure({
             root,
-            sectionTitle: node.title,
-            href: node.href,
             styleEngine,
             baseline,
             isExcluded: isNote,
@@ -244,8 +244,20 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         });
     }
 
-    // 2. The model gives the role of the other blocks.
-    const roles = await findRoles(state.candidates, { title: book.metadata.title, llm, cache, onProgress, report });
+    report.unclear_blocks = state.diagnostics.ambiguous_quotes + state.diagnostics.ambiguous_headings;
+
+    // 2. The model gives the role of each block.
+    const chapters = llm ? listBlocks(sections, styleEngine) : [];
+    const roles = await findRoles(chapters, {
+        title: book.metadata.title,
+        llm,
+        cache,
+        onProgress,
+        checkpoint,
+        report,
+    });
+
+    applyRoles(sections, roles, { report, diagnostics: state.diagnostics });
 
     // 3. Each section becomes Markdown.
     onProgress({ stage: "assembly" });
@@ -268,7 +280,7 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         const imageResolver = store.resolveFrom(node.href.split("#")[0]);
         const titleCalls = callsInTitle(section, tracker);
 
-        finalizeSectionStructure({ root, roles, styleEngine, baseline, diagnostics: state.diagnostics });
+        finalizeSectionStructure({ root, styleEngine, baseline, diagnostics: state.diagnostics });
 
         const body = htmlToMarkdown(root, {
             headingLevel: createHeadingLevel(section.text, depth, depthByAnchor),
@@ -306,6 +318,8 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
     report.structure = state.diagnostics;
     report.words = compareWords(documents, [
         plainText(front),
+        // A removed page number is in the report, so it is not a lost word.
+        ...report.removed_page_numbers,
         ...sections.map(({ markdown, licence }) => markdownToText(`${markdown}\n${licence}`)),
     ]);
 

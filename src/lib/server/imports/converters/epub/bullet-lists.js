@@ -1,5 +1,8 @@
 const BULLET_MARKER = /^\s*[•●▪◦‣∙]\s*/u;
 
+const ITEM_MARKER = /^\s*[•●▪◦‣∙–—-]\s*/u;
+const NUMBER_MARKER = /^\s*\(?(\d{1,3})(?:\.\)|[.)])\s*/u;
+
 const isTextNode = (node) => node.nodeType === 3;
 
 const isWhitespaceText = (node) => isTextNode(node) && node.textContent.trim() === "";
@@ -45,36 +48,46 @@ function bulletRuns(parent, isExcluded) {
     return runs.filter((run) => run.length >= 2);
 }
 
-function stripBulletMarker(paragraph) {
-    const textNode = bulletTextNodeOf(paragraph);
-    const match = textNode?.textContent.match(BULLET_MARKER);
+function stripMarker(block, marker) {
+    const textNode = firstTextNodeOf(block);
 
-    if (textNode && match) {
-        textNode.textContent = textNode.textContent.slice(match[0].length);
-    }
+    if (textNode) textNode.textContent = textNode.textContent.replace(marker, "");
 }
 
-function replaceRunWithList(parent, run) {
-    const document = parent.ownerDocument;
-    const list = document.createElement("ul");
+function replaceRunWithList(run, { tag = "ul", start = null, marker }) {
+    const [first] = run;
+    const parent = first.parentNode;
+    const document = first.ownerDocument;
+    const list = document.createElement(tag);
 
-    for (const paragraph of run) {
-        stripBulletMarker(paragraph);
+    if (start !== null) list.setAttribute("start", String(start));
+
+    parent.insertBefore(list, first);
+
+    for (const block of run) {
+        stripMarker(block, marker);
 
         const item = document.createElement("li");
 
-        while (paragraph.firstChild) {
-            item.appendChild(paragraph.firstChild);
+        while (block.firstChild) {
+            item.appendChild(block.firstChild);
         }
 
         list.appendChild(item);
+        parent.removeChild(block);
     }
+}
 
-    parent.insertBefore(list, run[0]);
+// Changes neighbour blocks into one list. The list has numbers when the blocks start with
+// numbers that follow each other. Other numbers stay in the text.
+export function convertRunToList(run) {
+    const numbers = run.map((block) => Number(NUMBER_MARKER.exec(firstTextNodeOf(block)?.textContent ?? "")?.[1]));
+    const isNumbered = numbers.every((number, index) => number === numbers[0] + index);
 
-    for (const paragraph of run) {
-        parent.removeChild(paragraph);
-    }
+    replaceRunWithList(
+        run,
+        isNumbered ? { tag: "ol", start: numbers[0], marker: NUMBER_MARKER } : { marker: ITEM_MARKER },
+    );
 }
 
 // Some EPUBs encode bullet lists as consecutive paragraphs whose text starts
@@ -92,6 +105,6 @@ export function convertBulletParagraphsToLists(root, isExcluded = () => false) {
     }
 
     for (const run of bulletRuns(root, isExcluded)) {
-        replaceRunWithList(root, run);
+        replaceRunWithList(run, { marker: BULLET_MARKER });
     }
 }

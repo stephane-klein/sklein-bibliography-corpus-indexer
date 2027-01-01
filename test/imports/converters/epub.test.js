@@ -186,7 +186,7 @@ test("the style sheet gives the quotations", async () => {
     includes(texts[0], "> Une citation.\n>\n> — Karl Marx");
 });
 
-test("the model gives the role of an unclear block", async () => {
+test("the model gives the role of the blocks", async () => {
     const chapters = { "a.xhtml": `<h1>Un</h1>${long}<p class="x">Un sous-titre</p>${long}` };
     const toc = [["Un", "a.xhtml"]];
     const css = ".x { font-weight: bold; }";
@@ -198,7 +198,10 @@ test("the model gives the role of an unclear block", async () => {
         checkBudget: () => {},
         askJson: async ({ user }) => {
             calls += 1;
-            return { data: { roles: Object.fromEntries(user.blocks.map(({ id }) => [id, role])) }, cost: 0.001 };
+            return {
+                data: { roles: Object.fromEntries(user.blocks.map(({ id, style }) => [id, style ? role : "normal"])) },
+                cost: 0.001,
+            };
         },
     });
 
@@ -210,5 +213,6 @@ test("the model gives the role of an unclear block", async () => {
     const second = await convert(chapters, toc, { css, cache, llm: createLlm("heading_1") });
     includes(first.texts[0], "## Un sous-titre");
     assert.equal(second.texts[0], first.texts[0]);
-    assert.equal(calls, 2);
+    // The wrong answer is asked twice, and the cache gives the last one.
+    assert.equal(calls, 3);
 });

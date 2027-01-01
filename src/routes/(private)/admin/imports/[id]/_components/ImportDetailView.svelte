@@ -1118,6 +1118,32 @@
                             </dt>
                             <dd class="tabular-nums text-gray-800">{formatUsd(epub.cost_usd)}</dd>
                         </div>
+                        {#if epub.labelled_blocks !== undefined}
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_epub_labelled_blocks_label()}
+                                </dt>
+                                <dd class="tabular-nums text-gray-800">{epub.labelled_blocks}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_epub_style_conflicts_label()}
+                                </dt>
+                                <dd class="tabular-nums text-gray-800">{epub.style_conflicts}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_epub_removed_page_numbers_label()}
+                                </dt>
+                                <dd class="tabular-nums text-gray-800">{epub.removed_page_numbers}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_epub_added_spaces_label()}
+                                </dt>
+                                <dd class="tabular-nums text-gray-800">{epub.added_spaces}</dd>
+                            </div>
+                        {/if}
                         <div class="sm:col-span-3">
                             <dt class="text-[11px] font-semibold text-gray-600">
                                 {m.admin_import_epub_removed_sections_label()}

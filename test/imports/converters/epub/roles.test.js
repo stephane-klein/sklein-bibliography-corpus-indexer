@@ -3,18 +3,12 @@ import test from "node:test";
 
 import { findRoles } from "../../../../src/lib/server/imports/converters/epub/roles.js";
 
-const candidates = (count) =>
+const blocks = (count, prefix = "Block") =>
     Array.from({ length: count }, (_, index) => ({
-        id: `c${index + 1}`,
-        kind: "heading",
-        tag: "p",
-        classes: ["subtitle"],
-        text: `Block ${index + 1}`,
-        style: {},
-        context_before: "",
-        context_after: "",
-        section_title: "Chapter",
-        href: "chapter.xhtml",
+        element: {},
+        text: `${prefix} ${index + 1}`,
+        style: "bold",
+        className: "x",
     }));
 
 function memoryCache() {
@@ -29,7 +23,8 @@ function memoryCache() {
     };
 }
 
-function fakeLlm(role = "heading_1") {
+// answer(ids, callNumber) gives the roles of one answer.
+function fakeLlm(answer = (ids) => Object.fromEntries(ids.map((id) => [id, "heading_1"]))) {
     const calls = [];
 
     return {
@@ -39,118 +34,101 @@ function fakeLlm(role = "heading_1") {
         askJson: async (request) => {
             calls.push(request);
 
-            return {
-                data: {
-                    roles: Object.fromEntries(request.user.blocks.map(({ id }) => [id, role])),
-                },
-                cost: 0.001,
-            };
+            const ids = request.user.blocks.flatMap(({ id }) => (id ? [id] : []));
+
+            return { data: { roles: answer(ids, calls.length) }, cost: 0.001 };
         },
     };
 }
 
-test("keeps ambiguous blocks as paragraphs without a model", async () => {
-    const report = { unclear_blocks: 0, cost_usd: 0, role_errors: [] };
-    const roles = await findRoles(candidates(2), {
-        title: "Book",
-        llm: null,
-        cache: memoryCache(),
-        onProgress: () => {},
-        report,
-    });
+async function label(chapters, { llm, cache = memoryCache(), onProgress = () => {} }) {
+    const report = { cost_usd: 0, role_errors: [] };
+    const roles = await findRoles(chapters, { title: "Book", llm, cache, onProgress, report });
+
+    return { roles, report };
+}
+
+test("gives no role without a model", async () => {
+    const { roles, report } = await label([{ title: "One", blocks: blocks(2) }], { llm: null });
 
     assert.equal(roles.size, 0);
-    assert.equal(report.unclear_blocks, 2);
     assert.equal(report.cost_usd, 0);
 });
 
-test("asks the model per batch, caches the answer and reports its cost", async () => {
+test("asks the model per chapter, cuts a long chapter and caches the answers", async () => {
     const cache = memoryCache();
-    const llm = fakeLlm("heading_1");
+    const llm = fakeLlm();
     const progress = [];
+    const chapters = [
+        { title: "One", blocks: blocks(101) },
+        { title: "Two", blocks: blocks(1, "Other") },
+    ];
+    const first = await label(chapters, { llm, cache, onProgress: (event) => progress.push(event) });
+    const requests = llm.calls.map(({ user }) => user);
 
-    const firstReport = { unclear_blocks: 0, cost_usd: 0, role_errors: [] };
-    const first = await findRoles(candidates(41), {
-        title: "  Un   livre ",
-        llm,
-        cache,
-        onProgress: (event) => progress.push(event),
-        report: firstReport,
-    });
-
-    assert.equal(llm.calls.length, 2);
-    assert.ok(llm.calls[0].system.includes("classify blocks"));
-    assert.equal(llm.calls[0].user.book_title, "  Un   livre ");
-    assert.equal(llm.calls[0].user.blocks.length, 40);
-    assert.equal(llm.calls[1].user.blocks.length, 1);
-    assert.equal(llm.calls[0].maxTokens, 4000);
-    assert.equal(first.get("c41"), "heading_1");
-    assert.equal(first.size, 41);
-    assert.equal(firstReport.unclear_blocks, 41);
-    assert.equal(firstReport.cost_usd, 0.002);
-    assert.equal(progress.length, 2);
-    assert.deepEqual([...cache.values.keys()], ["roles/0001", "roles/0002"]);
-    assert.equal(cache.values.get("roles/0001").prompt_version, "epub-roles-v1");
-    assert.equal(cache.values.get("roles/0001").model, "test-model");
+    assert.deepEqual(
+        requests.map(({ chapter, blocks: items }) => [chapter, items.length]),
+        [
+            ["One", 100],
+            ["One", 1],
+            ["Two", 1],
+        ],
+    );
+    assert.deepEqual(requests[1].previous, ["Block 99", "Block 100"]);
+    assert.deepEqual(requests[2].blocks, [{ id: "1", text: "Other 1", style: "bold", class: "x" }]);
+    assert.equal(first.roles.size, 102);
+    assert.equal(first.roles.get(chapters[1].blocks[0]), "heading_1");
+    assert.equal(first.report.cost_usd, 0.003);
+    assert.equal(progress.at(-1).done, 102);
+    assert.equal(cache.values.get("roles/0001").prompt_version, "epub-roles-v2");
 
     llm.calls.length = 0;
-    const secondReport = { unclear_blocks: 0, cost_usd: 0, role_errors: [] };
-    const second = await findRoles(candidates(41), {
-        title: "  Un   livre ",
-        llm,
-        cache,
-        onProgress: () => {},
-        report: secondReport,
-    });
+
+    const second = await label(chapters, { llm, cache });
 
     assert.equal(llm.calls.length, 0);
-    assert.equal(second.size, 41);
-    assert.equal(secondReport.cost_usd, 0.002);
-    assert.equal(cache.values.size, 2);
+    assert.equal(second.roles.size, 102);
 });
 
-test("records an invalid role answer and keeps the block as a paragraph", async () => {
-    const cache = memoryCache();
-    const report = { unclear_blocks: 0, cost_usd: 0, role_errors: [] };
-    const llm = {
-        model: "test-model",
-        checkBudget: () => {},
-        askJson: async () => ({ data: { roles: { c1: "sideways" } }, cost: 0.001 }),
-    };
-    const roles = await findRoles(candidates(1), {
-        title: "Book",
-        llm,
-        cache,
-        onProgress: () => {},
-        report,
-    });
+test("sends a known heading as context and asks no role for it", async () => {
+    const llm = fakeLlm();
+    const chapters = [{ title: "One", blocks: [{ element: null, text: "Known" }, ...blocks(1)] }];
+    const { roles } = await label(chapters, { llm });
 
+    assert.deepEqual(llm.calls[0].user.blocks[0], { heading: "Known" });
+    assert.equal(roles.size, 1);
+});
+
+test("asks again for the blocks without a role", async () => {
+    const llm = fakeLlm((_ids, call) => (call === 1 ? { 1: "normal", 2: "sideways" } : { 2: "callout", 3: "quote" }));
+    const { roles, report } = await label([{ title: "One", blocks: blocks(3) }], { llm });
+
+    assert.deepEqual(llm.calls[1].user.answer_only_for_ids, ["2", "3"]);
+    assert.deepEqual([...roles.values()], ["normal", "callout", "quote"]);
+    assert.deepEqual(report.role_errors, []);
+    assert.equal(report.cost_usd, 0.002);
+});
+
+test("leaves the whole group to the rules after two incomplete answers", async () => {
+    const cache = memoryCache();
+    const llm = fakeLlm(() => ({ 1: "callout" }));
+    const { roles, report } = await label([{ title: "One", blocks: blocks(2) }], { llm, cache });
+
+    assert.equal(llm.calls.length, 2);
     assert.equal(roles.size, 0);
-    assert.equal(report.role_errors.length, 1);
-    assert.match(report.role_errors[0], /invalid role/);
-    assert.equal(report.cost_usd, 0.001);
+    assert.deepEqual(report.role_errors, ["One: no usable role for 1 blocks"]);
+    assert.equal(report.cost_usd, 0.002);
     assert.equal(cache.values.size, 0);
 });
 
-test("checks the budget before a batch", async () => {
+test("checks the budget before a call", async () => {
     const llm = {
-        model: "test-model",
+        ...fakeLlm(),
         checkBudget: () => {
             throw new Error("budget reached");
         },
-        askJson: async () => {
-            throw new Error("must not call the model");
-        },
     };
 
-    await assert.rejects(
-        findRoles(candidates(1), {
-            title: "Book",
-            llm,
-            cache: memoryCache(),
-            onProgress: () => {},
-            report: { unclear_blocks: 0, cost_usd: 0, role_errors: [] },
-        }),
-        /budget reached/,
-    );
+    await assert.rejects(label([{ title: "One", blocks: blocks(1) }], { llm }), /budget reached/);
+    assert.equal(llm.calls.length, 0);
 });

@@ -139,7 +139,7 @@ async function convertPdfSource({ bytes, importRecord, stageRecord, checkpoint, 
     return pdfFiles(book, fileName);
 }
 
-async function convertEpubSource({ bytes, importRecord, stageRecord, signal, reportProgress }) {
+async function convertEpubSource({ bytes, importRecord, stageRecord, checkpoint, signal, reportProgress }) {
     reportProgress({ step: "preparation" });
 
     const fileName = importRecord.source_file_name;
@@ -149,6 +149,7 @@ async function convertEpubSource({ bytes, importRecord, stageRecord, signal, rep
         fileName,
         llm,
         cache: createImportLlmCache({ sourceSha256: importRecord.source_sha256 }),
+        checkpoint,
         onProgress: createConversionProgress(reportProgress),
     });
 
@@ -198,6 +199,10 @@ export function summarizeEpubReport(report) {
         missing_word_list: Object.keys(report.words.missing),
         removed_sections: report.removed_sections,
         unclear_blocks: report.unclear_blocks,
+        labelled_blocks: report.labelled_blocks,
+        style_conflicts: report.style_conflicts.length,
+        removed_page_numbers: report.removed_page_numbers.length,
+        added_spaces: report.added_spaces,
         role_errors: report.role_errors,
         cost_usd: report.cost_usd,
         cost_basis: "list_price",
