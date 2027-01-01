@@ -188,8 +188,8 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   `pages/0001.json` for each page, `metadata.json` and `heading-levels.json`. The
   `metadata` and `markdown` stages share them. They never go under the prefix of
   the `metadata` stage, because the `index` stage publishes that whole prefix.
-  The EPUB roles
-  fallback stores each batch under `roles/0001.json`. The record stores the
+  The EPUB converter stores the roles of each group of blocks under
+  `roles/0001.json`. The record stores the
   prompt version, model, input signature, roles and cost. A cached answer is
   reused only when all of them match.
 - Final book: `books/<root-nanoid>-<title-slug>/`.
@@ -469,7 +469,8 @@ The converter is in `converters/epub/`. `convert.js` runs these steps:
   `report.json` lists the lost and the added words.
 
 The stage result contains an `epub` object with the lost words, the removed
-sections, the unclear blocks, the rejected answers of the model and the cost. The
+sections, the labelled blocks, the styles with several roles, the removed page
+numbers, the added spaces, the rejected answers of the model and the cost. The
 import page shows it. A lost word is a word of the EPUB that is in no section,
 also when the converter removes that section later. The words of a removed section
 are therefore not lost words.
@@ -509,30 +510,43 @@ with that baseline.
 - A footnote definition drops the leading period left after removing the note
   marker in the source.
 
-### Structure LLM fallback
+### Roles from the model
 
-When a block looks like a quote or a heading but the deterministic rules cannot
-decide, it becomes a candidate. Examples are a block with one small indent, a
-right-aligned block, or a short bold paragraph. The converter module
-`converters/epub/roles.js` sends candidates to the configured model in batches
-of at most 40. Each candidate carries its tag, class names, text excerpt,
-computed style features and nearby text.
+With an API key, the configured model gives one role to each block. The reasons are
+in [ADR 017](../decisions/2027-01_017-epub-block-labels.md).
 
-The prompt `epub-roles-v1` asks for JSON with a `roles` object. The object maps
-every candidate id to `quote`, `attribution`, `pre_title`, `heading_1` to
-`heading_4`, or `normal`. An invalid answer adds one entry to `role_errors` and
-keeps that batch of blocks as ordinary paragraphs.
+`converters/epub/blocks.js` lists the paragraphs of each section. It describes in
+words how the style of a block differs from the ordinary paragraphs. It reads the
+style of the letters, because many books put the style on a `<span>`. A heading from
+a tag or a class name is only context. A `blockquote`, a list, a table and a note are
+not in the list.
 
-The fallback stores each answer under `cache/<source-sha256>/llm/roles/`.
-A cached answer that matches the candidate signature, prompt version and model
-makes no provider call. Each new successful call records one `cost_entries`
-row with `origin = import`, `operation = epub_roles`, the import and stage ids
-and the `list_price` basis. The LLM configuration and prompt version are part
-of the markdown stage cache options.
+`converters/epub/roles.js` sends one request per section, with at most 100 blocks.
+The prompt `epub-roles-v2` asks for one of these roles: `normal`, `heading_1` to
+`heading_4`, `pre_title`, `callout`, `quote`, `attribution`, `list_item` or
+`page_number`. The model returns only the labels. When some blocks have no valid
+role, the code asks once more for these blocks. After a second incomplete answer,
+`role_errors` gets one entry and the rules on the style decide for the whole group.
 
-Without an API key, the converter calls no model, and the unclear blocks stay
-ordinary paragraphs. An invalid answer has the same result for its batch, and
-`role_errors` contains the reason.
+`applyRoles()` in `blocks.js` checks the roles and writes them in the HTML:
+
+- It removes a `page_number` only when the block is a lone number.
+  `removed_page_numbers` in `report.json` lists them.
+- It writes neighbour callouts in one `[!ENCADRÉ]` callout. It refuses a callout that
+  looks like an ordinary paragraph.
+- It changes neighbour list items into one list.
+- It gives the same level to the titles with the same style. The italic and the class
+  name do not count. The level starts below the last heading tag.
+- `style_conflicts` lists the styles whose blocks have several roles.
+
+Each answer is stored under `cache/<source-sha256>/llm/roles/`. An answer with the
+same request, prompt version and model makes no new call. Each new successful call
+records one `cost_entries` row with `origin = import`, `operation = epub_roles`, the
+import and stage ids and the `list_price` basis. The LLM configuration and the prompt
+version are part of the markdown stage cache options.
+
+Without an API key, the converter calls no model, and the rules on the style decide.
+`unclear_blocks` counts the blocks that these rules leave as ordinary paragraphs.
 
 With a key, an error of the model stops the stage. A refused key, a refused model, an
 unknown price or a reached budget is not retried. A network error is retried by the
@@ -543,7 +557,7 @@ job. The stage cache would otherwise keep an incomplete conversion.
 `report.json` contains a `structure` object with the counts
 `semantic_quotes`, `style_quotes`, `attributions`, `semantic_headings`,
 `style_headings`, `ambiguous_quotes`, `ambiguous_headings`, `verse_blocks`,
-`llm_quotes`, `llm_headings` and `llm_normal`.
+`llm_quotes`, `llm_headings`, `llm_callouts`, `llm_list_items` and `llm_normal`.
 
 ## Chunks stage
 
