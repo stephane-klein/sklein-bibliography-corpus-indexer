@@ -14,6 +14,7 @@ import { isDigits } from "../lib/text.js";
 import { countWords, markdownToText, words } from "../pdf/page-text.js";
 import { headingCase, styleHeading, wordForms } from "../pdf/style.js";
 import { applyRoles, listBlocks } from "./blocks.js";
+import { addCalloutTitles } from "./callout-titles.js";
 import { convertBulletParagraphsToLists } from "./bullet-lists.js";
 import { collectFootnotes, createFootnoteTracker, footnoteRemover } from "./footnotes.js";
 import { bodyOf, plainText } from "./html.js";
@@ -163,6 +164,9 @@ const removeNodes = (nodes, useless, sections) =>
 
 // Tells which words of the book are in no section. The numbers of the notes change, so
 // they do not count.
+// The marker and the title of a callout are not words of the book at this place.
+const CALLOUT_LINE_RE = /^(?:> ?)+\[![^\]\n]+\].*$/gmu;
+
 function compareWords(documents, texts) {
     const count = (items) => new Counter(items.flatMap((text) => words(text)).filter((word) => !isDigits(word)));
     const book = count(documents.map(({ html }) => plainText(bodyOf(html))));
@@ -192,6 +196,7 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         linked_plain_notes: 0,
         unlinked_notes: 0,
         added_spaces: 0,
+        callout_titles: [],
         role_errors: [],
         cost_usd: 0,
     };
@@ -258,6 +263,7 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
     });
 
     applyRoles(sections, roles, { report, diagnostics: state.diagnostics });
+    await addCalloutTitles(sections, { title: book.metadata.title, llm, cache, onProgress, checkpoint, report });
 
     // 3. Each section becomes Markdown.
     onProgress({ stage: "assembly" });
@@ -320,7 +326,9 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         plainText(front),
         // A removed page number is in the report, so it is not a lost word.
         ...report.removed_page_numbers,
-        ...sections.map(({ markdown, licence }) => markdownToText(`${markdown}\n${licence}`)),
+        ...sections.map(({ markdown, licence }) =>
+            markdownToText(`${markdown.replace(CALLOUT_LINE_RE, "")}\n${licence}`),
+        ),
     ]);
 
     // An image of a removed section is not useful.

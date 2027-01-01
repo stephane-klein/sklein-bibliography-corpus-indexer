@@ -80,7 +80,8 @@ const createService = ({ headingLevel, imageResolver, footnotes, removeElements 
             const type = node.getAttribute("data-callout") ?? "note";
             const title = (node.getAttribute("data-callout-title") ?? "").trim();
             const inner = service.turndown(node.innerHTML).trim();
-            const header = `[!${calloutMarkerOf(type)}]${title ? ` ${title}` : ""}`;
+            const deduced = title && node.getAttribute("data-callout-deduced") ? "|déduit" : "";
+            const header = `[!${calloutMarkerOf(type)}${deduced}]${title ? ` ${title}` : ""}`;
             const body = inner ? `${header}\n\n${inner}` : header;
 
             return `\n\n${blockquoteOf(body)}\n\n`;

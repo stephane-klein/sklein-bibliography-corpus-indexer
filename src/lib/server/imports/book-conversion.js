@@ -3,6 +3,7 @@ import { createLlmClient, isLlmConfigured, resolveLlmConfig } from "#lib/server/
 
 import { convertEpub } from "./converters/epub/convert.js";
 import { epubFiles } from "./converters/epub/files.js";
+import { TITLES_PROMPT_VERSION } from "./converters/epub/callout-titles.js";
 import { ROLES_PROMPT_VERSION } from "./converters/epub/roles.js";
 import { openEpub } from "./converters/epub/source.js";
 import { ConversionError } from "./converters/lib/errors.js";
@@ -41,6 +42,7 @@ function epubModelOptions() {
             model: config.model,
             reasoning_effort: config.reasoning_effort,
             roles_prompt_version: ROLES_PROMPT_VERSION,
+            titles_prompt_version: TITLES_PROMPT_VERSION,
         }
     );
 }

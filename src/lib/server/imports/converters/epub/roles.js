@@ -1,10 +1,11 @@
 // Asks the model for the role of each block of an EPUB book. The model reads the text and
 // the style of the blocks, and it answers only with labels. It never writes the text.
 
+import { askBatches } from "./ask-batches.js";
+
 export const ROLES_PROMPT_VERSION = "epub-roles-v2";
 
 const BATCH_SIZE = 100;
-const WORKERS = 5;
 const MAX_TOKENS = 4000;
 const PREVIOUS_TEXTS = 2;
 const ROLES = new Set([
@@ -103,76 +104,39 @@ async function askRoles({ blocks, request }, { title, llm }) {
 // Returns a Map: block -> role. chapters is a list of { title, blocks }. Without a model, or
 // when an answer is not usable, the blocks are not in the Map, and the rules on the style
 // decide for them.
-export async function findRoles(chapters, { title, llm, cache, onProgress, checkpoint = async () => {}, report }) {
-    const batches = planBatches(chapters);
-    const total = batches.reduce((sum, { blocks }) => sum + blocks.size, 0);
-    const answers = new Map();
-    const waiting = [...batches.entries()];
-    let failure = null;
-    let done = 0;
-
+export async function findRoles(chapters, { title, llm, cache, onProgress, checkpoint, report }) {
     if (!llm) return new Map();
 
-    const readBatch = async ([index, batch]) => {
-        const key = `roles/${String(index + 1).padStart(4, "0")}`;
-        const signature = JSON.stringify(batch.request);
-        const cached = await cache.get(key);
+    const batches = planBatches(chapters);
+    const total = batches.reduce((sum, { blocks }) => sum + blocks.size, 0);
+    let done = 0;
 
-        if (
-            cached?.signature === signature &&
-            cached.prompt_version === ROLES_PROMPT_VERSION &&
-            cached.model === llm.model
-        ) {
-            return cached;
-        }
+    const answers = await askBatches(batches, {
+        directory: "roles",
+        promptVersion: ROLES_PROMPT_VERSION,
+        ask: async (batch) => {
+            const { roles, missing, cost } = await askRoles(batch, { title, llm });
+            const isComplete = missing.length === 0;
 
-        await checkpoint();
-        llm.checkBudget();
-
-        const { roles, missing, cost } = await askRoles(batch, { title, llm });
-        const result = {
-            prompt_version: ROLES_PROMPT_VERSION,
-            model: llm.model,
-            signature,
-            roles,
-            cost_usd: cost,
-        };
-
-        if (missing.length > 0) {
-            report.role_errors.push(`${batch.request.chapter}: no usable role for ${missing.length} blocks`);
-
-            return { ...result, roles: {} };
-        }
-
-        await cache.set(key, result);
-
-        return result;
-    };
-
-    const work = async () => {
-        while (waiting.length > 0 && !failure) {
-            const entry = waiting.shift();
-
-            try {
-                const result = await readBatch(entry);
-
-                answers.set(entry[0], result);
-                report.cost_usd += result.cost_usd;
-                done += entry[1].blocks.size;
-                onProgress({ stage: "roles", done, total });
-            } catch (error) {
-                failure ??= error;
-            }
-        }
-    };
-
-    await Promise.all(Array.from({ length: WORKERS }, work));
-
-    if (failure) throw failure;
+            return {
+                answer: { roles: isComplete ? roles : {} },
+                cost,
+                error: isComplete ? null : `${batch.request.chapter}: no usable role for ${missing.length} blocks`,
+            };
+        },
+        onAnswer: ({ blocks }) => {
+            done += blocks.size;
+            onProgress({ stage: "roles", done, total });
+        },
+        llm,
+        cache,
+        checkpoint,
+        report,
+    });
 
     return new Map(
         batches.flatMap(({ blocks }, index) =>
-            Object.entries(answers.get(index).roles).map(([id, role]) => [blocks.get(id), role]),
+            Object.entries(answers[index].roles).map(([id, role]) => [blocks.get(id), role]),
         ),
     );
 }

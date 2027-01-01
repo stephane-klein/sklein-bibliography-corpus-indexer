@@ -60,6 +60,7 @@
         preparation: "admin_import_progress_preparation",
         pages: "admin_import_progress_pages",
         roles: "admin_import_progress_roles",
+        callout_titles: "admin_import_progress_callout_titles",
         assembly: "admin_import_progress_assembly",
         files: "admin_import_progress_files",
     };

@@ -19,6 +19,8 @@ async function convertPage(html, roleByText) {
         model: "test",
         checkBudget: () => {},
         askJson: async ({ user }) => {
+            if (user.callouts) return { data: { titles: {} }, cost: 0 };
+
             requests.push(user);
 
             const labelled = user.blocks.filter(({ id }) => id);
