@@ -4,7 +4,7 @@
 
 import { askBatches } from "./ask-batches.js";
 
-export const TITLES_PROMPT_VERSION = "epub-callout-titles-v2";
+export const TITLES_PROMPT_VERSION = "epub-callout-titles-v3";
 
 const BATCH_SIZE = 30;
 const MAX_TOKENS = 4000;
@@ -23,10 +23,11 @@ const MIN_COPIED_WORDS = 3;
 const INTRODUCTION_WORDS = new Set(
     (
         "a also alternatively and as at basically briefly but conversely corollary even fact formally generally hence in " +
-        "least more observation or other otherwise precisely put rule simply so sometimes stated still technically that " +
-        "the thus to translated words " +
+        "least more observation or other otherwise precisely put roughly rule say simply so sometimes speak speaking " +
+        "stated still strictly technically that the thus to translated words " +
         "ainsi au aussi autre autrement autres bref brièvement c corollaire d dire dit donc du en encore est et fait " +
-        "inversement mais moins mots même observation ou parfois plus précisément règle simplement soit traduit à"
+        "inversement mais moins mots même observation ou parfois parlant parler plus précisément règle " +
+        "simplement soit traduit à"
     ).split(" "),
 );
 const BLOCKS = "h1, h2, h3, h4, h5, h6, p, div, li, aside[data-callout]";
@@ -46,7 +47,7 @@ Give one answer to every id:
 - {"title": "...", "source": "deduced"} when the book gives no name. Write a title of 2 to 5 words that tells what the callout is about in its context: the subject, the role of the statement in the argument, or the person who says it. Write it in the language of the callout. Use plain words, not a joke. Do not invent a law or a theorem. Do not copy a part of the callout.
 - null only when a title would bring nothing to the reader. This is rare: the texts around the callout almost always tell its subject.
 
-Words that only introduce a callout are not names, such as "Alternatively", "More technically stated", "Or at least", "In fact", "More briefly", "Corollary", "Rule" or "Alternative Formulations". In this case, deduce a title. Do not use the title of the section as a title. Two different callouts must not have the same deduced title.
+Words that only introduce a callout are not names, such as "Alternatively", "More technically stated", "Or at least", "In fact", "More briefly", "To speak precisely", "Corollary", "Rule" or "Alternative Formulations". In this case, deduce a title. Do not use the title of the section as a title. Two different callouts must not have the same deduced title.
 
 Return JSON only: {"titles": {"1": {"title": "Primal Scenario", "source": "quoted"}, "2": null}}.`;
 

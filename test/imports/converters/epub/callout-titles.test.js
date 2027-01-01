@@ -148,3 +148,12 @@ test("keeps a name that has a word of introduction", async () => {
 
     includes(text, "> [!ENCADRÉ] Règle du chat\n");
 });
+
+test("refuses a longer introduction", async () => {
+    const { text } = await convertPage('<p>To speak precisely:</p><p class="c">IL DORT</p>', {
+        "IL DORT": { title: "To speak precisely", source: "quoted" },
+        "IL DORT (refused)": { title: "Le repos du chat", source: "deduced" },
+    });
+
+    includes(text, "> [!ENCADRÉ|déduit] Le repos du chat\n");
+});

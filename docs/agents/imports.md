@@ -542,7 +542,7 @@ role, the code asks once more for these blocks. After a second incomplete answer
 - `style_conflicts` lists the styles whose blocks have several roles.
 
 `converters/epub/callout-titles.js` then gives a title to each callout, with the prompt
-`epub-callout-titles-v2` and at most 30 callouts in one request. The model reads the
+`epub-callout-titles-v3` and at most 30 callouts in one request. The model reads the
 callout, the heading above it and the texts around it. The code also adds `names`: the
 labels that stand above the same statement in other places of the book. A label above
 different statements, such as "Corollary:", is not a name. A label that only has words of
