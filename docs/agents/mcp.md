@@ -327,7 +327,7 @@ the reader role and one or two fixed queries; it never accepts SQL.
 The response is raw Markdown. A blockquote starts with `>`; a final paragraph
 starting with `— ` names the quoted person, not the document author. A blockquote
 whose first line starts with `[!TYPE]` is a callout from the document, not a
-quotation. Its first line is an HTML comment:
+quotation. In `[!TYPE|déduit] Title`, a model wrote the title. Its first line is an HTML comment:
 `<!-- readDocument nanoid=... offset=0 next_offset=50000 total_chars=639526 container=false url=https://.../documents/.../ -->`.
 The header also carries `video_duration_seconds=819` when the document has a
 video source. The `url` field is present when the public origin is known. When

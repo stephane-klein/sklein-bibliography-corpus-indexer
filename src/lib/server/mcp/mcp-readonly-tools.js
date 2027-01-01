@@ -84,7 +84,8 @@ words, not the document author's own speech. Attribute it to quote_attribution
 when that field is not null; do not present the quotation as the document
 author's claim. In Markdown, lines starting with > form a blockquote and a final
 paragraph starting with — names the quoted person. A blockquote whose first line
-starts with [!TYPE] is a callout from the document, not a quotation.
+starts with [!TYPE] is a callout from the document, not a quotation. In
+[!TYPE|déduit] Title, a model wrote the title: do not attribute it to the author.
 
 Citation: a semanticSearch result carries an absolute url that opens the cited
 passage on the site, anchored at its chunk. A readDocument header carries the url

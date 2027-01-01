@@ -347,3 +347,10 @@ test("anchors a callout chunk on its container", () => {
     assert.match(html, /data-chunk-start="4"/);
     assert.match(html, /href="#chunk-4"/);
 });
+
+test("marks a callout title that a model deduced", () => {
+    const html = renderMarkdown("> [!ENCADRÉ|déduit] The Problem\n>\n> Texte.\n\n> [!ENCADRÉ|déduit]\n>\n> Seul.\n");
+
+    assert.match(html, /<p class="callout-title" data-deduced-title>The Problem<\/p>/);
+    assert.match(html, /<p class="callout-title">Encadré<\/p>/);
+});

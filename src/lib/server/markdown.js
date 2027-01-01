@@ -11,7 +11,8 @@ const DEFAULT_PARAGRAPH_ANCHOR_LABEL = "Copy the link to this paragraph";
 const DEFAULT_HEADING_ANCHOR_LABEL = "Copy the link to this section";
 const DEFAULT_TIMECODE_LABEL = (time) => `Open the video at ${time}`;
 
-const CALLOUT_MARKER = /^\[!([A-Za-zÀ-ÿ]+)\](?:[ \t]+([^\n]*))?[ \t]*(?:\n|$)/u;
+// "|déduit" tells that a model wrote the title. The author did not.
+const CALLOUT_MARKER = /^\[!([A-Za-zÀ-ÿ]+)(\|déduit)?\](?:[ \t]+([^\n]*))?[ \t]*(?:\n|$)/u;
 const CALLOUT_TYPES = new Map([
     ["note", { type: "note", title: "Note" }],
     ["tip", { type: "tip", title: "Tip" }],
@@ -58,7 +59,7 @@ md.renderer.rules.callout_open = (tokens, idx, _options, _env, self) => {
 
     return (
         `<aside class="callout callout-${callout.type}" data-callout="${callout.type}"${attrs}>\n` +
-        `<p class="callout-title">${md.utils.escapeHtml(callout.title)}</p>\n`
+        `<p class="callout-title"${callout.isDeduced ? " data-deduced-title" : ""}>${md.utils.escapeHtml(callout.title)}</p>\n`
     );
 };
 
@@ -163,6 +164,7 @@ function findBlockquoteClose(tokens, start) {
 // > [!ENCADRÉ]
 // > body
 //
+// A title can follow the marker. "[!ENCADRÉ|déduit] Title" marks a title that a model wrote.
 // The marker paragraph becomes the callout title and the remaining block stays
 // ordinary Markdown content.
 function transformCallouts(tokens, env) {
@@ -190,12 +192,14 @@ function transformCallouts(tokens, env) {
         const closeIndex = findBlockquoteClose(tokens, index);
         if (closeIndex < 0) continue;
 
-        const title = match[2]?.trim() || callout.title;
+        const ownTitle = match[3]?.trim();
+        const title = ownTitle || callout.title;
+        const isDeduced = Boolean(match[2] && ownTitle);
         const rest = inline.content.slice(match[0].length).replace(/^\n/, "");
 
         tokens[index].type = "callout_open";
         tokens[index].tag = "aside";
-        tokens[index].meta = { ...(tokens[index].meta ?? {}), callout: { ...callout, title } };
+        tokens[index].meta = { ...(tokens[index].meta ?? {}), callout: { ...callout, title, isDeduced } };
         tokens[closeIndex].type = "callout_close";
         tokens[closeIndex].tag = "aside";
 

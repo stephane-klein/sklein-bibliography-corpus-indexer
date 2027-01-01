@@ -46,3 +46,10 @@ test("does not mark a callout as a quotation", () => {
     assert.equal("quote_attribution" in chunks[0], false);
     assert.equal(chunks[1].quote_kind, undefined);
 });
+
+test("does not mark a callout with a deduced title as a quotation", () => {
+    const [chunk] = chunkMarkdown("> [!ENCADRÉ|déduit] Le problème\n>\n> Un encadré.\n", "Titre");
+
+    assert.equal(chunk.quote_kind, undefined);
+    assert.match(chunk.text, /\|déduit\] Le problème/u);
+});

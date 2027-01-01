@@ -1,8 +1,9 @@
 <script>
     import { enhance } from "$app/forms";
-    import { onMount } from "svelte";
+    import { mount, onMount, unmount } from "svelte";
     import { afterNavigate, goto } from "$app/navigation";
     import { navigating } from "$app/state";
+    import HelpTip from "#lib/client/HelpTip.svelte";
     import { m } from "#lib/paraglide/messages.js";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { chunkIndexFromHash, chunkRangeContains } from "#lib/shared/document-anchor.js";
@@ -17,6 +18,26 @@
     let activeAnchor = null;
     let highlightTimer = null;
     const copiedTimers = new WeakMap();
+
+    // The text of the document is ready-made HTML, so the help tips are added after it.
+    $effect(() => {
+        if (!articleElement || !data.contentHtml) return;
+
+        const tips = Array.from(articleElement.querySelectorAll("[data-deduced-title]"), (target, index) =>
+            mount(HelpTip, {
+                target,
+                props: {
+                    id: `deduced-title-${index}`,
+                    label: m.document_deduced_title_help_label(),
+                    text: m.document_deduced_title_help(),
+                },
+            }),
+        );
+
+        return () => {
+            for (const tip of tips) unmount(tip);
+        };
+    });
 
     function prefersReducedMotion() {
         return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;

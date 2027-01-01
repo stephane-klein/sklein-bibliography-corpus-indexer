@@ -440,7 +440,9 @@ blockquote:
 ```
 
 The renderer supports `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` and
-`ENCADRÉ`. A title can follow the marker on the same line. An unknown marker
+`ENCADRÉ`. A title can follow the marker on the same line. The marker
+`[!ENCADRÉ|déduit] Title` tells that a model wrote this title. The document page shows
+a small `?` next to it, and the chunks keep the marker. An unknown marker
 stays a normal blockquote. The renderer emits an `<aside class="callout">`
 block with a title paragraph. Callouts do not receive `quote_kind` or
 `quote_attribution`. The PDF converter writes them for the boxes that the model marks on a page.

@@ -205,6 +205,8 @@
   "documents_detail_source_label": "URL source",
   "documents_detail_sources_label": "Documents sources",
   "documents_detail_derivative_label": "Dérivé",
+  "document_deduced_title_help": "Ce titre n'est pas dans le livre. Un modèle l'a déduit du contexte.",
+  "document_deduced_title_help_label": "Afficher l'aide sur ce titre",
   "documents_detail_content": "Contenu",
   "documents_detail_markdown": "Markdown",
   "documents_detail_markdown_hint": "Ouvrir ce document au format Markdown",

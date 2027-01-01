@@ -150,6 +150,14 @@
     color: #475569;
 }
 
+/* The help tip of a deduced title does not take the capitals of the title. */
+.markdown-prose .callout-title .help-tip {
+    margin-left: 0.35em;
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
 .markdown-prose .callout > p:last-child {
     margin-bottom: 0;
 }

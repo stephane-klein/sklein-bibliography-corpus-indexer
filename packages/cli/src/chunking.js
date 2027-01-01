@@ -11,7 +11,7 @@ const SENTENCE_SEGMENTER = new Intl.Segmenter("fr", { granularity: "sentence" })
 // available to the page and the MCP without parsing the text again.
 const LEADING_TIMECODE = /^\s*\[((?:\d{1,3}:)?[0-5]?\d:[0-5]\d)\]\s*/u;
 const QUOTE_LINE = /^\s{0,3}>\s?/;
-const CALLOUT_LINE = /^\s{0,3}>\s?\[![A-Za-zÀ-ÿ]+\](?:\s|$)/u;
+const CALLOUT_LINE = /^\s{0,3}>\s?\[![A-Za-zÀ-ÿ]+(?:\|déduit)?\](?:\s|$)/u;
 const QUOTE_ATTRIBUTION = /^—\s+(.+)$/u;
 const EMPHASIS_ONLY_PARAGRAPH = /^(?:_[^_\n]+_|\*[^*\n]+\*)$/u;
 
