@@ -75,6 +75,8 @@ const DEFAULT_STYLE = Object.freeze({
     fontWeight: 400,
     textAlign: "left",
     textIndent: 0,
+    letterSpacing: 0,
+    textTransform: "none",
     pageBreakAfter: "auto",
     pageBreakBefore: "auto",
     hasBox: false,
@@ -948,6 +950,16 @@ const collectDeclarations = (element, rules) => {
     );
 };
 
+// A browser gives these styles to the tags when the book has no rule for them.
+const TAG_FONT_STYLES = new Map([
+    ["EM", "italic"],
+    ["I", "italic"],
+]);
+const TAG_FONT_WEIGHTS = new Map([
+    ["B", 700],
+    ["STRONG", 700],
+]);
+
 const defaultDisplay = (nodeName) => (BLOCK_TAGS.has(nodeName) ? "block" : "inline");
 
 export function createStyleEngine(cssTexts = []) {
@@ -974,16 +986,19 @@ export function createStyleEngine(cssTexts = []) {
             : parentStyle.fontSize;
         const fontStyle = raw.has("font-style")
             ? parseFontStyle(raw.get("font-style"), parentStyle.fontStyle)
-            : parentStyle.fontStyle;
+            : (TAG_FONT_STYLES.get(nodeName) ?? parentStyle.fontStyle);
         const fontWeight = raw.has("font-weight")
             ? parseFontWeight(raw.get("font-weight"), parentStyle.fontWeight)
-            : parentStyle.fontWeight;
+            : (TAG_FONT_WEIGHTS.get(nodeName) ?? parentStyle.fontWeight);
         const textAlign = raw.has("text-align")
             ? normalizeTextAlign(raw.get("text-align"), parentStyle.textAlign)
             : parentStyle.textAlign;
         const textIndent = raw.has("text-indent")
             ? parseLength(raw.get("text-indent"), fontSize)
             : parentStyle.textIndent;
+        const letterSpacing = raw.has("letter-spacing")
+            ? inheritOrLength(raw.get("letter-spacing"), fontSize, parentStyle.letterSpacing)
+            : parentStyle.letterSpacing;
         const display = raw.get("display")?.toLowerCase() ?? defaultDisplay(nodeName);
         const hasBox = hasBoxDecoration(raw);
 
@@ -1018,6 +1033,8 @@ export function createStyleEngine(cssTexts = []) {
             fontWeight,
             textAlign,
             textIndent,
+            letterSpacing,
+            textTransform: (raw.get("text-transform") ?? parentStyle.textTransform).toLowerCase(),
             pageBreakAfter: (raw.get("page-break-after") ?? raw.get("break-after") ?? "auto").toLowerCase(),
             pageBreakBefore: (raw.get("page-break-before") ?? raw.get("break-before") ?? "auto").toLowerCase(),
             hasBox,

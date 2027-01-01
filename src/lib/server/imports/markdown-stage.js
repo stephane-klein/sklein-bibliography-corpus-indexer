@@ -13,7 +13,7 @@ import { limitMarkdownFiles } from "./import-limits.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
 
-const MARKDOWN_CODE_VERSION = "17";
+const MARKDOWN_CODE_VERSION = "18";
 const TOC_NAME = "toc.yaml";
 const REPORT_NAME = "report.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";

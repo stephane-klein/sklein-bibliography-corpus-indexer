@@ -1,4 +1,4 @@
-const BULLET_MARKER = /^\s*[•●▪◦‣∙]\s+/u;
+const BULLET_MARKER = /^\s*[•●▪◦‣∙]\s*/u;
 
 const isTextNode = (node) => node.nodeType === 3;
 
@@ -21,13 +21,13 @@ const bulletTextNodeOf = (paragraph) => {
 
 const isBulletParagraph = (node) => node.nodeType === 1 && node.nodeName === "P" && bulletTextNodeOf(node) !== null;
 
-function bulletRuns(parent) {
+function bulletRuns(parent, isExcluded) {
     const nodes = Array.from(parent.childNodes ?? []).filter((node) => !isWhitespaceText(node));
     const runs = [];
     let currentRun = [];
 
     for (const node of nodes) {
-        if (isBulletParagraph(node)) {
+        if (isBulletParagraph(node) && !isExcluded(node)) {
             currentRun = [...currentRun, node];
             continue;
         }
@@ -80,17 +80,18 @@ function replaceRunWithList(parent, run) {
 // Some EPUBs encode bullet lists as consecutive paragraphs whose text starts
 // with a bullet glyph, for example "• item". Markdown has no such list marker,
 // so the paragraphs would stay separate paragraphs. Turn this run into a real
-// list before Turndown converts the DOM, while skipping semantic lists.
-export function convertBulletParagraphsToLists(root) {
+// list before Turndown converts the DOM, while skipping semantic lists. isExcluded(node)
+// keeps the paragraphs of the notes, which another step removes.
+export function convertBulletParagraphsToLists(root, isExcluded = () => false) {
     if (!root || root.nodeName === "UL" || root.nodeName === "OL") {
         return;
     }
 
     for (const child of Array.from(root.children ?? [])) {
-        convertBulletParagraphsToLists(child);
+        convertBulletParagraphsToLists(child, isExcluded);
     }
 
-    for (const run of bulletRuns(root)) {
+    for (const run of bulletRuns(root, isExcluded)) {
         replaceRunWithList(root, run);
     }
 }

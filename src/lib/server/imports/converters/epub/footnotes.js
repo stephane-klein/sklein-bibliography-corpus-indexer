@@ -92,7 +92,7 @@ const followingSiblings = (node) => {
     let sibling = node.nextSibling;
     while (sibling) {
         if (sibling.nodeType === 1) parts.push(sibling.outerHTML);
-        else if (sibling.nodeType === 3 && sibling.textContent.trim()) parts.push(escapeText(sibling.textContent));
+        else if (sibling.nodeType === 3) parts.push(escapeText(sibling.textContent));
         sibling = sibling.nextSibling;
     }
     return parts.join("");

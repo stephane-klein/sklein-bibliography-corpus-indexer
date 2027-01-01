@@ -458,6 +458,13 @@ The converter is in `converters/epub/`. `convert.js` runs these steps:
 - The converter removes the cover, the title pages, the printed table of contents
   and the empty lists of notes. `report.json` lists each removed section with its
   number of words.
+- `repair-text.js` writes in the HTML the italic and the bold that only the style
+  sheet gives. In a book made from a PDF file, a space can also be missing. The
+  last letter of the word then has a wide `letter-spacing`. The code adds these
+  spaces, and `added_spaces` in `report.json` counts them. The comparison of the
+  words cannot see a lost space, because both sides have the same joined words.
+- `bullet-lists.js` changes the paragraphs that start with a bullet into a list,
+  before the analysis of the styles.
 - It compares the words of the EPUB with the words of the sections.
   `report.json` lists the lost and the added words.
 

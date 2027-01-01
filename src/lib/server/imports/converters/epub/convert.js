@@ -17,6 +17,7 @@ import { collectFootnotes, createFootnoteTracker, footnoteRemover } from "./foot
 import { bodyOf, plainText } from "./html.js";
 import { htmlToMarkdown } from "./html-to-markdown.js";
 import { linkPlainNotes } from "./plain-notes.js";
+import { repairText } from "./repair-text.js";
 import { findRoles } from "./roles.js";
 import { stripLeadingTitle, stripRepeatedTitle } from "./sections.js";
 import { openEpub } from "./source.js";
@@ -188,10 +189,13 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         removed_sections: [],
         linked_plain_notes: 0,
         unlinked_notes: 0,
+        added_spaces: 0,
         role_errors: [],
         cost_usd: 0,
     };
-    const documents = linkPlainNotes(book.documents, report).map(cleanDocument);
+    const cleaned = linkPlainNotes(book.documents, report).map(cleanDocument);
+    const styleEngine = createStyleEngine(collectCssTexts(book, cleaned));
+    const documents = repairText(cleaned, styleEngine, report);
     const forms = wordForms(documents.map(readParagraphs));
     // Each part of "Chapter I - The title" starts with a capital.
     const styleTitle = (title) =>
@@ -207,7 +211,6 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
     }
 
     // 1. The style sheet gives the role of the paragraphs.
-    const styleEngine = createStyleEngine(collectCssTexts(book, documents));
     const { references, removals } = collectFootnotes({ documents });
     const removerOf = footnoteRemover(removals);
     const state = createStructureState();
@@ -220,6 +223,8 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
             section.node.title,
         ).html;
         section.root = parseHtmlRoot(section.text);
+        // A list is not a quotation, so this runs before the analysis of the styles.
+        convertBulletParagraphsToLists(section.root, section.isNote);
     }
 
     const baseline = computeBaseline(
@@ -264,7 +269,6 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
         const titleCalls = callsInTitle(section, tracker);
 
         finalizeSectionStructure({ root, roles, styleEngine, baseline, diagnostics: state.diagnostics });
-        convertBulletParagraphsToLists(root);
 
         const body = htmlToMarkdown(root, {
             headingLevel: createHeadingLevel(section.text, depth, depthByAnchor),
