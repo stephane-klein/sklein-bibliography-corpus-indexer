@@ -169,3 +169,25 @@ test("a label above a title does not move the next titles", async () => {
         assert.match(text, new RegExp(`^${heading}$`, "mu"));
     }
 });
+
+test("does not make a callout of a note that stays in the text", async () => {
+    const { text } = await convertPage('<p class="c"><a href="#absent">[b.]</a> Une note.</p>', {
+        "[b.] Une note.": "callout",
+    });
+
+    includes(text, "Une note.");
+    excludes(text, "ENCADRÉ");
+});
+
+test("removes the notes of each document of a section", async () => {
+    const { texts } = await convert(
+        {
+            "a.xhtml": `<h1>Chapitre</h1><p>Texte<a id="c1" href="b.xhtml#n1">1</a>.</p>${long}`,
+            "b.xhtml": '<p><a id="n1" href="a.xhtml#c1">1</a> Une note unique.</p>',
+        },
+        [["Chapitre", "a.xhtml"]],
+    );
+
+    includes(texts[0], "[^1]: Une note unique.");
+    assert.equal(texts[0].split("Une note unique.").length, 2);
+});

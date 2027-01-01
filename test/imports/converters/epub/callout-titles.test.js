@@ -29,7 +29,12 @@ async function convertPage(html, answers) {
 
             return {
                 data: answers && {
-                    titles: Object.fromEntries(user.callouts.map(({ id, text }) => [id, answers[text] ?? null])),
+                    titles: Object.fromEntries(
+                        user.callouts.map(({ id, text, refused }) => [
+                            id,
+                            (refused && answers[`${text} (refused)`]) ?? answers[text] ?? null,
+                        ]),
+                    ),
                 },
                 cost: 0.001,
             };
@@ -125,4 +130,21 @@ test("does not mark a name that stands in the texts", async () => {
     });
 
     includes(text, "> [!ENCADRÉ] Loi du chat\n");
+});
+
+test("asks again for a title that only introduces the callout", async () => {
+    const { text } = await convertPage('<p>Ou du moins :</p><p class="c">IL DORT</p>', {
+        "IL DORT": { title: "Ou du moins", source: "quoted" },
+        "IL DORT (refused)": { title: "Le repos du chat", source: "deduced" },
+    });
+
+    includes(text, "> [!ENCADRÉ|déduit] Le repos du chat\n");
+});
+
+test("keeps a name that has a word of introduction", async () => {
+    const { text } = await convertPage('<p>Règle du chat :</p><p class="c">IL DORT</p>', {
+        "IL DORT": { title: "Règle du chat", source: "quoted" },
+    });
+
+    includes(text, "> [!ENCADRÉ] Règle du chat\n");
 });

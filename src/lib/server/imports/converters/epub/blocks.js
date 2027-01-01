@@ -17,6 +17,7 @@ const MAX_HEADING_LENGTH = 200;
 const MAX_TEXT_LENGTH = 240;
 // A lower-case Roman number is a page number. "I" alone can be the title of a part.
 const PAGE_NUMBER_RE = /^[\s\-–—[(]*(?:\d{1,4}|[ivxlc]{1,8})[\s\-–—\])]*$/u;
+const NOTE_MARK_RE = /^[\s[(]*(?:[\p{L}\d]{1,4}|\*+|†)[\s.\])]*$/u;
 const BOLD_WEIGHT = 600;
 const MAX_EXAMPLES = 5;
 
@@ -148,11 +149,21 @@ const headingKey = ({ style }) =>
         .filter((part) => !part.endsWith("italic"))
         .join(", ");
 
+// A note of the book starts with a link to its call, such as "[b.]".
+function startsWithNoteLink(element) {
+    const first = textNodesOf(element).find((node) => node.textContent.trim() !== "");
+
+    return (
+        ancestorsOf(first?.parentNode).some((node) => node.nodeName === "A" && node.hasAttribute("href")) &&
+        NOTE_MARK_RE.test(first.textContent)
+    );
+}
+
 // The code refuses a role that the text of the block contradicts.
 function checkRole(block, role) {
     if (role === "page_number") return PAGE_NUMBER_RE.test(textOf(block.element)) ? role : "normal";
     // A callout is set apart by the layout. A paragraph that looks like the others is not one.
-    if (role === "callout") return block.style ? role : "normal";
+    if (role === "callout") return block.style && !startsWithNoteLink(block.element) ? role : "normal";
     if (role === "attribution") return block.element.nodeName === "P" ? role : "normal";
     if (headingLevelOf(role) > 0 || role === "pre_title") {
         return textOf(block.element).length <= MAX_HEADING_LENGTH ? role : "normal";

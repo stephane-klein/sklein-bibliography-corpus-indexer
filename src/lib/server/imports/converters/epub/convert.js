@@ -223,8 +223,10 @@ export async function convertEpub(bytes, { fileName, llm = null, cache = noCache
     const state = createStructureState();
 
     for (const section of sections) {
-        const [href] = section.node.href.split("#");
-        section.isNote = removerOf(href);
+        // A section can have several documents, and the notes are often in the last one.
+        const removers = section.hrefs.map((href) => removerOf(href)).filter(Boolean);
+
+        section.isNote = (element) => removers.some((isNoteOf) => isNoteOf(element));
         section.text = stripRepeatedTitle(
             stripLeadingTitle(bodyOf(section.html), section.node.title),
             section.node.title,

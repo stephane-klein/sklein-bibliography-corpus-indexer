@@ -4,7 +4,7 @@
 
 import { askBatches } from "./ask-batches.js";
 
-export const TITLES_PROMPT_VERSION = "epub-callout-titles-v1";
+export const TITLES_PROMPT_VERSION = "epub-callout-titles-v2";
 
 const BATCH_SIZE = 30;
 const MAX_TOKENS = 4000;
@@ -18,6 +18,17 @@ const SAME_STATEMENT = 0.6;
 const REPEATED_TITLE = 0.6;
 // A title of this length that stands as it is in the callout repeats it too.
 const MIN_COPIED_WORDS = 3;
+// A label made only of these words introduces a callout, such as "Or at least:". It is not a
+// name. The list has English and French words.
+const INTRODUCTION_WORDS = new Set(
+    (
+        "a also alternatively and as at basically briefly but conversely corollary even fact formally generally hence in " +
+        "least more observation or other otherwise precisely put rule simply so sometimes stated still technically that " +
+        "the thus to translated words " +
+        "ainsi au aussi autre autrement autres bref brièvement c corollaire d dire dit donc du en encore est et fait " +
+        "inversement mais moins mots même observation ou parfois plus précisément règle simplement soit traduit à"
+    ).split(" "),
+);
 const BLOCKS = "h1, h2, h3, h4, h5, h6, p, div, li, aside[data-callout]";
 const INNER_BLOCKS = "h1, h2, h3, h4, h5, h6, p, div, li, table";
 
@@ -28,13 +39,14 @@ For each callout:
 - "section" is the heading above it.
 - "before" and "after" are the texts around it.
 - "names" are labels that the book puts above the same statement in other places.
+- "refused" is a title that was refused, because it only introduces or repeats the callout. In this case, deduce another title.
 
 Give one answer to every id:
 - {"title": "...", "source": "quoted"} when "before", "after" or "names" gives a proper name to this statement, such as "Primal Scenario" or "Law of Inertia". Copy the name exactly, without the words around it. Check that the name is the name of this callout, and not of the callout before or after it.
 - {"title": "...", "source": "deduced"} when the book gives no name. Write a title of 2 to 5 words that tells what the callout is about in its context: the subject, the role of the statement in the argument, or the person who says it. Write it in the language of the callout. Use plain words, not a joke. Do not invent a law or a theorem. Do not copy a part of the callout.
 - null only when a title would bring nothing to the reader. This is rare: the texts around the callout almost always tell its subject.
 
-Words that only introduce a callout are not names, such as "Alternatively", "More technically stated", "Corollary", "Rule" or "Alternative Formulations". In this case, deduce a title. Do not use the title of the section as a title. Two different callouts must not have the same deduced title.
+Words that only introduce a callout are not names, such as "Alternatively", "More technically stated", "Or at least", "In fact", "More briefly", "Corollary", "Rule" or "Alternative Formulations". In this case, deduce a title. Do not use the title of the section as a title. Two different callouts must not have the same deduced title.
 
 Return JSON only: {"titles": {"1": {"title": "Primal Scenario", "source": "quoted"}, "2": null}}.`;
 
@@ -49,6 +61,7 @@ const aroundText = (element) =>
         : "";
 const wordsOf = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 const plain = (text) => wordsOf(text).join(" ");
+const isIntroduction = (text) => wordsOf(text).every((word) => INTRODUCTION_WORDS.has(word));
 
 function similarity(first, second) {
     const [a, b] = [new Set(first), new Set(second)];
@@ -97,7 +110,7 @@ const labelOf = ({ before, canHaveLabel }) =>
 function addNames(callouts) {
     const labelled = callouts
         .map((callout) => ({ callout, label: labelOf(callout), words: wordsOf(callout.text) }))
-        .filter(({ label }) => label);
+        .filter(({ label }) => label && !isIntroduction(label));
     const isSame = (first, second) => similarity(first.words, second.words) >= SAME_STATEMENT;
     const generic = new Set(
         [...Map.groupBy(labelled, ({ label }) => plain(label))]
@@ -152,6 +165,7 @@ function checkTitle(answer, { text, before, after, names, generic }) {
     const repeated = words.filter((word) => own.has(word)).length;
 
     if (words.length === 0 || title.length > MAX_TITLE_LENGTH || generic.has(plain(title))) return null;
+    if (isIntroduction(title)) return null;
     if (repeated === words.length && repeated >= REPEATED_TITLE * own.size) return null;
     if (words.length >= MIN_COPIED_WORDS && ` ${plain(text)} `.includes(` ${plain(title)} `)) return null;
 
@@ -161,6 +175,34 @@ function checkTitle(answer, { text, before, after, names, generic }) {
     const isQuoted = isInPlaces && (answer.source === "quoted" || words.length > 1);
 
     return { title, isDeduced: !isQuoted };
+}
+
+const titlesOf = (data) => (data?.titles !== null && typeof data?.titles === "object" ? data.titles : null);
+
+// Asks once, then asks once more for the callouts whose title is refused.
+async function askTitles({ callouts, request }, { title, llm }) {
+    const ask = (items) =>
+        llm.askJson({
+            system: SYSTEM_PROMPT,
+            user: { book_title: title, callouts: items },
+            maxTokens: MAX_TOKENS,
+        });
+    const first = await ask(request.callouts);
+    const titles = titlesOf(first.data);
+
+    if (!titles) return { titles, cost: first.cost };
+
+    const refused = request.callouts
+        .filter(({ id }) => titles[id]?.title && !checkTitle(titles[id], callouts.get(id)))
+        .map((item) => ({ ...item, refused: titles[item.id].title }));
+
+    if (refused.length === 0) return { titles, cost: first.cost };
+
+    llm.checkBudget();
+
+    const second = await ask(refused);
+
+    return { titles: { ...titles, ...titlesOf(second.data) }, cost: first.cost + second.cost };
 }
 
 // Writes the titles on the callouts of the sections. report.callout_titles lists them.
@@ -174,19 +216,13 @@ export async function addCalloutTitles(sections, { title, llm, cache, onProgress
     const answers = await askBatches(batches, {
         directory: "callout-titles",
         promptVersion: TITLES_PROMPT_VERSION,
-        ask: async ({ request }) => {
-            const { data, cost } = await llm.askJson({
-                system: SYSTEM_PROMPT,
-                user: { book_title: title, ...request },
-                maxTokens: MAX_TOKENS,
-            });
-            const titles = data?.titles;
-            const isUsable = titles !== null && typeof titles === "object";
+        ask: async (batch) => {
+            const { titles, cost } = await askTitles(batch, { title, llm });
 
             return {
-                answer: { titles: isUsable ? titles : {} },
+                answer: { titles: titles ?? {} },
                 cost,
-                error: isUsable ? null : `no usable titles for ${request.callouts.length} callouts`,
+                error: titles ? null : `no usable titles for ${batch.callouts.size} callouts`,
             };
         },
         onAnswer: ({ callouts }) => {

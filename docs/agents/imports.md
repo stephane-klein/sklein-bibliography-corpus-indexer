@@ -535,21 +535,23 @@ role, the code asks once more for these blocks. After a second incomplete answer
 - It removes a `page_number` only when the block is a lone number.
   `removed_page_numbers` in `report.json` lists them.
 - It writes neighbour callouts in one `[!ENCADRÉ]` callout. It refuses a callout that
-  looks like an ordinary paragraph.
+  looks like an ordinary paragraph, or that starts with the link of a note.
 - It changes neighbour list items into one list.
 - It gives the same level to the titles with the same style. The italic and the class
   name do not count. The level starts below the last heading tag.
 - `style_conflicts` lists the styles whose blocks have several roles.
 
 `converters/epub/callout-titles.js` then gives a title to each callout, with the prompt
-`epub-callout-titles-v1` and at most 30 callouts in one request. The model reads the
+`epub-callout-titles-v2` and at most 30 callouts in one request. The model reads the
 callout, the heading above it and the texts around it. The code also adds `names`: the
 labels that stand above the same statement in other places of the book. A label above
-different statements, such as "Corollary:", is not a name.
+different statements, such as "Corollary:", is not a name. A label that only has words of
+`INTRODUCTION_WORDS`, such as "Or at least:", is not a name either.
 
 The code checks each title. A title that stands in these texts is a title of the book.
 Another title gets the marker `[!ENCADRÉ|déduit]`. The code refuses a title that only
-repeats the callout, and the callout then has no title. `callout_titles` in `report.json`
+repeats or introduces the callout, and asks the model once more for it. After a second
+refusal, the callout has no title. `callout_titles` in `report.json`
 lists the titles. The label stays in the text, also when it becomes a title.
 
 Each answer is stored under `cache/<source-sha256>/llm/roles/` or

@@ -32,25 +32,33 @@ function placeEntries(entries, documents, report) {
     return places;
 }
 
-// Returns { sections, front }. front is the text before the first entry, such as a cover.
+// Returns { sections, front }. hrefs lists the documents of a section. front is the text before the first entry, such as a cover.
 function cut(places, documents, isSplit) {
     const sections = [];
     let front = "";
-    const append = (html) => {
+    const append = (html, href) => {
         if (!hasContent(html)) return;
-        if (sections.length > 0) sections.at(-1).html += html;
-        else front += html;
+
+        const section = sections.at(-1);
+
+        if (!section) {
+            front += html;
+            return;
+        }
+
+        section.html += html;
+        if (!section.hrefs.includes(href)) section.hrefs.push(href);
     };
 
-    documents.forEach(({ html }, index) => {
+    documents.forEach(({ href, html }, index) => {
         const marks = places[index];
-        append(bodyOf(html.slice(0, marks[0]?.start ?? html.length)));
+        append(bodyOf(html.slice(0, marks[0]?.start ?? html.length)), href);
 
         marks.forEach(({ node, depth, start }, position) => {
             const text = html.slice(start, marks[position + 1]?.start ?? html.length);
 
-            if (isSplit(node)) sections.push({ node, depth, html: text });
-            else append(text);
+            if (isSplit(node)) sections.push({ node, depth, html: text, hrefs: [href] });
+            else append(text, href);
         });
     });
 
