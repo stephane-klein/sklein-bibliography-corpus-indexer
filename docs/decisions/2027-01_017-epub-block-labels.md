@@ -43,7 +43,7 @@ depends on its text and on its neighbours, and a label cannot change a word.
 ### The code repairs the text, the model gives the roles
 
 The italic and some spaces of a book can exist only in its style sheet. Code writes
-them in the HTML before the model reads the blocks. The model never returns text.
+them in the HTML before the model reads the blocks. For the roles, the model never returns text.
 
 ### The tags of the book have priority
 
@@ -64,6 +64,19 @@ headings as context.
 
 They decide when there is no API key. They also decide for a group of blocks when
 the model gives two incomplete answers.
+
+### A title that the model writes is always marked
+
+The callouts get a title in a second request, after the roles. The model first looks
+for a name in the texts around the callout, and in the labels above the same statement
+in other places of the book. The code checks that the name stands in these texts.
+
+Without a name, the model deduces a title. This is the only text that the model writes.
+The Markdown marks it with `[!ENCADRÉ|déduit]`, so the reader, the search and the MCP
+tools do not take it for the words of the author.
+
+Trial of 2027-01-01 on 60 callouts of Systemantics: 31 titles come from the book, 28 are
+deduced and 1 callout has no title. Some deduced titles change from one run to another.
 
 ### Strengths and weaknesses of the chosen option
 

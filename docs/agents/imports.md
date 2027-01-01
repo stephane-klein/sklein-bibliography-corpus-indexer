@@ -541,7 +541,19 @@ role, the code asks once more for these blocks. After a second incomplete answer
   name do not count. The level starts below the last heading tag.
 - `style_conflicts` lists the styles whose blocks have several roles.
 
-Each answer is stored under `cache/<source-sha256>/llm/roles/`. An answer with the
+`converters/epub/callout-titles.js` then gives a title to each callout, with the prompt
+`epub-callout-titles-v1` and at most 30 callouts in one request. The model reads the
+callout, the heading above it and the texts around it. The code also adds `names`: the
+labels that stand above the same statement in other places of the book. A label above
+different statements, such as "Corollary:", is not a name.
+
+The code checks each title. A title that stands in these texts is a title of the book.
+Another title gets the marker `[!ENCADRÉ|déduit]`. The code refuses a title that only
+repeats the callout, and the callout then has no title. `callout_titles` in `report.json`
+lists the titles. The label stays in the text, also when it becomes a title.
+
+Each answer is stored under `cache/<source-sha256>/llm/roles/` or
+`cache/<source-sha256>/llm/callout-titles/`. An answer with the
 same request, prompt version and model makes no new call. Each new successful call
 records one `cost_entries` row with `origin = import`, `operation = epub_roles`, the
 import and stage ids and the `list_price` basis. The LLM configuration and the prompt
