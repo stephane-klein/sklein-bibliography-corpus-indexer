@@ -27,7 +27,7 @@ matchesAny(finding.secret, [
 || (
     matchesAny(attributes["path"], [`(?:^|/)test/`])
     && matchesAny(finding.secret, [
-        `^(?:correct horse battery staple|pa:ss:word|mot de passe|new-password|clear-password)$`,
+        `^(?:secret|correct horse battery staple|pa:ss:word|mot de passe|new-password|clear-password)$`,
     ])
 )
 '''
