@@ -21,6 +21,7 @@ test("plans the cost of an embedding call when output prices are absent", () => 
         pricePerMillionInputUsd: 0.06,
         pricePerMillionOutputUsd: null,
         pricePerMillionCachedInputUsd: null,
+        pricePerAudioMinuteUsd: null,
         missingPrice: false,
     });
 });
@@ -82,4 +83,24 @@ test("rejects invalid token counts and billing bases", () => {
     assert.throws(() => planCost({ inputTokens: -1 }), /non-negative integers/);
     assert.throws(() => planCost({ inputTokens: 1.5 }), /non-negative integers/);
     assert.throws(() => planCost({ billingBasis: "free" }), /list_price or batch/);
+});
+
+test("plans the cost of a transcription from the audio duration", () => {
+    const cost = planCost({ audioSeconds: 3957, price: { price_per_audio_minute_usd: 0.0035 } });
+
+    assert.equal(cost.amountUsd, 0.230825);
+    assert.equal(cost.pricePerAudioMinuteUsd, 0.0035);
+    assert.equal(cost.missingPrice, false);
+});
+
+test("returns a null amount when the audio price is missing", () => {
+    const cost = planCost({ audioSeconds: 60, price: { price_per_million_input_usd: 1 } });
+
+    assert.equal(cost.amountUsd, null);
+    assert.equal(cost.missingPrice, true);
+});
+
+test("rejects an invalid audio duration", () => {
+    assert.throws(() => planCost({ audioSeconds: -1 }), /non-negative number/);
+    assert.throws(() => planCost({ audioSeconds: Number.NaN }), /non-negative number/);
 });

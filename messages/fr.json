@@ -1378,6 +1378,7 @@
   "admin_costs_column_calls": "Appels",
   "admin_costs_column_amount": "Montant",
   "admin_costs_column_model": "Modèle",
+  "admin_costs_audio_duration": "Audio : {duration}",
   "admin_costs_column_tokens": "Tokens (entrée / sortie / en cache)",
   "admin_costs_column_import": "Import",
   "admin_costs_column_user": "Utilisateur",

@@ -8,11 +8,24 @@ import and user, and a paginated list of every ledger line. Amounts are in US
 dollars.
 
 The first worker start after a fresh migration enqueues a `pricing.refresh` job
-when `model_prices` has no fetched price row (`source <> 'manual'`). This fills
-the provider prices before the daily `03:30` schedule runs. The manual Voyage
+when `model_prices` has no fetched token price or no fetched audio price
+(`source <> 'manual'`). This fills the provider prices before the daily `03:30`
+schedule runs. The manual Voyage
 rows do not block this initial refresh. Prices are frozen on each `cost_entries`
 row when a call is recorded, so a price refresh does not change past entries
 whose amount is `NULL`.
+
+## Audio prices
+
+A transcription model is billed by the duration of the audio.
+`model_prices.price_per_audio_minute_usd` stores the price of one minute. The
+refresh reads it from LiteLLM (`input_cost_per_second`), only for the models with
+`mode = audio_transcription`. models.dev has no such price, so the merge keeps the
+LiteLLM value when both sources know the model.
+
+Pass `audioSeconds` to `recordCostEntry()`. The entry stores the duration in
+`audio_seconds` and the frozen price. Do not also pass tokens for a provider that
+bills only the duration. The amount is `NULL` when the audio price is missing.
 
 ## SQL function
 

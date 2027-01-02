@@ -5,6 +5,7 @@ const MODELS_DEV_URL = "https://models.dev/api.json";
 const LITELLM_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const FETCH_TIMEOUT_MS = 30_000;
 const PRICE_DECIMALS = 8;
+const AUDIO_PRICE_DECIMALS = 7;
 
 function roundPrice(value) {
     return Math.round(value * 10 ** PRICE_DECIMALS) / 10 ** PRICE_DECIMALS;
@@ -16,6 +17,14 @@ function pricePerMillion(value) {
 
 function pricePerMillionFromTokenPrice(value) {
     return pricePerMillion(typeof value === "number" ? value * 1_000_000 : null);
+}
+
+// LiteLLM rounds the price of one second, so 0.0035 USD per minute becomes 0.0034999980.
+// Seven decimals give the published price back.
+function pricePerMinuteFromSecondPrice(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? Number((value * 60).toFixed(AUDIO_PRICE_DECIMALS))
+        : null;
 }
 
 function normalizeProvider(value) {
@@ -34,9 +43,9 @@ function normalizeModel(value) {
     return model.length > 0 ? model : null;
 }
 
-function buildPriceRow({ provider, model, billingBasis, input, output, cached, source }) {
+function buildPriceRow({ provider, model, billingBasis, input, output, cached, audioMinute = null, source }) {
     if (!provider || !model) return null;
-    if (input === null && output === null && cached === null) return null;
+    if (input === null && output === null && cached === null && audioMinute === null) return null;
 
     return {
         provider,
@@ -45,6 +54,7 @@ function buildPriceRow({ provider, model, billingBasis, input, output, cached, s
         price_per_million_input_usd: input,
         price_per_million_output_usd: output,
         price_per_million_cached_input_usd: cached,
+        price_per_audio_minute_usd: audioMinute,
         source,
     };
 }
@@ -102,6 +112,11 @@ export function normalizeLiteLlm(data) {
                 input: pricePerMillionFromTokenPrice(entry.input_cost_per_token),
                 output: pricePerMillionFromTokenPrice(entry.output_cost_per_token),
                 cached: pricePerMillionFromTokenPrice(entry.cache_read_input_token_cost),
+                // Other modes use a price per second for video or for server time.
+                audioMinute:
+                    entry.mode === "audio_transcription"
+                        ? pricePerMinuteFromSecondPrice(entry.input_cost_per_second)
+                        : null,
                 source: "litellm",
             }),
             buildPriceRow({
@@ -119,16 +134,22 @@ export function normalizeLiteLlm(data) {
 
 // models.dev wins over LiteLLM when both publish a price for the same model
 // and billing basis. Manual rows live only in the database and are protected
-// by the upsert statement.
+// by the upsert statement. models.dev has no price per minute of audio, so the
+// LiteLLM audio price stays.
 export function mergePriceRows(modelsDevRows, litellmRows) {
-    const rowsByKey = new Map(
-        [...litellmRows, ...modelsDevRows].map((row) => [
-            `${row.provider}\u0000${row.model}\u0000${row.billing_basis}`,
-            row,
+    const keyOf = (row) => `${row.provider}\u0000${row.model}\u0000${row.billing_basis}`;
+    const litellmByKey = new Map(litellmRows.map((row) => [keyOf(row), row]));
+    const modelsDevByKey = new Map(
+        modelsDevRows.map((row) => [
+            keyOf(row),
+            {
+                ...row,
+                price_per_audio_minute_usd: litellmByKey.get(keyOf(row))?.price_per_audio_minute_usd ?? null,
+            },
         ]),
     );
 
-    return [...rowsByKey.values()];
+    return [...new Map([...litellmByKey, ...modelsDevByKey]).values()];
 }
 
 export async function upsertModelPrices(rows, { db = sql } = {}) {
@@ -142,6 +163,7 @@ export async function upsertModelPrices(rows, { db = sql } = {}) {
             price_per_million_input_usd,
             price_per_million_output_usd,
             price_per_million_cached_input_usd,
+            price_per_audio_minute_usd,
             source,
             fetched_at,
             updated_at
@@ -153,6 +175,7 @@ export async function upsertModelPrices(rows, { db = sql } = {}) {
             row.price_per_million_input_usd,
             row.price_per_million_output_usd,
             row.price_per_million_cached_input_usd,
+            row.price_per_audio_minute_usd,
             row.source,
             now(),
             now()
@@ -163,12 +186,14 @@ export async function upsertModelPrices(rows, { db = sql } = {}) {
             price_per_million_input_usd numeric,
             price_per_million_output_usd numeric,
             price_per_million_cached_input_usd numeric,
+            price_per_audio_minute_usd numeric,
             source text
         )
         ON CONFLICT (provider, model, billing_basis) DO UPDATE SET
             price_per_million_input_usd = EXCLUDED.price_per_million_input_usd,
             price_per_million_output_usd = EXCLUDED.price_per_million_output_usd,
             price_per_million_cached_input_usd = EXCLUDED.price_per_million_cached_input_usd,
+            price_per_audio_minute_usd = EXCLUDED.price_per_audio_minute_usd,
             source = EXCLUDED.source,
             fetched_at = now(),
             updated_at = now()
@@ -245,7 +270,8 @@ export async function getModelPrice({ provider, model, billingBasis = "list_pric
         SELECT
             price_per_million_input_usd,
             price_per_million_output_usd,
-            price_per_million_cached_input_usd
+            price_per_million_cached_input_usd,
+            price_per_audio_minute_usd
         FROM model_prices
         WHERE provider = ${provider}
           AND model = ${model}
@@ -261,5 +287,6 @@ export async function getModelPrice({ provider, model, billingBasis = "list_pric
         price_per_million_input_usd: numericOrNull(row.price_per_million_input_usd),
         price_per_million_output_usd: numericOrNull(row.price_per_million_output_usd),
         price_per_million_cached_input_usd: numericOrNull(row.price_per_million_cached_input_usd),
+        price_per_audio_minute_usd: numericOrNull(row.price_per_audio_minute_usd),
     };
 }

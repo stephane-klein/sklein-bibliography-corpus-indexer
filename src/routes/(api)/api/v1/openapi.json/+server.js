@@ -1516,7 +1516,7 @@ export function GET() {
                 post: {
                     summary: "Queue a model prices refresh (admin)",
                     description:
-                        "Enqueues the pricing.refresh job, which updates list and batch prices from models.dev and LiteLLM. Rows with source = manual are never overwritten.",
+                        "Enqueues the pricing.refresh job, which updates list, batch and audio transcription prices from models.dev and LiteLLM. Rows with source = manual are never overwritten.",
                     security: [{ adminBearer: [] }],
                     responses: {
                         200: {
@@ -2139,6 +2139,7 @@ export function GET() {
                                             input_tokens: { type: "integer" },
                                             output_tokens: { type: "integer" },
                                             cached_input_tokens: { type: "integer" },
+                                            audio_seconds: { type: "number" },
                                             billing_basis: { type: "string" },
                                             amount_usd: { type: "number", nullable: true },
                                             created_at: { type: "string", format: "date-time" },

@@ -246,14 +246,15 @@ pgvector. A plain `postgres:18` image cannot restore the BM25 indexes or the
   `hierarchical_content_nodes` for that reason.
 - `model_prices` — current price per provider, model and billing basis, with
   source `models.dev`, `litellm` or `manual`. The daily `pricing.refresh` job
-  updates source rows and never overwrites `manual` rows.
+  updates source rows and never overwrites `manual` rows. A transcription model has
+  a price per minute of audio.
 - `imports` — one uploaded EPUB or PDF book source and its pipeline state:
   owner, source metadata and object key, root nanoid and slug, stage options,
   pause, pause now and confirmation fields.
 - `import_stages` — seven rows per import (positions 1 to 7): state, cache key,
   artifact prefix, result JSONB and dates. Disabled stages are `skipped`.
 - `cost_entries` — append-only ledger of paid provider calls, with frozen
-  prices, token counts and `amount_usd`. `user_id` is the attributed account;
+  prices, token counts, audio duration and `amount_usd`. `user_id` is the attributed account;
   `import_id` and `stage_id` link an import call when present.
 - `sqls/schema.sql` is the consolidated schema; `sqls/migrations/` is the
   versioned history.

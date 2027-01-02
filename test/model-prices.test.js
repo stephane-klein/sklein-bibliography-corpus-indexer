@@ -36,6 +36,7 @@ test("normalizes models.dev prices per million tokens", () => {
             price_per_million_input_usd: 0.105,
             price_per_million_output_usd: 0.3,
             price_per_million_cached_input_usd: 0.0125,
+            price_per_audio_minute_usd: null,
             source: "models.dev",
         },
     ]);
@@ -68,6 +69,7 @@ test("normalizes LiteLLM prices from per token to per million", () => {
             price_per_million_input_usd: 0.06,
             price_per_million_output_usd: 0,
             price_per_million_cached_input_usd: null,
+            price_per_audio_minute_usd: null,
             source: "litellm",
         },
         {
@@ -77,6 +79,7 @@ test("normalizes LiteLLM prices from per token to per million", () => {
             price_per_million_input_usd: 0.105,
             price_per_million_output_usd: 0.3,
             price_per_million_cached_input_usd: 0.0125,
+            price_per_audio_minute_usd: null,
             source: "litellm",
         },
         {
@@ -86,6 +89,7 @@ test("normalizes LiteLLM prices from per token to per million", () => {
             price_per_million_input_usd: 0.0525,
             price_per_million_output_usd: 0.15,
             price_per_million_cached_input_usd: 0.00625,
+            price_per_audio_minute_usd: null,
             source: "litellm",
         },
     ]);
@@ -175,4 +179,53 @@ test("fails when both price sources fail", async () => {
             }),
         /Could not fetch any model price source/,
     );
+});
+
+const VOXTRAL = {
+    "mistral/voxtral-mini-transcribe-3-1": {
+        litellm_provider: "mistral",
+        mode: "audio_transcription",
+        input_cost_per_second: 0.0000583333,
+    },
+};
+
+test("reads the price per minute of a transcription model", () => {
+    assert.deepEqual(normalizeLiteLlm(VOXTRAL), [
+        {
+            provider: "mistral",
+            model: "voxtral-mini-transcribe-3-1",
+            billing_basis: "list_price",
+            price_per_million_input_usd: null,
+            price_per_million_output_usd: null,
+            price_per_million_cached_input_usd: null,
+            price_per_audio_minute_usd: 0.0035,
+            source: "litellm",
+        },
+    ]);
+});
+
+test("ignores a price per second that is not for a transcription", () => {
+    const rows = normalizeLiteLlm({
+        "example/video": { litellm_provider: "example", mode: "video_generation", input_cost_per_second: 0.1 },
+    });
+
+    assert.deepEqual(rows, []);
+});
+
+test("keeps the LiteLLM audio price when models.dev has the token prices", () => {
+    const [row] = mergePriceRows(
+        normalizeModelsDev({ openai: { models: { transcribe: { cost: { input: 2.5, output: 10 } } } } }),
+        normalizeLiteLlm({
+            transcribe: {
+                litellm_provider: "openai",
+                mode: "audio_transcription",
+                input_cost_per_token: 0.000003,
+                input_cost_per_second: 0.0001,
+            },
+        }),
+    );
+
+    assert.equal(row.source, "models.dev");
+    assert.equal(row.price_per_million_input_usd, 2.5);
+    assert.equal(row.price_per_audio_minute_usd, 0.006);
 });

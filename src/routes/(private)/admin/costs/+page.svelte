@@ -1,5 +1,6 @@
 <script>
     import { getLocale } from "#lib/paraglide/runtime.js";
+    import { formatTimecode } from "#lib/shared/video-timecode.js";
     import { m } from "#lib/paraglide/messages.js";
     import { formatDate } from "#lib/shared/format-date.js";
     import { formatUsd } from "#lib/shared/format-usd.js";
@@ -232,6 +233,13 @@
                                         {formatNumber(row.input_tokens)} / {formatNumber(row.output_tokens)} / {formatNumber(
                                             row.cached_input_tokens,
                                         )}
+                                        {#if row.audio_seconds > 0}
+                                            <div>
+                                                {m.admin_costs_audio_duration({
+                                                    duration: formatTimecode(Math.round(row.audio_seconds)),
+                                                })}
+                                            </div>
+                                        {/if}
                                     </td>
                                     <td
                                         class="border-b border-gray-100 py-1.5 pr-2 text-right tabular-nums text-gray-800"
@@ -497,6 +505,13 @@
                                         {formatNumber(line.input_tokens)} / {formatNumber(line.output_tokens)} / {formatNumber(
                                             line.cached_input_tokens,
                                         )}
+                                        {#if line.audio_seconds > 0}
+                                            <div>
+                                                {m.admin_costs_audio_duration({
+                                                    duration: formatTimecode(Math.round(line.audio_seconds)),
+                                                })}
+                                            </div>
+                                        {/if}
                                     </td>
                                     <td
                                         class="border-b border-gray-100 py-1.5 pr-2 text-right tabular-nums text-gray-800"

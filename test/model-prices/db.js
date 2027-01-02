@@ -53,34 +53,37 @@ test("seeds the Voyage prices as manual rows", { skip: !hasDatabase }, async () 
     });
 });
 
-test("enqueues one initial pricing refresh when only manual prices exist", { skip: !hasDatabase }, async () => {
-    await withRollback(async (tx) => {
-        await tx`DELETE FROM jobs WHERE kind = 'pricing.refresh'`;
-        await tx`DELETE FROM model_prices WHERE source <> 'manual'`;
+test(
+    "enqueues one initial pricing refresh when token or audio prices are missing",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            await tx`DELETE FROM jobs WHERE kind = 'pricing.refresh'`;
+            await tx`DELETE FROM model_prices WHERE source <> 'manual'`;
 
-        const [first] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
-        assert.match(first.id, /^\d+$/);
+            const [first] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+            assert.match(first.id, /^\d+$/);
 
-        const [job] = await tx`
+            const [job] = await tx`
             SELECT kind, queue, payload, state
             FROM jobs
             WHERE id = ${first.id}::bigint
         `;
-        assert.equal(job.kind, "pricing.refresh");
-        assert.equal(job.queue, "pricing");
-        assert.deepEqual(job.payload, {});
-        assert.equal(job.state, "pending");
+            assert.equal(job.kind, "pricing.refresh");
+            assert.equal(job.queue, "pricing");
+            assert.deepEqual(job.payload, {});
+            assert.equal(job.state, "pending");
 
-        const [second] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
-        assert.equal(second.id, null);
+            const [second] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+            assert.equal(second.id, null);
 
-        await tx`
+            await tx`
             UPDATE jobs
                SET state = 'succeeded',
                    finished_at = now()
              WHERE id = ${first.id}::bigint
         `;
-        await tx`
+            await tx`
             INSERT INTO model_prices (
                 provider,
                 model,
@@ -93,10 +96,38 @@ test("enqueues one initial pricing refresh when only manual prices exist", { ski
             VALUES ('test', 'initial-refresh', 'list_price', 1, 2, null, 'models.dev')
         `;
 
-        const [withFetchedPrice] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
-        assert.equal(withFetchedPrice.id, null);
-    });
-});
+            const [withoutAudioPrice] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+            assert.match(withoutAudioPrice.id, /^\d+$/);
+
+            await tx`DELETE FROM jobs WHERE id = ${withoutAudioPrice.id}::bigint`;
+            await upsertModelPrices(
+                [
+                    {
+                        provider: "test",
+                        model: "initial-audio",
+                        billing_basis: "list_price",
+                        price_per_audio_minute_usd: 0.0035,
+                        source: "litellm",
+                    },
+                ],
+                { db: tx },
+            );
+
+            const [withBothPrices] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+            assert.equal(withBothPrices.id, null);
+            assert.equal(
+                (await getModelPrice({ provider: "test", model: "initial-audio" }, { db: tx }))
+                    .price_per_audio_minute_usd,
+                0.0035,
+            );
+
+            await tx`DELETE FROM model_prices WHERE model = 'initial-refresh'`;
+
+            const [withoutTokenPrice] = await tx`SELECT enqueue_initial_pricing_refresh()::text AS id`;
+            assert.match(withoutTokenPrice.id, /^\d+$/);
+        });
+    },
+);
 
 test("upsertModelPrices preserves manual rows and updates source rows", { skip: !hasDatabase }, async () => {
     await withRollback(async (tx) => {

@@ -393,6 +393,7 @@ test("get_costs_page_data aggregates totals, groups, unknown amounts and lines",
             input_tokens: 330,
             output_tokens: 90,
             cached_input_tokens: 18,
+            audio_seconds: 0,
         });
         const modelB = after.models.find(
             (row) => row.provider === provider && row.model === "test-model-b" && row.billing_basis === "batch",
@@ -461,6 +462,7 @@ test("get_costs_page_data aggregates totals, groups, unknown amounts and lines",
             input_tokens: 120,
             output_tokens: 40,
             cached_input_tokens: 7,
+            audio_seconds: 0,
             amount_usd: null,
         });
         assert.equal(after.lines[1].id, entry3);
@@ -475,5 +477,34 @@ test("get_costs_page_data aggregates totals, groups, unknown amounts and lines",
             page2Row.data.lines.map((line) => line.id),
             [entry2, entry1],
         );
+    });
+});
+
+test("records a transcription with its audio duration and shows it", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const provider = `test-audio-${generateId()}`;
+
+        await tx`
+            INSERT INTO model_prices (provider, model, price_per_audio_minute_usd, source)
+            VALUES (${provider}, 'transcribe', 0.0035, 'litellm')
+        `;
+
+        const entry = await recordCostEntry(
+            { origin: "import", operation: "transcription", provider, model: "transcribe", audioSeconds: 90.5 },
+            { db: tx },
+        );
+        const [stored] = await tx`
+            SELECT audio_seconds, price_per_audio_minute_usd, amount_usd
+            FROM cost_entries
+            WHERE id = ${entry.id}::bigint
+        `;
+        const [{ data }] = await tx`SELECT get_costs_page_data() AS data`;
+
+        assert.equal(entry.amountUsd, 0.00527917);
+        assert.equal(Number(stored.audio_seconds), 90.5);
+        assert.equal(Number(stored.price_per_audio_minute_usd), 0.0035);
+        assert.equal(Number(stored.amount_usd), 0.00527917);
+        assert.equal(data.models.find((row) => row.provider === provider).audio_seconds, 90.5);
+        assert.equal(data.lines.find((line) => line.id === entry.id).audio_seconds, 90.5);
     });
 });

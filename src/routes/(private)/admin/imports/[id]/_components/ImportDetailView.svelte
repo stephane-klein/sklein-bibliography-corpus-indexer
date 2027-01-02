@@ -2,6 +2,7 @@
     import { tick } from "svelte";
     import { getLocale } from "#lib/paraglide/runtime.js";
     import { stageLabel } from "../../_components/stage-label.js";
+    import { formatTimecode } from "#lib/shared/video-timecode.js";
     import { m } from "#lib/paraglide/messages.js";
     import { formatUsd } from "#lib/shared/format-usd.js";
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
@@ -1495,6 +1496,13 @@
                                 {integerFormatter.format(line.input_tokens)} / {integerFormatter.format(
                                     line.output_tokens,
                                 )}
+                                {#if line.audio_seconds > 0}
+                                    <div>
+                                        {m.admin_costs_audio_duration({
+                                            duration: formatTimecode(Math.round(line.audio_seconds)),
+                                        })}
+                                    </div>
+                                {/if}
                             </td>
                             <td class="border-b border-gray-100 py-1.5 pr-2 text-right tabular-nums text-gray-800">
                                 {line.amount_usd === null

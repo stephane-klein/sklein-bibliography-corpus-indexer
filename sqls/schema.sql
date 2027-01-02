@@ -1439,6 +1439,7 @@ CREATE TABLE model_prices (
     price_per_million_input_usd       NUMERIC(14, 8),
     price_per_million_output_usd      NUMERIC(14, 8),
     price_per_million_cached_input_usd NUMERIC(14, 8),
+    price_per_audio_minute_usd        NUMERIC(14, 8),
     source                            TEXT         NOT NULL,
     fetched_at                        TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at                        TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -1453,6 +1454,8 @@ CREATE TABLE model_prices (
         CHECK (price_per_million_output_usd >= 0),
     CONSTRAINT model_prices_price_per_million_cached_input_usd_check
         CHECK (price_per_million_cached_input_usd >= 0),
+    CONSTRAINT model_prices_price_per_audio_minute_usd_check
+        CHECK (price_per_audio_minute_usd >= 0),
     UNIQUE (provider, model, billing_basis)
 );
 
@@ -1471,6 +1474,8 @@ COMMENT ON COLUMN model_prices.price_per_million_output_usd IS
     'Price in USD per million output tokens, frozen on cost_entries when a call is recorded. NULL when the source gives no output price.';
 COMMENT ON COLUMN model_prices.price_per_million_cached_input_usd IS
     'Price in USD per million cached input tokens, frozen on cost_entries when a call is recorded. NULL when the source gives no cached input price.';
+COMMENT ON COLUMN model_prices.price_per_audio_minute_usd IS
+    'Price in USD per minute of audio for a transcription model, frozen on cost_entries when a call is recorded. NULL when the source gives no audio price.';
 COMMENT ON COLUMN model_prices.source IS
     'Source of the row: models.dev or litellm from the refresh job, manual for rows the refresh never overwrites.';
 COMMENT ON COLUMN model_prices.fetched_at IS
@@ -1774,9 +1779,11 @@ CREATE TABLE cost_entries (
     input_tokens INTEGER NOT NULL DEFAULT 0,
     output_tokens INTEGER NOT NULL DEFAULT 0,
     cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+    audio_seconds NUMERIC(12, 3) NOT NULL DEFAULT 0,
     price_per_million_input_usd NUMERIC(14, 8),
     price_per_million_output_usd NUMERIC(14, 8),
     price_per_million_cached_input_usd NUMERIC(14, 8),
+    price_per_audio_minute_usd NUMERIC(14, 8),
     billing_basis TEXT NOT NULL DEFAULT 'list_price',
     amount_usd NUMERIC(14, 8),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1787,6 +1794,8 @@ CREATE TABLE cost_entries (
         CHECK (output_tokens >= 0),
     CONSTRAINT cost_entries_cached_input_tokens_check
         CHECK (cached_input_tokens >= 0),
+    CONSTRAINT cost_entries_audio_seconds_check
+        CHECK (audio_seconds >= 0),
     CONSTRAINT cost_entries_billing_basis_check
         CHECK (billing_basis IN ('list_price', 'batch')),
     CONSTRAINT cost_entries_amount_usd_check
@@ -1831,12 +1840,16 @@ COMMENT ON COLUMN cost_entries.output_tokens IS
     'Output tokens consumed by the call, as reported by the provider.';
 COMMENT ON COLUMN cost_entries.cached_input_tokens IS
     'Input tokens served from the provider cache, as reported by the provider.';
+COMMENT ON COLUMN cost_entries.audio_seconds IS
+    'Seconds of audio billed by a transcription call. 0 for a call billed by tokens.';
 COMMENT ON COLUMN cost_entries.price_per_million_input_usd IS
     'Frozen input price per million tokens in USD read from model_prices at call time; NULL when no price was found.';
 COMMENT ON COLUMN cost_entries.price_per_million_output_usd IS
     'Frozen output price per million tokens in USD read from model_prices at call time; NULL when no price was found.';
 COMMENT ON COLUMN cost_entries.price_per_million_cached_input_usd IS
     'Frozen cached input price per million tokens in USD read from model_prices at call time; NULL when no price was found.';
+COMMENT ON COLUMN cost_entries.price_per_audio_minute_usd IS
+    'Frozen price per minute of audio in USD read from model_prices at call time; NULL when no audio price was found.';
 COMMENT ON COLUMN cost_entries.billing_basis IS
     'Price basis used for the call: list_price or batch.';
 COMMENT ON COLUMN cost_entries.amount_usd IS

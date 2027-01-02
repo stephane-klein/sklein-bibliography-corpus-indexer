@@ -4268,7 +4268,9 @@ $$;
 COMMENT ON FUNCTION delete_scheduled_tasks_except(text[])
     IS 'Removes schedules that are no longer defined in the worker; returns the number deleted.';
 
--- Enqueues one initial pricing.refresh job when no fetched price data exists.
+-- Enqueues one initial pricing.refresh job when no fetched token price or no
+-- fetched audio price exists. The second case covers an instance that fetched
+-- its prices before the audio prices were supported.
 -- The seeded manual Voyage rows do not count as fetched data. The advisory
 -- transaction lock serializes concurrent worker starts, and a pending or
 -- running refresh job prevents a duplicate job.
@@ -4281,7 +4283,19 @@ DECLARE
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('sklein-bibliography-corpus-indexer:pricing.refresh')::bigint);
 
-    IF EXISTS (SELECT 1 FROM model_prices WHERE source <> 'manual') THEN
+    IF EXISTS (
+        SELECT 1 FROM model_prices
+        WHERE source <> 'manual'
+          AND COALESCE(
+              price_per_million_input_usd,
+              price_per_million_output_usd,
+              price_per_million_cached_input_usd
+          ) IS NOT NULL
+    ) AND EXISTS (
+        SELECT 1 FROM model_prices
+        WHERE source <> 'manual'
+          AND price_per_audio_minute_usd IS NOT NULL
+    ) THEN
         RETURN NULL;
     END IF;
 
@@ -4302,7 +4316,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION enqueue_initial_pricing_refresh()
-    IS 'Enqueues one pending pricing.refresh job when model_prices has no fetched rows, or returns NULL when fetched prices, a pending job or a running job already exists.';
+    IS 'Enqueues one pending pricing.refresh job when model_prices has no fetched token price or no fetched audio price. Returns NULL when both exist, or when a job is already pending or running.';
 
 CREATE OR REPLACE FUNCTION trigger_jobs_after_insert_notify()
 RETURNS trigger
@@ -7366,6 +7380,7 @@ AS $$
                                  'input_tokens', c.input_tokens,
                                  'output_tokens', c.output_tokens,
                                  'cached_input_tokens', c.cached_input_tokens,
+                                 'audio_seconds', c.audio_seconds::float8,
                                  'billing_basis', c.billing_basis,
                                  'amount_usd', c.amount_usd,
                                  'created_at', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
@@ -7452,7 +7467,8 @@ AS $$
             count(*) FILTER (WHERE amount_usd IS NULL)::int AS unknown_entries,
             COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
             COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
-            COALESCE(sum(cached_input_tokens), 0)::bigint AS cached_input_tokens
+            COALESCE(sum(cached_input_tokens), 0)::bigint AS cached_input_tokens,
+            COALESCE(sum(audio_seconds), 0)::float8 AS audio_seconds
         FROM cost_entries
         GROUP BY provider, model, billing_basis
     ),
@@ -7468,7 +7484,8 @@ AS $$
                     'unknown_entries', m.unknown_entries,
                     'input_tokens', m.input_tokens,
                     'output_tokens', m.output_tokens,
-                    'cached_input_tokens', m.cached_input_tokens
+                    'cached_input_tokens', m.cached_input_tokens,
+                    'audio_seconds', m.audio_seconds
                 )
                 ORDER BY m.total_amount_usd DESC, m.provider, m.model, m.billing_basis
             ),
@@ -7560,6 +7577,7 @@ AS $$
             c.input_tokens,
             c.output_tokens,
             c.cached_input_tokens,
+            c.audio_seconds::float8 AS audio_seconds,
             c.amount_usd
         FROM cost_entries c
         LEFT JOIN users u ON u.id = c.user_id
@@ -7593,6 +7611,7 @@ AS $$
                     'input_tokens', l.input_tokens,
                     'output_tokens', l.output_tokens,
                     'cached_input_tokens', l.cached_input_tokens,
+                    'audio_seconds', l.audio_seconds,
                     'amount_usd', l.amount_usd
                 )
                 ORDER BY l.created_at DESC, l.id DESC
