@@ -142,10 +142,12 @@ array in the module; the agent-facing summary lives in
 
 UnoCSS never sees a body during the build, because the body lives in the
 database. The allowed classes are therefore generated from the module into
-`src/routes/(private)/collections/[nanoid]/collections-body.css`. Only the
-collections layout imports that file, so the rest of the site does not ship it.
-`uno.config.ts` excludes the module, otherwise the global `uno.css` would
-contain the same classes.
+`src/routes/(private)/collections/[nanoid]/collections-body.css`. The generated
+utility rules are wrapped in `@scope (.page-body)`, so they stay on the
+collection body and cannot override a global utility such as `sm:flex-row` in
+the site header. Only the collections layout imports that file, so the rest of
+the site does not ship it. `uno.config.ts` excludes the module, otherwise the
+global `uno.css` would contain the same classes.
 
 After a change to the module, run `pnpm generate:collections-css`. `pnpm check`
 compares the generated file with the module and fails when it is stale.
