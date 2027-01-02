@@ -349,12 +349,14 @@ the file's edition. Dates are normalized to partial ISO dates (`YYYY`, `YYYY-MM`
 or `YYYY-MM-DD`). The `publisher` and `isbn` fields written to `bibliography` in
 `config.yaml` travel in the node metadata.
 
-The source language is normalized to `fr` or `en`; regional tags such as
-`fr-FR` and `en-US` keep their primary subtag. When the source language is
-missing or unsupported, the normalized Open Library language may supply `fr` or
-`en`. Any other language fails the `metadata` stage before `config.yaml` is
-written and before the paid stages run. The CLI `import-books` command applies
-the same language normalization before its sync request.
+The source language is normalized to `fr` or `en`. Regional tags such as
+`fr-FR` and `en-US` keep their primary subtag. MARC 21 and ISO 639-2 codes for
+the supported languages also normalize: `fre` and `fra` become `fr`, and `eng`
+becomes `en`. When the source language is missing or unsupported, the
+normalized Open Library language may supply `fr` or `en`. Any other language
+fails the `metadata` stage before `config.yaml` is written and before the paid
+stages run. The CLI `import-books` command applies the same language
+normalization before its sync request.
 
 The worker handler is `runImportStage` in
 `src/lib/server/imports/stage-runner.js`; `handledImportStages()` lists the

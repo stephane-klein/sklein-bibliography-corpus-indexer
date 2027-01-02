@@ -184,6 +184,32 @@ test("looks up an edition by title and author and fetches its edition record", a
     assert.match(requests[1], /\/books\/OL14005353M\.json$/);
 });
 
+test("uses a normalized MARC language code in the Open Library search", async () => {
+    const requests = [];
+    const lookup = await lookupOpenLibrary(
+        { title: "Du contrat social", authors: ["Jean-Jacques Rousseau"], language: "fre" },
+        {
+            fetchImpl: async (url) => {
+                requests.push(url);
+
+                if (url.includes("/search.json?")) {
+                    return jsonResponse(fixture("search-du-contrat-social.json"));
+                }
+
+                if (url.endsWith("/books/OL14005353M.json")) {
+                    return jsonResponse(fixture("edition-OL14005353M.json"));
+                }
+
+                throw new Error(`Unexpected URL: ${url}`);
+            },
+        },
+    );
+
+    assert.equal(lookup.status, "matched");
+    assert.equal(lookup.match.language, "fr");
+    assert.match(requests[0], /lang=fr/);
+});
+
 test("falls back to the title and author search when the ISBN is unknown", async () => {
     const lookup = await lookupOpenLibrary(
         { isbn: "9780140328721", title: "Du contrat social", authors: ["Jean-Jacques Rousseau"], language: "fr" },
@@ -727,6 +753,24 @@ test("merges Open Library fields only into missing local metadata", () => {
         () => mergeOpenLibraryMetadata({ language: "nl-NL" }, { status: "not_found" }),
         /Unsupported source language "nl-NL" \(supported: fr, en\)/,
     );
+    assert.throws(
+        () => mergeOpenLibraryMetadata({ language: "ger" }, { status: "not_found" }),
+        /Unsupported source language "ger" \(supported: fr, en\)/,
+    );
+});
+
+test("normalizes MARC 21 and ISO 639-2 language codes when merging Open Library metadata", () => {
+    const fromLocal = mergeOpenLibraryMetadata(
+        { authors: [], publisher: "", language: "fre" },
+        { status: "not_found" },
+    );
+    const fromFallback = mergeOpenLibraryMetadata(
+        { authors: [], publisher: "", language: "" },
+        { status: "matched", match: { language: "fre" } },
+    );
+
+    assert.equal(fromLocal.language, "fr");
+    assert.equal(fromFallback.language, "fr");
 });
 
 test("formats inverted author names when merging Open Library metadata", () => {

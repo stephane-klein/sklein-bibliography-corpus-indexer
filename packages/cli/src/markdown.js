@@ -120,10 +120,18 @@ export function normalizeLanguage(value, fileName) {
     return /\.en\.md$/.test(fileName) ? "en" : "fr";
 }
 
+// MARC 21 and ISO 639-2 codes that designate a supported book language.
+const LANGUAGE_CODE_ALIASES = new Map([
+    ["fre", "fr"],
+    ["fra", "fr"],
+    ["eng", "en"],
+]);
+
 // Normalizes a book's bibliography language to fr or en. Regional tags such
-// as fr-FR and en-US keep their primary subtag. A missing language returns
-// null so the caller keeps its default; any other language fails before the
-// sync request.
+// as fr-FR and en-US keep their primary subtag. MARC 21 and ISO 639-2 codes
+// such as fre, fra and eng map to fr or en. A missing language returns null so
+// the caller keeps its default; any other language fails before the sync
+// request.
 export function resolveBookLanguage(value) {
     if (typeof value !== "string" || value.trim() === "") {
         return null;
@@ -131,10 +139,11 @@ export function resolveBookLanguage(value) {
 
     const tag = value.trim();
     const base = tag.toLowerCase().split(/[-_]/, 1)[0];
+    const language = LANGUAGE_CODE_ALIASES.get(base) ?? base;
 
-    if (base !== "fr" && base !== "en") {
+    if (language !== "fr" && language !== "en") {
         throw new Error(`Unsupported book language "${tag}" (supported: fr, en)`);
     }
 
-    return base;
+    return language;
 }

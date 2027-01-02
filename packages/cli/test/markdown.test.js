@@ -50,7 +50,11 @@ test("resolveBookLanguage normalizes supported tags and rejects unsupported ones
     assert.equal(resolveBookLanguage("fr-BE"), "fr");
     assert.equal(resolveBookLanguage("fr_CA"), "fr");
     assert.equal(resolveBookLanguage("EN-us"), "en");
+    assert.equal(resolveBookLanguage("fre"), "fr");
+    assert.equal(resolveBookLanguage("fra"), "fr");
+    assert.equal(resolveBookLanguage("eng"), "en");
     assert.equal(resolveBookLanguage(""), null);
     assert.equal(resolveBookLanguage(undefined), null);
     assert.throws(() => resolveBookLanguage("nl-NL"), /Unsupported book language "nl-NL"/);
+    assert.throws(() => resolveBookLanguage("ger"), /Unsupported book language "ger"/);
 });

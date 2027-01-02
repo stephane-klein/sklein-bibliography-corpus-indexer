@@ -84,10 +84,12 @@ test("normalizes supported languages and rejects unsupported ones", () => {
     };
     const french = buildImportConfig({ ...base, metadata: { ...metadata, language: "fr-FR" } });
     const english = buildImportConfig({ ...base, metadata: { ...metadata, language: "en-US" } });
+    const marcFrench = buildImportConfig({ ...base, metadata: { ...metadata, language: "fre" } });
     const missing = buildImportConfig({ ...base, metadata: { ...metadata, language: "" } });
 
     assert.equal(french.bibliography.language, "fr");
     assert.equal(english.bibliography.language, "en");
+    assert.equal(marcFrench.bibliography.language, "fr");
     assert.equal(missing.bibliography.language, undefined);
     assert.throws(
         () => buildImportConfig({ ...base, metadata: { ...metadata, language: "nl-NL" } }),

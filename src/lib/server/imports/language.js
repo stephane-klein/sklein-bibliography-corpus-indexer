@@ -1,13 +1,22 @@
 const SUPPORTED_LANGUAGES = new Set(["fr", "en"]);
+// MARC 21 and ISO 639-2 codes that designate a supported language.
+const LANGUAGE_CODE_ALIASES = new Map([
+    ["fre", "fr"],
+    ["fra", "fr"],
+    ["eng", "en"],
+]);
 
 function baseLanguage(value) {
     if (typeof value !== "string") return "";
 
-    return value.trim().toLowerCase().split(/[-_]/, 1)[0];
+    const base = value.trim().toLowerCase().split(/[-_]/, 1)[0];
+
+    return LANGUAGE_CODE_ALIASES.get(base) ?? base;
 }
 
 // Returns the normalized language code for an imported source, or null when
-// the metadata carries no language. Regional and script tags such as fr-FR or
+// the metadata carries no language. MARC 21 and ISO 639-2 codes such as fre,
+// fra and eng normalize to fr or en. Regional and script tags such as fr-FR or
 // en-US-Latn keep their primary subtag. Any other language fails here so the
 // import stops before the paid stages run.
 export function resolveImportLanguage(value) {

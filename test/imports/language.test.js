@@ -14,6 +14,15 @@ test("normalizes supported source language tags", () => {
     assert.equal(resolveImportLanguage("  en-US  "), "en");
 });
 
+test("normalizes MARC 21 and ISO 639-2 codes for supported languages", () => {
+    assert.equal(resolveImportLanguage("fre"), "fr");
+    assert.equal(resolveImportLanguage("fra"), "fr");
+    assert.equal(resolveImportLanguage("FRE"), "fr");
+    assert.equal(resolveImportLanguage("fre-FR"), "fr");
+    assert.equal(resolveImportLanguage("eng"), "en");
+    assert.equal(resolveImportLanguage("ENG"), "en");
+});
+
 test("returns null when source metadata has no language", () => {
     assert.equal(resolveImportLanguage(""), null);
     assert.equal(resolveImportLanguage("   "), null);
@@ -24,6 +33,8 @@ test("returns null when source metadata has no language", () => {
 test("rejects unsupported source languages with a clear message", () => {
     assert.throws(() => resolveImportLanguage("nl-NL"), /Unsupported source language "nl-NL" \(supported: fr, en\)/);
     assert.throws(() => resolveImportLanguage("de"), /Unsupported source language "de"/);
+    assert.throws(() => resolveImportLanguage("ger"), /Unsupported source language "ger" \(supported: fr, en\)/);
+    assert.throws(() => resolveImportLanguage("nld"), /Unsupported source language "nld"/);
 });
 
 test("uses the Open Library language only when the source language is missing or unsupported", () => {
@@ -32,6 +43,9 @@ test("uses the Open Library language only when the source language is missing or
     assert.equal(resolveImportLanguageWithFallback("", "fr"), "fr");
     assert.equal(resolveImportLanguageWithFallback(null, "en-US"), "en");
     assert.equal(resolveImportLanguageWithFallback("", null), null);
+    assert.equal(resolveImportLanguageWithFallback("fre", "en"), "fr");
+    assert.equal(resolveImportLanguageWithFallback("", "fre"), "fr");
+    assert.equal(resolveImportLanguageWithFallback("", "eng"), "en");
     assert.throws(
         () => resolveImportLanguageWithFallback("nl-NL", "nl"),
         /Unsupported source language "nl-NL" \(supported: fr, en\)/,
