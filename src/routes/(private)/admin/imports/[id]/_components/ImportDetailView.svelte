@@ -1,12 +1,13 @@
 <script>
     import { tick } from "svelte";
     import { getLocale } from "#lib/paraglide/runtime.js";
+    import { stageLabel } from "../../_components/stage-label.js";
     import { m } from "#lib/paraglide/messages.js";
-    import { formatFileSize } from "#lib/shared/format-file-size.js";
     import { formatUsd } from "#lib/shared/format-usd.js";
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
     import { importActionErrorKey } from "#lib/shared/import-action-errors.js";
     import { importArtifactPreviewUrl, importArtifactUrl } from "#lib/shared/import-artifacts.js";
+    import { importSourceLabel, importTitle } from "#lib/shared/import-source-label.js";
     import { IMPORT_POLL_INTERVAL_SECONDS } from "#lib/shared/import-poll.js";
     import { isCacheClearableImportStage } from "#lib/shared/import-stages.js";
     import {
@@ -15,6 +16,7 @@
         clearImportCacheAndRerun,
         completePartialImport,
         confirmImport,
+        confirmImportAuthors,
         deleteBookForm,
         pauseImport,
         pauseNowImport,
@@ -29,6 +31,16 @@
     const rerunStages = $derived(document.stages);
     const activeJob = $derived(document.has_active_job || importRecord.state === "running");
     const hasAnyStageCache = $derived(document.stages.some((stage) => Boolean(stage.artifact_prefix)));
+    const metadataResult = $derived(document.stages.find((stage) => stage.stage === "metadata")?.result ?? {});
+    const canEditAuthors = $derived(
+        Boolean(importRecord.source_url) && !activeJob && Array.isArray(metadataResult.authors),
+    );
+    const currentAuthors = $derived(importRecord.confirmed_authors ?? metadataResult.authors ?? []);
+    const isWaitingForSlug = $derived(
+        importRecord.state === "waiting_confirmation" &&
+            Boolean(importRecord.slug_conflict_root_nanoid) &&
+            !importRecord.slug_confirmed_at,
+    );
     let confirmingClearAllCache = $state(false);
     let confirmingDelete = $state(false);
     let deleteTriggerButton = $state(null);
@@ -56,6 +68,10 @@
     };
 
     const PROGRESS_KEYS = {
+        video: "admin_import_progress_video",
+        authors: "admin_import_progress_authors",
+        transcript: "admin_import_progress_transcript",
+        speakers: "admin_import_progress_speakers",
         first_pages: "admin_import_progress_first_pages",
         preparation: "admin_import_progress_preparation",
         pages: "admin_import_progress_pages",
@@ -65,12 +81,11 @@
         files: "admin_import_progress_files",
     };
 
-    const STAGE_KEYS = {
-        metadata: "admin_import_stage_metadata",
-        markdown: "admin_import_stage_markdown",
-        chunks: "admin_import_stage_chunks",
-        embeddings: "admin_import_stage_embeddings",
-        index: "admin_import_stage_index",
+    const SPEAKER_KEYS = {
+        text: "admin_import_video_speakers_text",
+        none: "admin_import_video_speakers_none",
+        single: "admin_import_video_speakers_single",
+        failed: "admin_import_video_speakers_failed",
     };
 
     function stateLabel(state) {
@@ -83,10 +98,6 @@
         if (state === "running") return "bg-blue-100 text-blue-800";
         if (state === "paused" || state === "waiting_confirmation") return "bg-amber-100 text-amber-800";
         return "bg-gray-100 text-gray-700";
-    }
-
-    function stageLabel(stage) {
-        return m[STAGE_KEYS[stage] ?? "admin_import_stage_metadata"]();
     }
 
     function formatDateTime(value) {
@@ -168,7 +179,7 @@
 
     function pageTitle() {
         if (!importRecord) return m.admin_imports_title();
-        return importRecord.title ?? importRecord.source_file_name;
+        return importTitle(importRecord);
     }
 
     function actionErrorMessage(reason) {
@@ -351,9 +362,9 @@
 <div class="flex flex-wrap items-start justify-between gap-3">
     <div class="min-w-0">
         <h1 class="text-xl font-bold break-words">
-            {importRecord.title ?? importRecord.source_file_name}
+            {importTitle(importRecord)}
         </h1>
-        <p class="mt-1 text-sm text-gray-600">{importRecord.source_file_name}</p>
+        <p class="mt-1 text-sm break-words text-gray-600">{importRecord.source_file_name ?? importRecord.source_url}</p>
         {#if isPartialImport()}
             <div class="mt-1 flex flex-wrap items-center gap-2">
                 <p class="text-xs font-semibold text-amber-800">{partialLimitsText()}</p>
@@ -462,10 +473,21 @@
 <dl class="mt-4 grid gap-3 rounded-sm border border-gray-200 bg-white px-4 py-3 sm:grid-cols-2 lg:grid-cols-3">
     <div class="min-w-0">
         <dt class="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-            {m.admin_import_source_label()}
+            {importRecord.source_url ? m.admin_import_source_video_label() : m.admin_import_source_label()}
         </dt>
-        <dd class="mt-0.5 text-xs text-gray-800">
-            {importRecord.source_file_name} · {formatFileSize(importRecord.source_byte_size)}
+        <dd class="mt-0.5 break-words text-xs text-gray-800">
+            {#if importRecord.source_url}
+                <a
+                    class="text-blue-700 no-underline hover:underline"
+                    href={importRecord.source_url}
+                    rel="external noreferrer"
+                    target="_blank"
+                >
+                    {importRecord.source_url}
+                </a>
+            {:else}
+                {importSourceLabel(importRecord)}
+            {/if}
         </dd>
     </div>
     <div class="min-w-0">
@@ -485,7 +507,7 @@
                     class="text-blue-700 no-underline hover:underline"
                     href={`/documents/${importRecord.root_nanoid}/`}
                 >
-                    {m.admin_import_open_book()}
+                    {m.admin_import_open_document()}
                 </a>
             {/if}
         </dd>
@@ -609,7 +631,56 @@
     {/if}
 
     <div class="mt-3 flex flex-col gap-4">
-        {#if importRecord.state === "waiting_confirmation"}
+        {#if canEditAuthors}
+            <form
+                {...confirmImportAuthors}
+                class="max-w-xl rounded-sm border px-3 py-2.5 {importRecord.authors_confirmation_required
+                    ? 'border-amber-200 bg-amber-50'
+                    : 'border-gray-200'}"
+            >
+                <input {...confirmImportAuthors.fields.id.as("hidden", importRecord.id)} />
+                {#if importRecord.authors_confirmation_required}
+                    <p class="mb-2 text-xs text-amber-900">
+                        {metadataResult.unknown_authors?.length > 0
+                            ? m.admin_import_authors_unknown({ names: metadataResult.unknown_authors.join(", ") })
+                            : m.admin_import_authors_missing()}
+                    </p>
+                {/if}
+                {#if metadataResult.channel}
+                    <p class="mb-2 text-xs text-gray-700">
+                        {m.admin_import_authors_channel({ channel: metadataResult.channel })}
+                    </p>
+                {/if}
+                <label class="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+                    <span>{m.admin_import_authors_label()}</span>
+                    <textarea
+                        {...confirmImportAuthors.fields.authors.as("text", currentAuthors.join("\n"))}
+                        class="w-full rounded-sm border border-gray-300 bg-white px-2 py-1.5 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+                        rows={Math.max(2, currentAuthors.length)}
+                        required></textarea>
+                </label>
+                <p class="mt-1 text-[11px] text-gray-600">
+                    {m.admin_import_authors_hint()}
+                    {#if ["succeeded", "failed", "cancelled"].includes(importRecord.state)}
+                        {m.admin_import_authors_rerun_hint({ stage: stageLabel("markdown") })}
+                    {/if}
+                </p>
+                <button
+                    class="mt-2 cursor-pointer rounded-sm bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    type="submit"
+                    disabled={confirmImportAuthors.pending > 0}
+                >
+                    {confirmImportAuthors.pending > 0
+                        ? m.admin_import_action_pending()
+                        : importRecord.authors_confirmation_required
+                          ? m.admin_import_authors_confirm()
+                          : m.admin_import_authors_save()}
+                </button>
+            </form>
+        {/if}
+        {@render actionFeedback(confirmImportAuthors.result, m.admin_import_authors_success())}
+
+        {#if isWaitingForSlug}
             <div>
                 <form
                     {...confirmImport}
@@ -1086,6 +1157,50 @@
                                     0
                                 {/if}
                             </dd>
+                        </div>
+                    </dl>
+                {/if}
+
+                {#if stage.result?.video}
+                    {const video = $derived(stage.result.video)}
+                    <dl class="mt-2 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_epub_missing_words_label()}
+                            </dt>
+                            <dd class="tabular-nums text-gray-800">
+                                {m.admin_import_epub_missing_words_value({
+                                    missing: video.missing_words,
+                                    total: video.words,
+                                })}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">
+                                {m.admin_import_video_timecodes_label()}
+                            </dt>
+                            <dd class="tabular-nums text-gray-800">
+                                {m.admin_import_video_timecodes_value({
+                                    dated: video.paragraphs_with_timecode,
+                                    total: video.paragraphs,
+                                })}
+                            </dd>
+                        </div>
+                        {#if SPEAKER_KEYS[video.speaker_attribution]}
+                            <div>
+                                <dt class="text-[11px] font-semibold text-gray-600">
+                                    {m.admin_import_video_speakers_label()}
+                                </dt>
+                                <dd class="text-gray-800">
+                                    {m[SPEAKER_KEYS[video.speaker_attribution]]({
+                                        percent: Math.round((video.unidentified_share ?? 0) * 100),
+                                    })}
+                                </dd>
+                            </div>
+                        {/if}
+                        <div>
+                            <dt class="text-[11px] font-semibold text-gray-600">{m.admin_import_pdf_cost_label()}</dt>
+                            <dd class="tabular-nums text-gray-800">{formatUsd(video.cost_usd)}</dd>
                         </div>
                     </dl>
                 {/if}

@@ -1,17 +1,19 @@
 import { NonRetryableJobError } from "#lib/server/jobs/errors.js";
-import { createLlmClient, isLlmConfigured, resolveLlmConfig } from "#lib/server/llm.js";
+import { isLlmConfigured, resolveLlmConfig } from "#lib/server/llm.js";
 
+import { withoutConversionRetry } from "./conversion-errors.js";
 import { convertEpub } from "./converters/epub/convert.js";
 import { epubFiles } from "./converters/epub/files.js";
 import { TITLES_PROMPT_VERSION } from "./converters/epub/callout-titles.js";
 import { ROLES_PROMPT_VERSION } from "./converters/epub/roles.js";
 import { openEpub } from "./converters/epub/source.js";
-import { ConversionError } from "./converters/lib/errors.js";
 import { convertPdf } from "./converters/pdf/convert.js";
 import { pdfBibliography, pdfFiles } from "./converters/pdf/files.js";
 import { METADATA_PROMPT_VERSION, readPdfMetadata } from "./converters/pdf/metadata.js";
 import { PROMPT_VERSION } from "./converters/pdf/prompts.js";
+import { createImportModel, createRequiredImportModel } from "./import-model.js";
 import { createImportLlmCache } from "./llm-cache.js";
+import { VIDEO_SOURCE } from "./youtube/video-source.js";
 
 const EPUB_CONTENT_TYPE = "application/epub+zip";
 const PDF_CONTENT_TYPE = "application/pdf";
@@ -47,42 +49,7 @@ function epubModelOptions() {
     );
 }
 
-async function createClient({ config, importRecord, stageRecord, signal, operation }) {
-    return await createLlmClient({
-        config,
-        attribution: {
-            userId: importRecord.owner_user_id ?? null,
-            origin: "import",
-            operation,
-            importId: importRecord.id,
-            stageId: stageRecord.id,
-        },
-        signal,
-    });
-}
-
-async function createPdfClient({ importRecord, stageRecord, signal, operation }) {
-    const config = resolveLlmConfig();
-
-    if (config.api_key === "") {
-        throw new NonRetryableJobError(
-            "A PDF import needs a language model: SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY is not configured",
-        );
-    }
-
-    return await createClient({ config, importRecord, stageRecord, signal, operation });
-}
-
-// The same file gives the same conversion error at each try, so the job must not retry it.
-async function withoutConversionRetry(convert) {
-    try {
-        return await convert();
-    } catch (error) {
-        if (error instanceof ConversionError) throw new NonRetryableJobError(error.message, { cause: error });
-
-        throw error;
-    }
-}
+const createPdfClient = (context) => createRequiredImportModel({ sourceLabel: "A PDF import", ...context });
 
 async function readPdfSource({ bytes, importRecord, stageRecord, checkpoint, signal, reportProgress }) {
     reportProgress({ step: "first_pages" });
@@ -146,7 +113,8 @@ async function convertEpubSource({ bytes, importRecord, stageRecord, checkpoint,
 
     const fileName = importRecord.source_file_name;
     const config = findEpubModel();
-    const llm = config && (await createClient({ config, importRecord, stageRecord, signal, operation: "epub_roles" }));
+    const llm =
+        config && (await createImportModel({ config, importRecord, stageRecord, signal, operation: "epub_roles" }));
     const book = await convertEpub(bytes, {
         fileName,
         llm,
@@ -234,24 +202,29 @@ const SOURCES = new Map([
     ],
 ]);
 
-// Returns what the stages need to know about the format of an uploaded file.
-export function findImportSource(contentType) {
-    const source = SOURCES.get(contentType);
+// Returns what the stages need to know about the source of an import: a YouTube video or
+// the format of an uploaded file.
+export function findImportSource(importRecord) {
+    if (importRecord.source_url) return VIDEO_SOURCE;
 
-    if (!source) throw new NonRetryableJobError(`Unsupported source content type: ${contentType}`);
+    const source = SOURCES.get(importRecord.source_content_type);
+
+    if (!source) {
+        throw new NonRetryableJobError(`Unsupported source content type: ${importRecord.source_content_type}`);
+    }
 
     return source;
 }
 
-// Returns the files of the markdown stage. The metadata stage writes config.yaml, and it
+// Returns the files of the markdown stage. A video has no table of contents. The metadata stage writes config.yaml, and it
 // knows the nanoid of the book, so the config.yaml of the converter is not used.
 export async function convertImportBook(context) {
-    const { convert } = findImportSource(context.importRecord.source_content_type);
+    const { convert } = findImportSource(context.importRecord);
     const files = await withoutConversionRetry(() => convert(context));
     const entries = [...files];
 
     return {
-        toc: files.get("toc.yaml"),
+        toc: files.get("toc.yaml") ?? null,
         report: files.get("report.json"),
         markdown: entries
             .filter(([path]) => path.startsWith("markdown/") && path.endsWith(".md"))

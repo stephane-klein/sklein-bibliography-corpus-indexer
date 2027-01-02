@@ -142,3 +142,18 @@ test("truncates a long container outline at a row boundary", () => {
     assert.equal(isTruncatedOutline(text), true);
     assert.match(text, /\[outline truncated: \d+ of 20 sections\]/);
 });
+
+test("warns on each page when a model deduced the speaker names", () => {
+    const header = (speakerAttribution) =>
+        buildDocumentHeader({
+            nanoid: "lhmuuiaegd",
+            offset: 50000,
+            nextOffset: null,
+            totalChars: 60000,
+            isContainer: false,
+            speakerAttribution,
+        });
+
+    assert.match(header("text"), /speaker_attribution=text -->\n<!-- WARNING: .*can be wrong/);
+    assert.doesNotMatch(header(null), /WARNING|speaker_attribution/);
+});

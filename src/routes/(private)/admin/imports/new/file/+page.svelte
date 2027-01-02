@@ -10,7 +10,8 @@
         uploadPercent,
         uploadUrl,
         validateUploadCandidate,
-    } from "../_components/upload.js";
+    } from "../../_components/upload.js";
+    import { stageLabel } from "../../_components/stage-label.js";
 
     let selectedFile = $state(null);
     let pauseAt = $state("");
@@ -22,18 +23,6 @@
     let uploadedBytes = $state(0);
     let uploadTotal = $state(0);
     let uploadPercentValue = $state(0);
-
-    const STAGE_KEYS = {
-        metadata: "admin_import_stage_metadata",
-        markdown: "admin_import_stage_markdown",
-        chunks: "admin_import_stage_chunks",
-        embeddings: "admin_import_stage_embeddings",
-        index: "admin_import_stage_index",
-    };
-
-    function stageLabel(stage) {
-        return m[STAGE_KEYS[stage] ?? "admin_import_stage_metadata"]();
-    }
 
     function onFileChange(event) {
         selectedFile = event.currentTarget.files?.[0] ?? null;
@@ -141,7 +130,7 @@
 </script>
 
 <svelte:head>
-    <title>{m.admin_imports_new_title()} — {m.app_name()}</title>
+    <title>{m.admin_imports_file_title()} — {m.app_name()}</title>
 </svelte:head>
 
 <main class="page px-5 pt-7 pb-16">
@@ -153,19 +142,18 @@
             ← {m.admin_import_back()}
         </a>
     </p>
-    <h1 class="mb-6 text-xl font-bold">{m.admin_imports_new_title()}</h1>
+    <h1
+        id="import-upload-title"
+        class="mb-6 text-xl font-bold"
+    >
+        {m.admin_imports_file_title()}
+    </h1>
 
     <section
         class="mb-6 rounded-sm border border-gray-200 bg-white px-4 py-4"
         aria-labelledby="import-upload-title"
     >
-        <h2
-            id="import-upload-title"
-            class="text-lg font-bold"
-        >
-            {m.admin_imports_upload_title()}
-        </h2>
-        <p class="mt-1 text-sm text-gray-600">{m.admin_imports_upload_hint()}</p>
+        <p class="text-sm text-gray-600">{m.admin_imports_upload_hint()}</p>
 
         <form
             class="mt-4 flex flex-col gap-4"
@@ -224,12 +212,12 @@
                 aria-labelledby="import-test-mode-title"
             >
                 <div class="flex flex-wrap items-center gap-2">
-                    <h3
+                    <h2
                         id="import-test-mode-title"
                         class="text-sm font-bold text-amber-900"
                     >
                         {m.admin_imports_test_mode_title()}
-                    </h3>
+                    </h2>
                     <span
                         class="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800"
                     >

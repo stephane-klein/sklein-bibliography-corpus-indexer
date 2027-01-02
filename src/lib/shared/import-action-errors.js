@@ -5,6 +5,8 @@ const KNOWN_REASONS = new Set([
     "book_already_deleted",
     "import_not_waiting_confirmation",
     "no_slug_conflict",
+    "authors_not_editable",
+    "authors_required",
     "import_already_finished",
     "import_waiting_confirmation",
     "stage_already_started",

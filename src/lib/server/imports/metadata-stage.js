@@ -25,11 +25,13 @@ import {
     summarizeOpenLibraryLookup,
 } from "./open-library.js";
 import { findSlugConflictRootNanoid } from "./slug-conflict.js";
+import { fixDocumentTitle, titleCaseOptions } from "./title-case.js";
+import { runVideoMetadataStage } from "./youtube/video-metadata-stage.js";
 
 const CONFIG_NAME = "config.yaml";
 const OPENLIBRARY_NAME = "openlibrary.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const METADATA_CODE_VERSION = "7";
+const METADATA_CODE_VERSION = "8";
 
 async function lookupOpenLibraryForImport({ metadata, signal, importRecord, stageRecord }) {
     try {
@@ -81,9 +83,23 @@ export async function findPublishedRootSlug(rootNanoid, { db = sql } = {}) {
     return root?.slug ?? null;
 }
 
-export async function runMetadataStage({ importRecord, stageRecord, checkpoint, signal, reportProgress }) {
-    const source = findImportSource(importRecord.source_content_type);
-    const publishedRootSlug = await findPublishedRootSlug(importRecord.root_nanoid);
+export async function runMetadataStage(context) {
+    const publishedRootSlug = await findPublishedRootSlug(context.importRecord.root_nanoid);
+
+    return context.importRecord.source_url
+        ? await runVideoMetadataStage({ ...context, publishedRootSlug })
+        : await runFileMetadataStage({ ...context, publishedRootSlug });
+}
+
+async function runFileMetadataStage({
+    importRecord,
+    stageRecord,
+    checkpoint,
+    signal,
+    reportProgress,
+    publishedRootSlug,
+}) {
+    const source = findImportSource(importRecord);
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "metadata",
@@ -92,6 +108,7 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
             published_root_slug: publishedRootSlug,
             // The model finds the metadata of a PDF. The file gives the metadata of an EPUB.
             ...(source.kind === "pdf" ? { pdf: source.modelOptions() } : {}),
+            ...titleCaseOptions(),
         },
         codeVersion: METADATA_CODE_VERSION,
     });
@@ -150,7 +167,11 @@ export async function runMetadataStage({ importRecord, stageRecord, checkpoint, 
         await checkpoint();
 
         const fallbackTitle = importRecord.source_file_name.replace(/\.(epub|pdf)$/i, "");
-        const title = (extracted.title ?? "").trim() || fallbackTitle;
+        const title = await fixDocumentTitle((extracted.title ?? "").trim() || fallbackTitle, {
+            importRecord,
+            stageRecord,
+            signal,
+        });
         const openLibrary = await lookupOpenLibraryForImport({
             metadata: {
                 title: (extracted.title ?? "").trim(),

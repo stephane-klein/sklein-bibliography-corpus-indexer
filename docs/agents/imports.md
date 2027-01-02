@@ -1,16 +1,19 @@
-# Book Imports
+# Imports
 
 ## Purpose
 
 The import pipeline accepts an uploaded EPUB or PDF file and turns it into a
-book in the corpus. The admin CLI and the private admin API drive it. This page
+book in the corpus. It also accepts the URL of one YouTube video and turns its
+subtitles into one document. The admin CLI and the private admin API drive it. This page
 describes the data, the stages, the cache and the state transitions.
 
-The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md).
+The rationale lives in [ADR 013](../decisions/2026-12_013-import-pipeline.md) and, for
+the videos, in [ADR 018](../decisions/2027-01_018-youtube-video-imports.md).
 
 ## Tables
 
-- `imports`: one uploaded source file. It stores the source metadata and object
+- `imports`: one source, an uploaded file or a YouTube video. A video has a
+  `source_url` and no file columns. It stores the source metadata and object
   key, `root_nanoid`, readable and final slugs, state, stage options, pause and
   pause now requests, slug conflict confirmation and dates. `requested_at` is the
   time the latest request was received, including upload; a rerun sets it to
@@ -76,7 +79,7 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
   on the stage in the same transaction.
 - `complete_import_stage_and_enqueue_next(...)`: marks the stage succeeded,
   stores metadata fields on `imports`, stops in `waiting_confirmation` on a
-  slug conflict, or schedules the next handled pending stage in the same
+  slug conflict or on authors to confirm, or schedules the next handled pending stage in the same
   transaction.
 - `schedule_next_import_stage(_import_id, _after_position, _handled_stages)`:
   pending stages without a handler before the next handled stage become
@@ -89,6 +92,10 @@ reloaded on every `pnpm migrate` and use named arguments at call sites.
 - `confirm_import_slug(_import_id, _handled_stages)`: confirms a readable slug
   conflict in `waiting_confirmation`, sets `slug_confirmed_at`, clears the
   error and schedules the next handled stage after metadata.
+- `confirm_import_authors(_import_id, _authors, _handled_stages)`: stores the
+  authors of a video import in `confirmed_authors`. An import that waits for them
+  continues, unless a slug conflict also waits. A paused or finished import only
+  stores them.
 - `pause_import_before_stage(_import_id, _stage)`: stores
   `pause_at_stage` when the target stage is still pending; a running or
   finished stage is refused. The pipeline stops before that stage.
@@ -192,7 +199,9 @@ uploaded there by `src/ensure-bucket.js` on every startup.
   `roles/0001.json`. The record stores the
   prompt version, model, input signature, roles and cost. A cached answer is
   reused only when all of them match.
-- Final book: `books/<root-nanoid>-<title-slug>/`.
+- Final files: `books/<root-nanoid>-<title-slug>/` for a book and
+  `videos/<root-nanoid>-<title-slug>/` for a video. `publicationFolder()` builds the
+  path.
 
 Completed cache entries are reused by retries, reruns and resumes. Deleting a
 stage prefix forces the stage to run again.
@@ -233,6 +242,11 @@ counted once.
   `X-Content-SHA256`. Options: `pause_at=<stage>`, `max_documents` and
   `max_chunks_per_document`. A duplicate active SHA-256 returns `409`. A PDF
   returns `503` when no LLM API key is configured. An EPUB is always accepted.
+- `POST /api/v1/admin/imports/youtube` with `{ url, pause_at?, speaker_attribution? }` creates the import of
+  one video. It does not call YouTube. A video that has an import or a document
+  returns `409`.
+- `POST /api/v1/admin/imports/<id>/authors` with `{ authors }` confirms or corrects the
+  authors of a video import.
 - `GET /api/v1/admin/imports` lists imports (`page_size`, `offset`).
 - `GET /api/v1/admin/imports/<id>` returns the import, stages, cost totals and
   `has_active_job`.
@@ -269,6 +283,58 @@ counted once.
   `beta import cache-clear <id> --stage <stage> [--llm] [--dry-run]`
   or `beta import cache-clear <id> --all [--llm] [--dry-run]`,
   `beta book delete <nanoid>`.
+
+## Titles in capital letters
+
+A title never stays in capital letters. `title-case.js` corrects the title of the document
+in `metadata`, and the chapter titles, the headings and `toc.yaml` in `markdown`. It works
+for books and for videos.
+
+`hasCapitalWords()` finds the titles to correct, so most imports make no model call. The
+model chooses the capital letters, because it knows names and acronyms. It can also add a
+missing accent. `isSameTitle()` refuses an answer that changes a letter or the punctuation;
+the title then stays as it is, and the log has a warning. An EPUB import without a model
+key keeps its titles. `video_title` keeps the title that YouTube gives.
+
+## YouTube videos
+
+The code lives in `src/lib/server/imports/youtube/`. The stages and the cache are the
+same as for a book. These points are different.
+
+- **Identity.** `source_sha256` is the SHA-256 of `youtube:<video id>`. The submission
+  also searches the video id in the `source_url` of the corpus.
+- **`metadata`.** `yt-dlp.js` runs the `yt-dlp` program, one video at a time in each
+  process. One run needs about 350 MB of memory. The stage writes `video.json`,
+  `transcript.vtt` and `config.yaml`. The `markdown` stage reads these files and does
+  not call YouTube.
+- **Language.** YouTube adds dubbed audio tracks, and the `language` field can name one
+  of them. `findOriginalLanguage()` uses the audio track with the highest
+  `language_preference`. Subtitles that a person wrote come before automatic captions.
+  Only French and English are accepted.
+- **Authors.** The model proposes them in `metadata`. `matchKnownAuthors()` compares
+  them with the authors of the corpus. The import waits in `waiting_confirmation` when
+  a name is new or when nobody is proposed. Code takes this decision, not the model.
+  `confirmed_authors` replaces the proposal and survives a rerun.
+- **`markdown`.** The model adds punctuation, paragraphs and headings. The stage fails
+  when an answer keeps less than 85 % of the words or stops before its end.
+  `addTimecodes()` finds the time of each paragraph without a model.
+- **Speakers.** When `likely_dialogue` is true and `imports.speaker_attribution` is `text`
+  (the default), `speakers.js` asks the model at which sentences the speaker changes. The
+  model never writes the text. Only the confirmed or known authors can be named; another
+  voice, or a doubt, gives "Intervenant non identifié". The frontmatter then has
+  `speaker_attribution: text`. The document page, `readDocument` and `semanticSearch` use
+  this value to warn that some names can be wrong. When the model gives no usable answer,
+  the document has no names and the import report says it.
+- **Document.** A video is one root node with a `markdown_source_file`. Its metadata is
+  the frontmatter of `transcript.md`. `likely_dialogue` tells that several people speak.
+- **Source file.** There is no row in `content_node_source_files`, so OPDS does not
+  list the video.
+
+An error that comes back at each try stops the job without a retry: a private video, no
+subtitles, or a refused IP address ("confirm you're not a bot").
+
+To correct the authors of a published video, save the authors, then rerun the import
+from `markdown`. The model answers are in the cache, so this costs only the embeddings.
 
 ## Slug conflict
 
@@ -677,13 +743,16 @@ and also check `locals.user.is_admin === true`.
 
 - `/admin/imports/` uses `getImports` with `query.live` (five-second poll) over
   `get_imports_page_data`. It lists one page of 50 imports ordered by latest
-  activity first, with `?page=N` pagination and a `Nouvel import` button that
-  links to `/admin/imports/new/`. The activity date is the latest of the import,
+  activity first, with `?page=N` pagination and two buttons: `Importer un
+EPUB / PDF` links to `/admin/imports/new/file/` and `Importer une vidéo YouTube` links
+  to `/admin/imports/new/youtube/`. The activity date is the latest of the import,
   its stages and its tasks `updated_at`. Each row shows state, stage progress,
   total duration from `requested_at` to `finished_at` (or now while unfinished),
   the last activity as a relative time with the full date and time in its title,
   and an amber partial import label when a test limit is set.
-- `/admin/imports/new/` holds the upload form. It sends the raw EPUB or PDF with
+- `/admin/imports/new/youtube/` holds the form for one video: its URL and the optional
+  pause. It uses the remote form `submitYoutubeImport`.
+- `/admin/imports/new/file/` holds the upload form. It sends the raw EPUB or PDF with
   `XMLHttpRequest` to `POST /admin/imports/upload`, so the browser reports upload
   progress. The route requires a signed-in administrator session and calls the
   same streaming upload helper as the admin API. The server computes the SHA-256

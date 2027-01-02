@@ -56,6 +56,9 @@ mailpit = "1.35.1"
 lnav = "0.14.1"
 rclone = "1.76.1"
 "github:lusingander/stu" = "0.8.0"
+# The import pipeline runs yt-dlp to read YouTube videos.
+# Keep the same version as in the Containerfile.
+yt-dlp = "2026.12.12"
 # Shelfline is a terminal OPDS client used to test the KOReader feed.
 # It runs with a private Python 3.12, because the system Python is 3.14 and
 # Shelfline only declares support for 3.11 and 3.12.

@@ -87,6 +87,14 @@ paragraph starting with — names the quoted person. A blockquote whose first li
 starts with [!TYPE] is a callout from the document, not a quotation. In
 [!TYPE|déduit] Title, a model wrote the title: do not attribute it to the author.
 
+Speakers: when speaker_attribution is 'text', the document is a dialogue and a model
+deduced the speaker names ("**Name :**" at the start of a paragraph) from the text. Some
+names can be wrong, mostly in short replies. Say that the attribution is automatic when
+you quote a speaker, and give timecode_url so that the reader can check. Do not build an
+argument on who said a sentence without this check. "Intervenant non identifié" or
+"Unidentified speaker" means that the speaker is unknown. In SQL, read
+metadata->>'speaker_attribution'.
+
 Citation: a semanticSearch result carries an absolute url that opens the cited
 passage on the site, anchored at its chunk. A readDocument header carries the url
 of the document. Use these urls when you cite a passage.`;
@@ -262,11 +270,14 @@ export async function createMcpReadonlyServer({ context }) {
                     "or read the whole document with readDocument. Do not select every chunk of a document.\n" +
                     "Each result contains content_node_id, nanoid, title, authors, " +
                     "original_published_date, video_duration_seconds, source_url, kind, derivative_kind, " +
-                    "derivative_variant, chunk_index, heading_path, quote_kind, quote_attribution, " +
+                    "derivative_variant, speaker_attribution, chunk_index, heading_path, quote_kind, quote_attribution, " +
                     "timecode_seconds, timecode_url, excerpt, distance, bm25_rank, vector_rank, rrf and url. " +
                     "quote_kind is 'exergue' or 'citation' when the passage is quoted speech; " +
                     "quote_attribution names the quoted person when present. Attribute such words to " +
                     "quote_attribution, not to the document author. " +
+                    "speaker_attribution is 'text' when a model deduced the speaker names of a dialogue " +
+                    "from the text: some names can be wrong, so never present them as certain. It is null " +
+                    "for other documents. " +
                     "video_duration_seconds is the source video length in seconds; null when the " +
                     "document has no video. " +
                     "timecode_seconds is the start of the passage in the source video, in seconds; " +
@@ -363,7 +374,8 @@ export async function createMcpReadonlyServer({ context }) {
                     "Read one content node as Markdown, in pages, by nanoid; a container returns its section outline.\n" +
                     "Returns one page of raw Markdown. The first line is an HTML comment with nanoid, " +
                     "offset, next_offset, total_chars, container, video_duration_seconds (when the " +
-                    "document has a video source) and url. When next_offset is not null, call " +
+                    "document has a video source), speaker_attribution and url. When speaker_attribution is " +
+                    "'text', the second line warns that some speaker names can be wrong. When next_offset is not null, call " +
                     "readDocument again with that offset. A blockquote (lines starting with >) is quoted " +
                     "speech unless its first line starts with [!TYPE]; a callout is document prose. " +
                     "A final paragraph starting with — names the quoted person, not the document " +
@@ -998,6 +1010,7 @@ async function handleReadDocument(args, context, server, clientSessionId) {
                 totalChars: node.totalChars,
                 isContainer: false,
                 videoDurationSeconds: node.videoDurationSeconds,
+                speakerAttribution: node.speakerAttribution,
                 url: citationUrl({ origin: context.origin, nanoid }),
             });
             const text = formatDocumentPage({ header, content: node.page });

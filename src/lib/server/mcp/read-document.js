@@ -1,5 +1,8 @@
 const NANOID_PATTERN = /^[0-9a-z]{10}$/;
 const MAX_DOCUMENT_OFFSET = 10_000_000;
+// Each page repeats the warning, because a client can read a page without the first one.
+const SPEAKERS_WARNING =
+    "<!-- WARNING: a model deduced the speaker names of this transcript from the text. Some names can be wrong. Do not present an attribution as certain; check it in the video before you quote. -->";
 const OUTLINE_TRUNCATED_MARKER = "[outline truncated:";
 
 export function isValidNanoid(value) {
@@ -26,6 +29,7 @@ export function buildDocumentHeader({
     isContainer,
     sections,
     videoDurationSeconds = null,
+    speakerAttribution = null,
     url = null,
 }) {
     const parts = [
@@ -42,7 +46,11 @@ export function buildDocumentHeader({
     }
     if (url) parts.push(`url=${url}`);
 
-    return `<!-- readDocument ${parts.join(" ")} -->`;
+    if (speakerAttribution) parts.push(`speaker_attribution=${speakerAttribution}`);
+
+    const header = `<!-- readDocument ${parts.join(" ")} -->`;
+
+    return speakerAttribution === "text" ? `${header}\n${SPEAKERS_WARNING}` : header;
 }
 
 export function escapeTableCell(value) {

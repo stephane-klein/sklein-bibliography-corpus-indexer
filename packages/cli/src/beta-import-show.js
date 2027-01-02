@@ -17,7 +17,7 @@ class ImportStageError extends Error {
 }
 
 function importLabel(importRecord) {
-    return importRecord.title ?? importRecord.source_file_name;
+    return importRecord.title ?? importRecord.source_file_name ?? importRecord.source_url;
 }
 
 export function formatImportTitle(document) {
@@ -28,8 +28,10 @@ export function formatImportTitle(document) {
 
 function importHeaderLines(document) {
     const importRecord = document.import;
+    const source =
+        importRecord.source_url ?? `${importRecord.source_file_name} · ${importRecord.source_byte_size} bytes`;
     const lines = [
-        `source: ${importRecord.source_file_name} · ${importRecord.source_byte_size} bytes · ${importRecord.source_sha256}`,
+        `source: ${source} · ${importRecord.source_sha256}`,
         `root: ${importRecord.root_nanoid} · ${importRecord.root_slug ?? "-"}`,
     ];
 
@@ -45,6 +47,10 @@ function importHeaderLines(document) {
 
     if (importRecord.slug_conflict_root_nanoid) {
         lines.push(`slug conflict with root: ${importRecord.slug_conflict_root_nanoid}`);
+    }
+
+    if (importRecord.authors_confirmation_required) {
+        lines.push("authors to confirm in the web interface");
     }
 
     if (importRecord.last_error) {
@@ -103,7 +109,7 @@ function importStopMessage(document) {
         case "paused":
             return "import paused";
         case "waiting_confirmation":
-            return "waiting for slug confirmation";
+            return "waiting for confirmation";
         case "failed":
             return "import failed";
         case "succeeded":

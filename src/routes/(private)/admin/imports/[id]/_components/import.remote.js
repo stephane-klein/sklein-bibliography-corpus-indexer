@@ -6,6 +6,7 @@ import { sql } from "#lib/server/pg.js";
 import { requireAdminSession } from "#lib/server/imports/remote-session.js";
 import {
     runCancelImport,
+    runConfirmImportAuthors,
     runConfirmImportSlug,
     runPauseImportBeforeStage,
     runPauseImportNow,
@@ -22,6 +23,20 @@ import { IMPORT_STAGES } from "#lib/shared/import-stages.js";
 const importIdSchema = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/, "Import id must be a positive integer"));
 const stageSchema = v.picklist(IMPORT_STAGES);
 const importIdFormSchema = v.object({ id: importIdSchema });
+// The form has one author on each line.
+const authorsFormSchema = v.object({
+    id: importIdSchema,
+    authors: v.pipe(
+        v.string(),
+        v.maxLength(5000),
+        v.transform((text) =>
+            text
+                .split("\n")
+                .map((author) => author.trim())
+                .filter((author) => author !== ""),
+        ),
+    ),
+});
 const pauseFormSchema = v.object({ id: importIdSchema, stage: stageSchema });
 const rerunFormSchema = v.object({ id: importIdSchema, from_stage: v.optional(stageSchema) });
 const cacheClearFormSchema = v.object({
@@ -97,6 +112,17 @@ export const confirmImport = form(importIdFormSchema, async ({ id }) => {
 
     void getImport(id).reconnect();
     return { ok: true, action: "confirm", state: data.state, next_stage: data.next_stage ?? null };
+});
+
+export const confirmImportAuthors = form(authorsFormSchema, async ({ id, authors }) => {
+    requireAdminSession();
+
+    const data = await runConfirmImportAuthors({ importId: id, authors, handledStages: handledImportStages() });
+
+    if (!data?.ok) return failure(data);
+
+    void getImport(id).reconnect();
+    return { ok: true, action: "confirm-authors", state: data.state };
 });
 
 export const pauseImport = form(pauseFormSchema, async ({ id, stage }) => {

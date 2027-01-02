@@ -8,11 +8,10 @@ export async function runBetaImportList({ url, token, pageSize = 50, offset = 0 
 
     for (const entry of body.data) {
         const partialLimits = formatPartialImportLimits(entry);
+        const source = entry.source_file_name ?? entry.source_url;
         const suffix = partialLimits ? ` [partial: ${partialLimits}]` : "";
 
-        console.log(
-            `#${entry.id} ${entry.state} ${entry.title ?? entry.source_file_name} (${entry.source_file_name}) ${entry.created_at}${suffix}`,
-        );
+        console.log(`#${entry.id} ${entry.state} ${entry.title ?? source} (${source}) ${entry.created_at}${suffix}`);
     }
 
     return body;

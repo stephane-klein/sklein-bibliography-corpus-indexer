@@ -1481,11 +1481,12 @@ COMMENT ON COLUMN model_prices.updated_at IS
 CREATE TABLE imports (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-    source_file_name TEXT NOT NULL,
-    source_content_type TEXT NOT NULL,
-    source_byte_size BIGINT NOT NULL,
+    source_file_name TEXT,
+    source_content_type TEXT,
+    source_byte_size BIGINT,
     source_sha256 TEXT NOT NULL,
-    source_object_key TEXT NOT NULL,
+    source_object_key TEXT,
+    source_url TEXT,
     root_nanoid TEXT NOT NULL UNIQUE,
     title TEXT,
     title_slug TEXT,
@@ -1497,6 +1498,9 @@ CREATE TABLE imports (
     pause_now_requested_at TIMESTAMPTZ,
     slug_conflict_root_nanoid TEXT,
     slug_confirmed_at TIMESTAMPTZ,
+    authors_confirmation_required BOOLEAN NOT NULL DEFAULT FALSE,
+    confirmed_authors TEXT[],
+    speaker_attribution TEXT,
     root_deleted_at TIMESTAMPTZ,
     last_error TEXT,
     requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1520,7 +1524,27 @@ CREATE TABLE imports (
         )),
     CONSTRAINT imports_max_documents_check CHECK (max_documents IS NULL OR max_documents > 0),
     CONSTRAINT imports_max_chunks_per_document_check
-        CHECK (max_chunks_per_document IS NULL OR max_chunks_per_document > 0)
+        CHECK (max_chunks_per_document IS NULL OR max_chunks_per_document > 0),
+    CONSTRAINT imports_source_url_check
+        CHECK (source_url ~ '^https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}$'),
+    CONSTRAINT imports_source_file_or_url_check
+        CHECK (
+            CASE
+                WHEN source_url IS NULL THEN
+                    num_nulls(source_file_name, source_content_type, source_byte_size, source_object_key) = 0
+                ELSE
+                    num_nonnulls(source_file_name, source_content_type, source_byte_size, source_object_key) = 0
+            END
+        ),
+    CONSTRAINT imports_confirmed_authors_check
+        CHECK (confirmed_authors IS NULL OR cardinality(confirmed_authors) > 0),
+    CONSTRAINT imports_speaker_attribution_check
+        CHECK (
+            CASE
+                WHEN source_url IS NULL THEN speaker_attribution IS NULL
+                ELSE speaker_attribution IS NOT NULL AND speaker_attribution IN ('text', 'none')
+            END
+        )
 );
 
 CREATE UNIQUE INDEX idx_imports_active_source_sha256
@@ -1535,20 +1559,22 @@ CREATE INDEX idx_imports_owner_created_at
     WHERE owner_user_id IS NOT NULL;
 
 COMMENT ON TABLE imports IS
-    'One uploaded EPUB or PDF source file and its import pipeline state. The source object lives in the imports bucket; root_nanoid is the stable root node identity assigned at creation.';
+    'One source, an uploaded EPUB or PDF file or a YouTube video, and its import pipeline state. An uploaded file lives in the imports bucket; root_nanoid is the stable root node identity assigned at creation.';
 
 COMMENT ON COLUMN imports.owner_user_id IS
     'Account that uploaded the import; the configured admin account for the admin token. NULL when the account is deleted.';
 COMMENT ON COLUMN imports.source_file_name IS
-    'Original file name of the uploaded source file.';
+    'Original file name of the uploaded source file. NULL for a YouTube video.';
 COMMENT ON COLUMN imports.source_content_type IS
-    'Uploaded source media type: application/epub+zip or application/pdf.';
+    'Uploaded source media type: application/epub+zip or application/pdf. NULL for a YouTube video.';
 COMMENT ON COLUMN imports.source_byte_size IS
-    'Uploaded source size in bytes, checked against the streamed object.';
+    'Uploaded source size in bytes, checked against the streamed object. NULL for a YouTube video.';
 COMMENT ON COLUMN imports.source_sha256 IS
-    'SHA-256 of the uploaded source file in sha256:<hex> format. The same hash cannot exist in another active import.';
+    'Fingerprint of the source in sha256:<hex> format: the SHA-256 of the uploaded file, or of the text youtube:<video id>. The same fingerprint cannot exist in another active import.';
 COMMENT ON COLUMN imports.source_object_key IS
-    'Object key of the source file in the imports bucket: imports/<import-id>/source/<file-name>.';
+    'Object key of the source file in the imports bucket: imports/<import-id>/source/<file-name>. NULL for a YouTube video.';
+COMMENT ON COLUMN imports.source_url IS
+    'Canonical URL of the YouTube video: https://www.youtube.com/watch?v=<video id>. NULL for an uploaded file.';
 COMMENT ON COLUMN imports.root_nanoid IS
     'Stable root content node nanoid assigned when the import is created.';
 COMMENT ON COLUMN imports.title IS
@@ -1558,7 +1584,7 @@ COMMENT ON COLUMN imports.title_slug IS
 COMMENT ON COLUMN imports.root_slug IS
     'Final root node slug: <root_nanoid>-<title_slug>.';
 COMMENT ON COLUMN imports.state IS
-    'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict awaits admin confirmation; paused: stopped before a stage or by a pause now request; succeeded: all stages succeeded or skipped; failed: a stage failed; cancelled: an administrator cancelled the import.';
+    'pending: queued or waiting for a worker; running: a stage is executing; waiting_confirmation: a readable slug conflict or the proposed authors await admin confirmation; paused: stopped before a stage or by a pause now request; succeeded: all stages succeeded or skipped; failed: a stage failed; cancelled: an administrator cancelled the import.';
 COMMENT ON COLUMN imports.pause_at_stage IS
     'Stage before which the pipeline will stop; NULL when no pause was requested.';
 COMMENT ON COLUMN imports.max_documents IS
@@ -1571,6 +1597,12 @@ COMMENT ON COLUMN imports.slug_conflict_root_nanoid IS
     'Root nanoid of another active book with the same readable title slug and a different source fingerprint.';
 COMMENT ON COLUMN imports.slug_confirmed_at IS
     'When the admin confirmed that the readable slug conflict may continue; NULL after metadata until confirmed.';
+COMMENT ON COLUMN imports.authors_confirmation_required IS
+    'True when the metadata stage proposed no author or an author that the corpus does not know, until an administrator confirms the authors.';
+COMMENT ON COLUMN imports.confirmed_authors IS
+    'Authors that an administrator confirmed or corrected. They replace the proposed authors and survive a rerun. NULL when nobody confirmed them.';
+COMMENT ON COLUMN imports.speaker_attribution IS
+    'How the names of the speakers are found in a dialogue video: text means that a model deduces them from the transcript, none means that the document has no names. NULL for an uploaded file.';
 COMMENT ON COLUMN imports.root_deleted_at IS
     'When the imported book was deleted; cleared when the index stage recreates the book. The import, its stages and its cache remain as history.';
 COMMENT ON COLUMN imports.last_error IS

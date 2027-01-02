@@ -28,6 +28,7 @@ test("maps a hybrid result", () => {
             kind: "book",
             derivative_kind: "translation",
             derivative_variant: "literary",
+            speaker_attribution: "text",
             bestChunk: { heading_path: "A > B", chunk_index: 41, content: "Un extrait." },
             distance: 0.2,
             bm25Rank: 3,
@@ -42,6 +43,7 @@ test("maps a hybrid result", () => {
     assert.equal(result.kind, "book");
     assert.equal(result.derivative_kind, "translation");
     assert.equal(result.derivative_variant, "literary");
+    assert.equal(result.speaker_attribution, "text");
     assert.equal(result.chunk_index, 41);
     assert.equal(result.timecode_seconds, null);
     assert.equal(result.timecode_url, null);

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import * as yaml from "js-yaml";
 
-import { buildBookDocuments } from "../../src/lib/server/imports/book-files.js";
+import { buildImportDocuments } from "../../src/lib/server/imports/book-files.js";
 import { buildChunkDocument } from "../../src/lib/server/imports/chunks-stage.js";
 import { parseMarkdown } from "../../src/lib/server/imports/markdown-files.js";
 
@@ -25,7 +25,7 @@ test("chunks and sidecars match the existing CLI corpus files", () => {
         const { frontmatter, body } = parseMarkdown(raw);
         return { relativePath, raw, frontmatter, body };
     });
-    const documents = buildBookDocuments({ config, files });
+    const documents = buildImportDocuments({ config, files });
     const sidecarPaths = readdirSync(markdownDir, { recursive: true })
         .filter((fileName) => fileName.endsWith(".md.yaml"))
         .map((fileName) => fileName.split(sep).join("/"))

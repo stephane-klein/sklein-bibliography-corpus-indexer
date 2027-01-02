@@ -718,6 +718,21 @@
         </dl>
     {/if}
 
+    {#if data.contentNode.speaker_attribution === "text"}
+        <aside
+            class="reading-measure mb-8 rounded-sm border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+            aria-labelledby="speaker-warning-title"
+        >
+            <p
+                id="speaker-warning-title"
+                class="font-semibold"
+            >
+                {m.documents_speakers_warning_title()}
+            </p>
+            <p class="mt-1">{m.documents_speakers_warning_text()}</p>
+        </aside>
+    {/if}
+
     {#if data.contentNode.source_files.length > 0}
         <section class="reading-measure mb-8">
             <h2 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">

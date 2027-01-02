@@ -3,7 +3,7 @@
     import { m } from "#lib/paraglide/messages.js";
     import { formatDateTime } from "#lib/shared/format-date.js";
     import { elapsedSeconds, formatElapsedDuration } from "#lib/shared/format-duration.js";
-    import { formatFileSize } from "#lib/shared/format-file-size.js";
+    import { importSourceLabel, importTitle } from "#lib/shared/import-source-label.js";
     import { formatRelativeTime } from "#lib/shared/format-relative-time.js";
     import { IMPORT_POLL_INTERVAL_SECONDS } from "#lib/shared/import-poll.js";
     import { getImports } from "./_components/imports.remote.js";
@@ -88,12 +88,20 @@
 <main class="page px-5 pt-7 pb-16">
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-xl font-bold">{m.admin_imports_title()}</h1>
-        <a
-            class="inline-block rounded-sm bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600"
-            href="/admin/imports/new/"
-        >
-            {m.admin_imports_new_title()}
-        </a>
+        <div class="flex flex-wrap gap-2">
+            <a
+                class="inline-block rounded-sm bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+                href="/admin/imports/new/file/"
+            >
+                {m.admin_imports_file_title()}
+            </a>
+            <a
+                class="inline-block rounded-sm bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+                href="/admin/imports/new/youtube/"
+            >
+                {m.admin_imports_youtube_title()}
+            </a>
+        </div>
     </div>
 
     <section aria-labelledby="imports-list-title">
@@ -191,13 +199,13 @@
                                         class="font-semibold text-blue-700 no-underline hover:underline focus-visible:outline-2 focus-visible:outline-blue-600"
                                         href={`/admin/imports/${item.id}/`}
                                         aria-label={m.admin_imports_open_detail({
-                                            name: item.title ?? item.source_file_name,
+                                            name: importTitle(item),
                                         })}
                                     >
-                                        {item.title ?? item.source_file_name}
+                                        {importTitle(item)}
                                     </a>
                                     <div class="mt-0.5 text-xs text-gray-500">
-                                        {item.source_file_name} · {formatFileSize(item.source_byte_size)}
+                                        {importSourceLabel(item)}
                                     </div>
                                     {#if partialLimitsText(item)}
                                         <div

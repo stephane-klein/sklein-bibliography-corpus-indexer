@@ -1,6 +1,7 @@
 import { logger } from "#lib/server/logger.js";
 import { sql } from "#lib/server/pg.js";
 import { deleteImportObjects } from "./cache.js";
+import { publicationFolder } from "./publication-folder.js";
 import { deleteSourceObject } from "./source-copy.js";
 import { isImportsStorageConfigured, isStorageConfigured } from "#lib/server/storage.js";
 
@@ -36,6 +37,7 @@ export async function deleteImportedBook(nanoid) {
     const [book] = await sql`
         SELECT n.slug,
                n.nanoid,
+               n.source_kind,
                i.id::text AS import_id,
                i.state
           FROM hierarchical_content_nodes n
@@ -66,7 +68,9 @@ export async function deleteImportedBook(nanoid) {
     let deletedFinalObjects;
 
     try {
-        deletedFinalObjects = await deleteImportObjects({ prefix: `books/${book.slug}/` });
+        deletedFinalObjects = await deleteImportObjects({
+            prefix: `${publicationFolder({ sourceKind: book.source_kind, slug: book.slug })}/`,
+        });
 
         for (const sourceFile of sourceFiles) {
             await deleteSourceObject(sourceFile.object_key);

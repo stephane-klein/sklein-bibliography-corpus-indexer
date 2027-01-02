@@ -26,7 +26,7 @@ Files are loaded on demand by the agent toolchain.
 - [`database.md`](./database.md) — local SQL access through mise tasks, dynamic connection URL and schema overview
 - [`error-tracking.md`](./error-tracking.md) — optional Rustrak error tracking: Helm hook, tunnel, data policy and source maps
 - [`i18n.md`](./i18n.md) — Paraglide JS i18n implementation details
-- [`imports.md`](./imports.md) — book import pipeline: upload, seven stages, cache, pause/pause now/cancel/resume and confirmation
+- [`imports.md`](./imports.md) — import pipeline for books and YouTube videos: sources, five stages, cache, pause/pause now/cancel/resume and confirmation
 - [`invitations.md`](./invitations.md) — invitation links, quotas and the moderation queue
 - [`jobs.md`](./jobs.md) — asynchronous jobs, claim loop, retries, heartbeat and cron schedules
 - [`mcp.md`](./mcp.md) — MCP read-only server, `vectorize()` rewrite and access log

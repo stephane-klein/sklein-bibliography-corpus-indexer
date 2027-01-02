@@ -4,7 +4,13 @@ import { collectionSyncSchema } from "#lib/server/api-schemas/collection.js";
 import { contentChunkStartSecondsSchema, contentChunkSyncSchema } from "#lib/server/api-schemas/content-chunk.js";
 import { contentNodeSyncSchema } from "#lib/server/api-schemas/content-node.js";
 import { embeddingRequestSchema } from "#lib/server/api-schemas/embedding.js";
-import { importCacheClearSchema, importPauseSchema, importRerunSchema } from "#lib/server/api-schemas/import.js";
+import {
+    importAuthorsSchema,
+    importCacheClearSchema,
+    importPauseSchema,
+    importRerunSchema,
+    importYoutubeCreateSchema,
+} from "#lib/server/api-schemas/import.js";
 import { userFieldsSchema, userPatchSchema, userSyncUpsertSchema } from "#lib/server/api-schemas/user.js";
 
 // Request-body schemas are derived from the valibot schemas that actually
@@ -152,6 +158,14 @@ const contentChunkStartSecondsJson = stripSchemaMeta(
 const embeddingRequestJson = stripSchemaMeta(
     toJsonSchema(embeddingRequestSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
+const importYoutubeCreateJson = stripSchemaMeta(
+    toJsonSchema(importYoutubeCreateSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+
+const importAuthorsJson = stripSchemaMeta(
+    toJsonSchema(importAuthorsSchema, { target: "openapi-3.0", errorMode: "ignore" }),
+);
+
 const importPauseJson = stripSchemaMeta(
     toJsonSchema(importPauseSchema, { target: "openapi-3.0", errorMode: "ignore" }),
 );
@@ -1050,6 +1064,45 @@ export function GET() {
                     },
                 },
             },
+            "/api/v1/admin/imports/youtube": {
+                post: {
+                    summary: "Create an import from a YouTube video (admin)",
+                    description:
+                        "Creates an import for one video and schedules its metadata stage. The pipeline reads the subtitles of the video, in French or in English, and a language model turns them into Markdown. A video that already has an import or a document in the corpus is refused with 409. The request does not call YouTube, so a video without subtitles fails later in the metadata stage.",
+                    security: [{ adminBearer: [] }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/ImportYoutubeCreateRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        201: {
+                            description: "Import created",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: { $ref: "#/components/schemas/ImportSummary" },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
+                        500: { $ref: "#/components/responses/InternalError" },
+                        503: { $ref: "#/components/responses/ServiceUnavailable" },
+                    },
+                },
+            },
             "/api/v1/admin/imports/{id}": {
                 get: {
                     summary: "Get one import with its stages and costs (admin)",
@@ -1113,6 +1166,54 @@ export function GET() {
                         401: { $ref: "#/components/responses/Unauthorized" },
                         404: { $ref: "#/components/responses/NotFound" },
                         409: { $ref: "#/components/responses/Conflict" },
+                    },
+                },
+            },
+            "/api/v1/admin/imports/{id}/authors": {
+                post: {
+                    summary: "Confirm or correct the authors of a video import (admin)",
+                    description:
+                        "Stores the authors of a video import. An import that waits for its authors then continues, unless it also waits for a slug confirmation. A paused or finished import only stores them: the markdown stage uses them at its next run.",
+                    security: [{ adminBearer: [] }],
+                    parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+                    requestBody: {
+                        required: true,
+                        content: {
+                            "application/json": {
+                                schema: { $ref: "#/components/schemas/ImportAuthorsRequest" },
+                            },
+                        },
+                    },
+                    responses: {
+                        200: {
+                            description: "Authors confirmed",
+                            content: {
+                                "application/json": {
+                                    schema: {
+                                        type: "object",
+                                        properties: {
+                                            data: {
+                                                type: "object",
+                                                properties: {
+                                                    ok: { type: "boolean" },
+                                                    authors: { type: "array", items: { type: "string" } },
+                                                    state: { type: "string" },
+                                                    next_stage: { type: "string", nullable: true },
+                                                    job_id: { type: "string", nullable: true },
+                                                },
+                                            },
+                                            _links: { $ref: "#/components/schemas/Links" },
+                                        },
+                                        required: ["data"],
+                                    },
+                                },
+                            },
+                        },
+                        400: { $ref: "#/components/responses/BadRequest" },
+                        401: { $ref: "#/components/responses/Unauthorized" },
+                        404: { $ref: "#/components/responses/NotFound" },
+                        409: { $ref: "#/components/responses/Conflict" },
+                        422: { $ref: "#/components/responses/Unprocessable" },
                     },
                 },
             },
@@ -1877,10 +1978,17 @@ export function GET() {
                     properties: {
                         id: { type: "string", example: "1" },
                         owner_user_id: { type: "string", nullable: true },
-                        source_file_name: { type: "string", example: "book.epub" },
-                        source_content_type: { type: "string", example: "application/epub+zip" },
-                        source_byte_size: { type: "integer", example: 972105 },
+                        source_file_name: { type: "string", nullable: true, example: "book.epub" },
+                        source_content_type: { type: "string", nullable: true, example: "application/epub+zip" },
+                        source_byte_size: { type: "integer", nullable: true, example: 972105 },
                         source_sha256: { type: "string" },
+                        source_url: {
+                            type: "string",
+                            nullable: true,
+                            example: "https://www.youtube.com/watch?v=ZKiqvj-qrK8",
+                            description: "Set for a video. The file fields are then null.",
+                        },
+                        authors_confirmation_required: { type: "boolean" },
                         root_nanoid: { type: "string", example: "8sdwd15phu" },
                         title: { type: "string", nullable: true },
                         title_slug: { type: "string", nullable: true },
@@ -1955,6 +2063,12 @@ export function GET() {
                         children: { type: "array", items: { $ref: "#/components/schemas/ImportTask" } },
                     },
                 },
+                ImportYoutubeCreateRequest: {
+                    ...importYoutubeCreateJson,
+                },
+                ImportAuthorsRequest: {
+                    ...importAuthorsJson,
+                },
                 ImportPauseRequest: {
                     ...importPauseJson,
                 },
@@ -1972,11 +2086,21 @@ export function GET() {
                             properties: {
                                 id: { type: "string" },
                                 owner_user_id: { type: "string", nullable: true },
-                                source_file_name: { type: "string" },
-                                source_content_type: { type: "string" },
-                                source_byte_size: { type: "integer" },
+                                source_file_name: { type: "string", nullable: true },
+                                source_content_type: { type: "string", nullable: true },
+                                source_byte_size: { type: "integer", nullable: true },
                                 source_sha256: { type: "string" },
-                                source_object_key: { type: "string" },
+                                source_object_key: { type: "string", nullable: true },
+                                source_url: { type: "string", nullable: true },
+                                authors_confirmation_required: { type: "boolean" },
+                                confirmed_authors: { type: "array", nullable: true, items: { type: "string" } },
+                                speaker_attribution: {
+                                    type: "string",
+                                    nullable: true,
+                                    enum: ["text", "none", null],
+                                    description:
+                                        "How a dialogue video gets the names of its speakers. text: a model deduces them from the transcript, and it can be wrong. null for an uploaded file.",
+                                },
                                 root_nanoid: { type: "string" },
                                 title: { type: "string", nullable: true },
                                 title_slug: { type: "string", nullable: true },

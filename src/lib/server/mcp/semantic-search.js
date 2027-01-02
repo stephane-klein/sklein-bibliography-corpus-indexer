@@ -59,6 +59,7 @@ export function toSemanticResult(document, origin = null) {
         kind: document.kind ?? null,
         derivative_kind: document.derivative_kind ?? null,
         derivative_variant: document.derivative_variant ?? null,
+        speaker_attribution: document.speaker_attribution ?? null,
         chunk_index: chunk?.chunk_index ?? null,
         heading_path: chunk?.heading_path ?? null,
         quote_kind: chunk?.quote_kind ?? null,

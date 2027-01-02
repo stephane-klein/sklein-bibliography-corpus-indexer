@@ -24,3 +24,4 @@ decision month and `NNN` is a zero-padded sequence number.
 - [`2026-12_015-rustrak-error-tracking.md`](./2026-12_015-rustrak-error-tracking.md) — Rustrak error tracking through official Sentry SDKs and a Helm hook
 - [`2026-12_016-pdf-page-vision.md`](./2026-12_016-pdf-page-vision.md) — Convert PDF books with one vision call per page
 - [`2027-01_017-epub-block-labels.md`](./2027-01_017-epub-block-labels.md) — Label every block of an EPUB with a model
+- [`2027-01_018-youtube-video-imports.md`](./2027-01_018-youtube-video-imports.md) — Import YouTube videos through the import pipeline

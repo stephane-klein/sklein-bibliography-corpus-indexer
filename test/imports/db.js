@@ -2851,3 +2851,186 @@ test("a refused rerun keeps the test limits", { skip: !hasDatabase }, async () =
         assert.equal((await removeTestLimits(tx, "999999999")).reason, "import_not_found");
     });
 });
+
+const VIDEO_URL = "https://www.youtube.com/watch?v=ZKiqvj-qrK8";
+
+async function createVideoImport(tx, { ownerUserId, sha, pauseAtStage = null }) {
+    const [row] = await tx.unsafe(
+        `SELECT create_import_with_stages_and_first_job(
+            _import_id => nextval(pg_get_serial_sequence('imports', 'id')),
+            _owner_user_id => $1::text,
+            _source_file_name => NULL,
+            _source_content_type => NULL,
+            _source_byte_size => NULL,
+            _source_sha256 => $2::text,
+            _source_object_key => NULL,
+            _pause_at_stage => $3::text,
+            _source_url => $4::text
+        ) AS data`,
+        [ownerUserId, sha, pauseAtStage, VIDEO_URL],
+    );
+
+    return row.data;
+}
+
+async function completeVideoMetadata(tx, importId, { conflict = null, isConfirmationRequired = true } = {}) {
+    await startStage(tx, importId, "metadata");
+
+    const [row] = await tx.unsafe(
+        `SELECT complete_import_stage_and_enqueue_next(
+            _import_id => $1::bigint,
+            _stage => 'metadata',
+            _cache_key => 'sha256:metadata',
+            _artifact_prefix => 'cache/metadata/',
+            _handled_stages => $2::text[],
+            _title => 'Video',
+            _title_slug => 'video',
+            _root_slug => 'aaaaaaaaaa-video',
+            _slug_conflict_root_nanoid => $3::text,
+            _authors_confirmation_required => $4::boolean
+        ) AS data`,
+        [importId, ["metadata", "markdown"], conflict, isConfirmationRequired],
+    );
+
+    return row.data;
+}
+
+async function confirmImport(tx, importId, handledStages) {
+    const [row] = await tx.unsafe(
+        `SELECT confirm_import_slug(
+            _import_id => $1::bigint,
+            _handled_stages => $2::text[]
+        ) AS data`,
+        [importId, handledStages],
+    );
+
+    return row.data;
+}
+
+async function confirmAuthors(tx, importId, authors) {
+    const [row] = await tx.unsafe(
+        `SELECT confirm_import_authors(
+            _import_id => $1::bigint,
+            _authors => $2::text[],
+            _handled_stages => $3::text[]
+        ) AS data`,
+        [importId, authors, ["metadata", "markdown"]],
+    );
+
+    return row.data;
+}
+
+test("a video import waits for its authors, then continues", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "video-authors");
+        const created = await createVideoImport(tx, { ownerUserId, sha: sourceSha("video-authors") });
+
+        assert.equal(created.source_url, VIDEO_URL);
+        assert.equal(created.source_file_name, null);
+        assert.equal(created.next_stage, "metadata");
+        assert.equal((await confirmAuthors(tx, created.id, ["Name"])).reason, "import_has_active_job");
+
+        const completed = await completeVideoMetadata(tx, created.id);
+        assert.equal(completed.state, "waiting_confirmation");
+        assert.equal(completed.authors_confirmation_required, true);
+        assert.equal((await confirmAuthors(tx, created.id, [])).reason, "authors_required");
+
+        const confirmed = await confirmAuthors(tx, created.id, ["First Name", "Second Name"]);
+        assert.equal(confirmed.ok, true);
+        assert.equal(confirmed.next_stage, "markdown");
+        assert.deepEqual(confirmed.authors, ["First Name", "Second Name"]);
+
+        const started = await startStage(tx, created.id, "markdown");
+        assert.equal(started.import.source_url, VIDEO_URL);
+        assert.deepEqual(started.import.confirmed_authors, ["First Name", "Second Name"]);
+    });
+});
+
+test("a video import with known authors does not wait", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "video-known");
+        const created = await createVideoImport(tx, { ownerUserId, sha: sourceSha("video-known") });
+        const completed = await completeVideoMetadata(tx, created.id, { isConfirmationRequired: false });
+
+        assert.equal(completed.next_stage, "markdown");
+    });
+});
+
+test("a video import waits for the slug and for the authors", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "video-both");
+        const first = await createVideoImport(tx, { ownerUserId, sha: sourceSha("video-both-1") });
+        const second = await createVideoImport(tx, { ownerUserId, sha: sourceSha("video-both-2") });
+
+        await completeVideoMetadata(tx, first.id, { conflict: "bbbbbbbbbb" });
+        assert.equal((await confirmImport(tx, first.id, ["markdown"])).state, "waiting_confirmation");
+        assert.equal((await confirmAuthors(tx, first.id, ["Name"])).next_stage, "markdown");
+
+        await completeVideoMetadata(tx, second.id, { conflict: "bbbbbbbbbb" });
+        assert.equal((await confirmAuthors(tx, second.id, ["Name"])).state, "waiting_confirmation");
+        assert.equal((await confirmImport(tx, second.id, ["markdown"])).next_stage, "markdown");
+    });
+});
+
+test(
+    "a paused video import stores corrected authors and keeps them after a rerun",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "video-paused");
+            const created = await createVideoImport(tx, {
+                ownerUserId,
+                sha: sourceSha("video-paused"),
+                pauseAtStage: "markdown",
+            });
+
+            assert.equal(
+                (await completeVideoMetadata(tx, created.id, { isConfirmationRequired: false })).state,
+                "paused",
+            );
+            assert.equal((await confirmAuthors(tx, created.id, ["Right Name"])).state, "paused");
+
+            await tx`UPDATE jobs SET state = 'succeeded' WHERE payload->>'importId' = ${created.id}`;
+            assert.equal((await rerunImport(tx, created.id, "metadata", ["metadata", "markdown"])).ok, true);
+            assert.equal((await completeVideoMetadata(tx, created.id)).next_stage, "markdown");
+        });
+    },
+);
+
+test("an import has a file or a URL, and only a video has editable authors", { skip: !hasDatabase }, async () => {
+    await withRollback(async (tx) => {
+        const ownerUserId = await createUser(tx, "video-check");
+        const file = await createImport(tx, { ownerUserId, sha: sourceSha("video-check") });
+
+        assert.equal((await confirmAuthors(tx, file.id, ["Name"])).reason, "authors_not_editable");
+        await assert.rejects(
+            tx.savepoint(
+                (nested) => nested`UPDATE imports SET source_url = ${VIDEO_URL} WHERE id = ${file.id}::bigint`,
+            ),
+            /imports_source_file_or_url_check/,
+        );
+    });
+});
+
+test(
+    "a video import names the speakers by default, and a file import has no such choice",
+    { skip: !hasDatabase },
+    async () => {
+        await withRollback(async (tx) => {
+            const ownerUserId = await createUser(tx, "video-speakers");
+            const video = await createVideoImport(tx, { ownerUserId, sha: sourceSha("video-speakers") });
+            const file = await createImport(tx, { ownerUserId, sha: sourceSha("file-speakers") });
+            const [stored] = await tx`SELECT speaker_attribution FROM imports WHERE id = ${file.id}::bigint`;
+
+            assert.equal(video.speaker_attribution, "text");
+            assert.equal(stored.speaker_attribution, null);
+            assert.equal((await startStage(tx, video.id, "metadata")).import.speaker_attribution, "text");
+            await assert.rejects(
+                tx.savepoint(
+                    (nested) => nested`UPDATE imports SET speaker_attribution = 'audio' WHERE id = ${video.id}::bigint`,
+                ),
+                /imports_speaker_attribution_check/,
+            );
+        });
+    },
+);

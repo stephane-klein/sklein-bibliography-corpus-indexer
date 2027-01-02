@@ -29,7 +29,7 @@ export function validateArtifactRelativePath(rawPath) {
 
 // Maps a requested artifact path to its key in the imports bucket. Regular
 // stages resolve under their cache prefix. The index stage exposes the
-// published final book folder instead of its small cache prefix.
+// published final folder instead of its small cache prefix.
 export function resolveArtifactBaseKey({ stage, artifactPrefix, rootSlug, relativePath }) {
     const segments = validateArtifactRelativePath(relativePath);
 
@@ -37,12 +37,10 @@ export function resolveArtifactBaseKey({ stage, artifactPrefix, rootSlug, relati
 
     if (stage === "index") {
         if (typeof rootSlug !== "string" || rootSlug === "") return null;
-        if (segments[0] !== "books" || segments[1] !== rootSlug) return null;
-
-        const rest = segments.slice(2);
+        if (!["books", "videos"].includes(segments[0]) || segments[1] !== rootSlug) return null;
 
         return {
-            baseKey: rest.length > 0 ? `books/${rootSlug}/${rest.join("/")}` : `books/${rootSlug}`,
+            baseKey: segments.join("/"),
             target: "final",
         };
     }

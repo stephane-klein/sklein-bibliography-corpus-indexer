@@ -1,5 +1,5 @@
 import { buildImportStageCache, listImportObjectKeys, readImportObjectText, writeImportObjectText } from "./cache.js";
-import { buildBookDocuments, loadMarkdownFiles } from "./book-files.js";
+import { buildImportDocuments, loadMarkdownFiles } from "./book-files.js";
 import { MAX_CHUNK_TOKENS, SPLITTER, TOKENIZER, chunkMarkdown } from "./chunking.js";
 import { parseYaml } from "./metadata.js";
 import { contentHashOf, serializeSidecar, SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
@@ -49,7 +49,7 @@ export async function runChunksStage({ importRecord, stageRecord, checkpoint }) 
 
     const existingKeys = new Set(await listImportObjectKeys({ prefix: cache.artifactPrefix }));
     const files = await loadMarkdownFiles(markdownStage.artifact_prefix);
-    const documents = buildBookDocuments({ config, files });
+    const documents = buildImportDocuments({ config, files });
     const taskResults = [];
     let chunkCount = 0;
 

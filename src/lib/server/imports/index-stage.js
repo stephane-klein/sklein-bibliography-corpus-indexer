@@ -9,7 +9,7 @@ import {
     readImportObjectText,
     writeImportObjectText,
 } from "./cache.js";
-import { buildBookDocuments, loadMarkdownFiles } from "./book-files.js";
+import { buildImportDocuments, loadMarkdownFiles } from "./book-files.js";
 import { validateContentChunkSyncRequest, syncContentChunks } from "#lib/server/content-chunk-sync-request.js";
 import { syncContentNodes, validateContentNodeSyncRequest } from "#lib/server/content-node-sync-request.js";
 import { hashEmbeddingInputs } from "./embedding-inputs.js";
@@ -17,6 +17,7 @@ import { decodeEmbeddingsFile } from "./embeddings-file.js";
 import { resolveImportLanguage } from "./language.js";
 import { normalizeAuthors, normalizeOriginalPublishedDate } from "./markdown-files.js";
 import { parseYaml } from "./metadata.js";
+import { publicationFolder } from "./publication-folder.js";
 import { SIDECAR_SCHEMA_VERSION } from "./sidecar.js";
 import { copyImportSourceToSources } from "./source-copy.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
@@ -25,9 +26,10 @@ import { sql } from "#lib/server/pg.js";
 const INDEX_CODE_VERSION = "1";
 const EXPECTED_DIMENSION = 1024;
 
-function toApiDocument({ node, config, bookDirName, language }) {
+function toApiDocument({ node, config, language }) {
     const bibliography = config.bibliography ?? {};
     const file = node.file;
+    const folder = publicationFolder({ sourceKind: bibliography.source_kind, slug: config.slug });
 
     return {
         slug: node.slug,
@@ -42,17 +44,43 @@ function toApiDocument({ node, config, bookDirName, language }) {
         language,
         authors: normalizeAuthors(bibliography.authors),
         original_published_date: normalizeOriginalPublishedDate(bibliography.original_published_date),
-        markdown_source_file: file ? `books/${bookDirName}/markdown/${file.relativePath}` : null,
+        markdown_source_file: file ? `${folder}/markdown/${file.relativePath}` : null,
         markdown_source_file_hash: file ? `sha256:${createHash("sha256").update(file.raw).digest("hex")}` : null,
         markdown_source_file_estimate_token_count: file ? Math.ceil(file.body.length / 4) : 0,
         metadata: node.metadata,
     };
 }
 
+// The Markdown file of a video holds its metadata, with the authors that the administrator
+// confirmed.
+function toVideoApiDocument({ node, config, language }) {
+    const { frontmatter } = node.file;
+
+    return {
+        ...toApiDocument({ node, config, language }),
+        source_url: frontmatter.source_url,
+        authors: normalizeAuthors(frontmatter.authors),
+        video_duration_seconds: frontmatter.video_duration_seconds ?? null,
+    };
+}
+
+function buildVideoSyncBody({ config, files }) {
+    const language = resolveImportLanguage(config.bibliography.language);
+    const [{ node }] = buildImportDocuments({ config, files });
+
+    return {
+        upsert: [toVideoApiDocument({ node, config, language })],
+        prune: { scope_slug: config.slug, keep_slugs: [config.slug] },
+        dry_run: false,
+    };
+}
+
 export function buildNodeSyncBody({ config, files }) {
+    if (config.bibliography?.source_kind === "video") return buildVideoSyncBody({ config, files });
+
     const rootSlug = config.slug;
     const language = resolveImportLanguage(config.bibliography?.language) ?? "en";
-    const nodes = buildBookDocuments({ config, files }).map((document) => document.node);
+    const nodes = buildImportDocuments({ config, files }).map((document) => document.node);
     const rootNodes = [
         {
             slug: rootSlug,
@@ -75,7 +103,7 @@ export function buildNodeSyncBody({ config, files }) {
                 breadcrumb: [config.title],
             },
         },
-        ...nodes.map((node) => toApiDocument({ node, config, bookDirName: rootSlug, language })),
+        ...nodes.map((node) => toApiDocument({ node, config, language })),
     ];
 
     return {
@@ -88,7 +116,7 @@ export function buildNodeSyncBody({ config, files }) {
     };
 }
 
-function validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, rootSlug }) {
+function validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, folder }) {
     if (!document || typeof document !== "object" || Array.isArray(document)) {
         throw new Error(`Embeddings sidecar must be a YAML object: ${relativePath}`);
     }
@@ -105,7 +133,7 @@ function validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, rootS
         throw new Error(`Invalid embeddings sidecar for ${relativePath}`);
     }
 
-    const expectedSource = `books/${rootSlug}/markdown/${relativePath}`;
+    const expectedSource = `${folder}/markdown/${relativePath}`;
     if (manifest.source_file !== expectedSource) {
         throw new Error(`Embeddings sidecar source_file does not match ${relativePath}`);
     }
@@ -216,7 +244,7 @@ function buildChunkSyncRequest({ document, manifest, chunks, embeddings }) {
     };
 }
 
-async function loadEmbeddingRecords({ embeddingsStage, documents, rootSlug }) {
+async function loadEmbeddingRecords({ embeddingsStage, documents, folder }) {
     const prefix = `${embeddingsStage.artifact_prefix}markdown/`;
     const keys = await listImportObjectKeys({ prefix });
     const sidecarKeys = keys.filter((key) => key.endsWith(".md.yaml"));
@@ -227,7 +255,7 @@ async function loadEmbeddingRecords({ embeddingsStage, documents, rootSlug }) {
         const document = parseYaml(await readImportObjectText(key));
         const binaryKey = `${prefix}${relativePath}.embeddings.bin`;
         const binaryBuffer = await readImportObjectBytes(binaryKey);
-        byPath.set(relativePath, validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, rootSlug }));
+        byPath.set(relativePath, validateEmbeddingsSidecar({ relativePath, document, binaryBuffer, folder }));
     }
 
     return documents.map((document) => {
@@ -261,8 +289,8 @@ async function copyPrefix({ fromPrefix, toPrefix, filter = () => true }) {
     return copied;
 }
 
-async function publishBook({ metadataStage, markdownStage, embeddingsStage, rootSlug }) {
-    const targetPrefix = `books/${rootSlug}/`;
+async function publishFiles({ metadataStage, markdownStage, embeddingsStage, folder }) {
+    const targetPrefix = `${folder}/`;
 
     await deleteImportObjects({ prefix: targetPrefix });
     const metadataCount = await copyPrefix({ fromPrefix: metadataStage.artifact_prefix, toPrefix: targetPrefix });
@@ -285,18 +313,49 @@ async function publishBook({ metadataStage, markdownStage, embeddingsStage, root
     };
 }
 
+async function saveSourceFile(tx, { importRecord, copiedSource, nodeSlug }) {
+    const [sourceFile] = await tx`
+        INSERT INTO content_node_source_files (
+            node_slug,
+            object_key,
+            file_name,
+            content_type,
+            byte_size,
+            sha256
+        )
+        VALUES (
+            ${nodeSlug},
+            ${copiedSource.objectKey},
+            ${importRecord.source_file_name},
+            ${importRecord.source_content_type},
+            ${copiedSource.fileSize},
+            ${importRecord.source_sha256}
+        )
+        ON CONFLICT (node_slug, file_name) DO UPDATE
+           SET object_key = EXCLUDED.object_key,
+               content_type = EXCLUDED.content_type,
+               byte_size = EXCLUDED.byte_size,
+               sha256 = EXCLUDED.sha256,
+               updated_at = NOW()
+        RETURNING id::text AS id, object_key, file_name, content_type, byte_size, sha256
+    `;
+
+    return { ...sourceFile, byte_size: Number(sourceFile.byte_size), copied: copiedSource.copied };
+}
+
 export async function runIndexStage({ importRecord, checkpoint }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
     const markdownStage = await loadSucceededImportStage(importRecord.id, "markdown");
     const chunksStage = await loadSucceededImportStage(importRecord.id, "chunks");
     const embeddingsStage = await loadSucceededImportStage(importRecord.id, "embeddings");
     const config = parseYaml(await readImportObjectText(`${metadataStage.artifact_prefix}config.yaml`));
+    const folder = publicationFolder({ sourceKind: config.bibliography?.source_kind, slug: config.slug });
     const files = await loadMarkdownFiles(markdownStage.artifact_prefix);
-    const documents = buildBookDocuments({ config, files });
+    const documents = buildImportDocuments({ config, files });
     const embeddingRecords = await loadEmbeddingRecords({
         embeddingsStage,
         documents,
-        rootSlug: config.slug,
+        folder,
     });
     const nodeBody = buildNodeSyncBody({ config, files });
     const nodeRequest = validateContentNodeSyncRequest(nodeBody);
@@ -314,18 +373,18 @@ export async function runIndexStage({ importRecord, checkpoint }) {
 
     await checkpoint();
 
-    const copiedSource = await copyImportSourceToSources({
-        importRecord,
-        rootSlug: config.slug,
-    });
+    // A video has no uploaded file to offer for download.
+    const copiedSource = importRecord.source_url
+        ? null
+        : await copyImportSourceToSources({ importRecord, rootSlug: config.slug });
 
     await checkpoint();
 
-    const published = await publishBook({
+    const published = await publishFiles({
         metadataStage,
         markdownStage,
         embeddingsStage,
-        rootSlug: config.slug,
+        folder,
     });
 
     await checkpoint();
@@ -341,31 +400,8 @@ export async function runIndexStage({ importRecord, checkpoint }) {
             chunkResults.push(await syncContentChunks(tx, { request: record.request }));
         }
 
-        const [sourceFile] = await tx`
-            INSERT INTO content_node_source_files (
-                node_slug,
-                object_key,
-                file_name,
-                content_type,
-                byte_size,
-                sha256
-            )
-            VALUES (
-                ${config.slug},
-                ${copiedSource.objectKey},
-                ${importRecord.source_file_name},
-                ${importRecord.source_content_type},
-                ${copiedSource.fileSize},
-                ${importRecord.source_sha256}
-            )
-            ON CONFLICT (node_slug, file_name) DO UPDATE
-               SET object_key = EXCLUDED.object_key,
-                   content_type = EXCLUDED.content_type,
-                   byte_size = EXCLUDED.byte_size,
-                   sha256 = EXCLUDED.sha256,
-                   updated_at = NOW()
-            RETURNING id::text AS id, object_key, file_name, content_type, byte_size, sha256
-        `;
+        const sourceFile =
+            copiedSource && (await saveSourceFile(tx, { importRecord, copiedSource, nodeSlug: config.slug }));
 
         return { nodes, chunkResults, sourceFile };
     });
@@ -390,12 +426,8 @@ export async function runIndexStage({ importRecord, checkpoint }) {
             total: synced.chunkResults.reduce((total, entry) => total + entry.chunks, 0),
         },
         published,
-        source_file: {
-            ...synced.sourceFile,
-            byte_size: Number(synced.sourceFile.byte_size),
-            copied: copiedSource.copied,
-        },
-        artifacts: [`books/${config.slug}/`],
+        source_file: synced.sourceFile,
+        artifacts: [`${folder}/`],
         cache_hit: false,
     };
 

@@ -5160,6 +5160,8 @@ SET LOCAL client_min_messages = warning;
 DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT);
 DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ, INT, INT);
+DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT);
+DROP FUNCTION IF EXISTS create_import_with_stages(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT, TEXT);
 
 SET LOCAL client_min_messages = notice;
 
@@ -5175,7 +5177,9 @@ CREATE OR REPLACE FUNCTION create_import_with_stages(
     _pause_at_stage TEXT DEFAULT NULL,
     _requested_at TIMESTAMPTZ DEFAULT NULL,
     _max_documents INT DEFAULT NULL,
-    _max_chunks_per_document INT DEFAULT NULL
+    _max_chunks_per_document INT DEFAULT NULL,
+    _source_url TEXT DEFAULT NULL,
+    _speaker_attribution TEXT DEFAULT 'text'
 ) RETURNS JSONB
 LANGUAGE sql
 AS $$
@@ -5193,7 +5197,9 @@ AS $$
             pause_at_stage,
             requested_at,
             max_documents,
-            max_chunks_per_document
+            max_chunks_per_document,
+            source_url,
+            speaker_attribution
         )
         OVERRIDING SYSTEM VALUE
         VALUES (
@@ -5209,7 +5215,9 @@ AS $$
             _pause_at_stage,
             COALESCE(_requested_at, now()),
             _max_documents,
-            _max_chunks_per_document
+            _max_chunks_per_document,
+            _source_url,
+            CASE WHEN _source_url IS NOT NULL THEN _speaker_attribution END
         )
         RETURNING *
     ),
@@ -5239,6 +5247,8 @@ AS $$
         'source_byte_size', i.source_byte_size,
         'source_sha256', i.source_sha256,
         'source_object_key', i.source_object_key,
+        'source_url', i.source_url,
+        'speaker_attribution', i.speaker_attribution,
         'root_nanoid', i.root_nanoid,
         'state', i.state,
         'pause_at_stage', i.pause_at_stage,
@@ -5252,9 +5262,9 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION create_import_with_stages(
-    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT
+    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT, TEXT, TEXT
 )
-    IS 'Inserts one imports row with the supplied reserved id, requested_at (default now), optional test limits max_documents and max_chunks_per_document, and its five import_stages rows (position 1..5). A pause_at_stage of metadata starts the import paused; other pause requests are stored. Returns the created import summary as JSONB.';
+    IS 'Inserts one imports row with the supplied reserved id, requested_at (default now), optional test limits max_documents and max_chunks_per_document, and its five import_stages rows (position 1..5). A YouTube video gives _source_url and NULL file values; _speaker_attribution is stored only for a video. A pause_at_stage of metadata starts the import paused; other pause requests are stored. Returns the created import summary as JSONB.';
 
 -- Creates the import and enqueues the first metadata job in the same
 -- transaction. An import paused before metadata gets no job until resume.
@@ -5263,6 +5273,8 @@ SET LOCAL client_min_messages = warning;
 DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT);
 DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, TEXT, TIMESTAMPTZ, INT, INT);
+DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT);
+DROP FUNCTION IF EXISTS create_import_with_stages_and_first_job(BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT, TEXT);
 
 SET LOCAL client_min_messages = notice;
 
@@ -5278,7 +5290,9 @@ CREATE OR REPLACE FUNCTION create_import_with_stages_and_first_job(
     _pause_at_stage TEXT DEFAULT NULL,
     _requested_at TIMESTAMPTZ DEFAULT NULL,
     _max_documents INT DEFAULT NULL,
-    _max_chunks_per_document INT DEFAULT NULL
+    _max_chunks_per_document INT DEFAULT NULL,
+    _source_url TEXT DEFAULT NULL,
+    _speaker_attribution TEXT DEFAULT 'text'
 ) RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
@@ -5298,7 +5312,9 @@ BEGIN
         _pause_at_stage => _pause_at_stage,
         _requested_at => _requested_at,
         _max_documents => _max_documents,
-        _max_chunks_per_document => _max_chunks_per_document
+        _max_chunks_per_document => _max_chunks_per_document,
+        _source_url => _source_url,
+        _speaker_attribution => _speaker_attribution
     );
 
     IF v_created->>'state' = 'paused' THEN
@@ -5318,7 +5334,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION create_import_with_stages_and_first_job(
-    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT
+    BIGINT, TEXT, TEXT, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, INT, INT, TEXT, TEXT
 )
     IS 'Calls create_import_with_stages and inserts the first import.stage metadata job in the same transaction. Returns the import summary plus next_stage and job_id; a paused import gets no job.';
 
@@ -5563,6 +5579,9 @@ BEGIN
             'source_byte_size', v_import.source_byte_size,
             'source_sha256', v_import.source_sha256,
             'source_object_key', v_import.source_object_key,
+            'source_url', v_import.source_url,
+            'confirmed_authors', v_import.confirmed_authors,
+            'speaker_attribution', v_import.speaker_attribution,
             'root_nanoid', v_import.root_nanoid,
             'title', v_import.title,
             'title_slug', v_import.title_slug,
@@ -5609,11 +5628,17 @@ END;
 $$;
 
 COMMENT ON FUNCTION start_import_stage(BIGINT, TEXT)
-    IS 'Marks one import stage running and the import running, returning JSONB {status, import, stage}. Returns status already_completed when the stage already succeeded or was skipped, paused when the import is paused or a pause stops it before start, and waiting_confirmation for a slug conflict. A failed stage can be retried and clears its error.';
+    IS 'Marks one import stage running and the import running, returning JSONB {status, import, stage}. Returns status already_completed when the stage already succeeded or was skipped, paused when the import is paused or a pause stops it before start, and waiting_confirmation for a slug conflict or for authors to confirm. A failed stage can be retried and clears its error.';
 
 -- Marks one stage succeeded, records its cache artifacts and result, applies
--- metadata fields when the stage is metadata, stops at a slug conflict, and
--- schedules the next handled stage in the same transaction.
+-- metadata fields when the stage is metadata, stops when an administrator must
+-- confirm something, and schedules the next handled stage in the same transaction.
+SET LOCAL client_min_messages = warning;
+
+DROP FUNCTION IF EXISTS complete_import_stage_and_enqueue_next(BIGINT, TEXT, TEXT, TEXT, JSONB, TEXT[], TEXT, TEXT, TEXT, TEXT);
+
+SET LOCAL client_min_messages = notice;
+
 CREATE OR REPLACE FUNCTION complete_import_stage_and_enqueue_next(
     _import_id BIGINT,
     _stage TEXT,
@@ -5624,7 +5649,8 @@ CREATE OR REPLACE FUNCTION complete_import_stage_and_enqueue_next(
     _title TEXT DEFAULT NULL,
     _title_slug TEXT DEFAULT NULL,
     _root_slug TEXT DEFAULT NULL,
-    _slug_conflict_root_nanoid TEXT DEFAULT NULL
+    _slug_conflict_root_nanoid TEXT DEFAULT NULL,
+    _authors_confirmation_required BOOLEAN DEFAULT FALSE
 ) RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
@@ -5692,11 +5718,13 @@ BEGIN
                title_slug = COALESCE(_title_slug, title_slug),
                root_slug = COALESCE(_root_slug, root_slug),
                slug_conflict_root_nanoid = _slug_conflict_root_nanoid,
-               slug_confirmed_at = NULL
+               slug_confirmed_at = NULL,
+               authors_confirmation_required =
+                   COALESCE(_authors_confirmation_required, FALSE) AND confirmed_authors IS NULL
          WHERE id = _import_id
          RETURNING * INTO v_import;
 
-        IF v_import.slug_conflict_root_nanoid IS NOT NULL THEN
+        IF v_import.slug_conflict_root_nanoid IS NOT NULL OR v_import.authors_confirmation_required THEN
             UPDATE imports
                SET state = 'waiting_confirmation',
                    finished_at = NULL,
@@ -5711,7 +5739,8 @@ BEGIN
                 'next_stage', NULL,
                 'job_id', NULL,
                 'skipped_stages', '[]'::jsonb,
-                'slug_conflict_root_nanoid', v_import.slug_conflict_root_nanoid
+                'slug_conflict_root_nanoid', v_import.slug_conflict_root_nanoid,
+                'authors_confirmation_required', v_import.authors_confirmation_required
             );
         END IF;
     END IF;
@@ -5743,9 +5772,9 @@ END;
 $$;
 
 COMMENT ON FUNCTION complete_import_stage_and_enqueue_next(
-    BIGINT, TEXT, TEXT, TEXT, JSONB, TEXT[], TEXT, TEXT, TEXT, TEXT
+    BIGINT, TEXT, TEXT, TEXT, JSONB, TEXT[], TEXT, TEXT, TEXT, TEXT, BOOLEAN
 )
-    IS 'Marks a running import stage succeeded with its cache key, artifact prefix and result JSONB. For the metadata stage it stores title, title_slug, root_slug and slug_conflict_root_nanoid, clears slug_confirmed_at, and sets the import waiting_confirmation when a conflict exists. Otherwise it calls schedule_next_import_stage in the same transaction. When the completed index stage makes the import succeed, it also clears imports.root_deleted_at, inserts a bm25.reindex job and stores its id on the stage result. Returns the scheduling JSONB summary with ok and stage.';
+    IS 'Marks a running import stage succeeded with its cache key, artifact prefix and result JSONB. For the metadata stage it stores title, title_slug, root_slug and slug_conflict_root_nanoid, clears slug_confirmed_at, and sets the import waiting_confirmation when a conflict exists or when the authors need a confirmation that nobody gave yet. Otherwise it calls schedule_next_import_stage in the same transaction. When the completed index stage makes the import succeed, it also clears imports.root_deleted_at, inserts a bm25.reindex job and stores its id on the stage result. Returns the scheduling JSONB summary with ok and stage.';
 
 -- Marks one stage failed and records the failure on the import. The job queue
 -- retries the job according to its attempts and backoff; start_import_stage
@@ -5839,6 +5868,16 @@ BEGIN
      WHERE id = _import_id
      RETURNING * INTO v_import;
 
+    IF v_import.authors_confirmation_required THEN
+        RETURN jsonb_build_object(
+            'ok', true,
+            'confirmed', true,
+            'state', v_import.state,
+            'next_stage', NULL,
+            'job_id', NULL
+        );
+    END IF;
+
     v_scheduled := schedule_next_import_stage(_import_id, 1::smallint, _handled_stages);
 
     RETURN v_scheduled || jsonb_build_object('confirmed', true);
@@ -5846,7 +5885,65 @@ END;
 $$;
 
 COMMENT ON FUNCTION confirm_import_slug(BIGINT, TEXT[])
-    IS 'Confirms the slug conflict of one import in waiting_confirmation, sets slug_confirmed_at and calls schedule_next_import_stage after metadata (position 1) with the handled stages. Returns {ok:false, reason} when the import is not waiting_confirmation or has no conflict.';
+    IS 'Confirms the slug conflict of one import in waiting_confirmation, sets slug_confirmed_at and calls schedule_next_import_stage after metadata (position 1) with the handled stages. The import keeps waiting when its authors also need a confirmation. Returns {ok:false, reason} when the import is not waiting_confirmation or has no conflict.';
+
+-- Stores the authors that an administrator confirmed or corrected. An import that
+-- waits for them continues. An import that is paused or finished only stores them:
+-- the markdown stage reads them at its next run.
+CREATE OR REPLACE FUNCTION confirm_import_authors(
+    _import_id BIGINT,
+    _authors TEXT[],
+    _handled_stages TEXT[] DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_import imports%ROWTYPE;
+    v_scheduled JSONB;
+BEGIN
+    SELECT * INTO v_import FROM imports WHERE id = _import_id FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_not_found');
+    END IF;
+
+    IF v_import.source_url IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'authors_not_editable');
+    END IF;
+
+    IF COALESCE(cardinality(_authors), 0) = 0 THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'authors_required');
+    END IF;
+
+    IF v_import.state IN ('pending', 'running') THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'import_has_active_job');
+    END IF;
+
+    UPDATE imports
+       SET confirmed_authors = _authors,
+           authors_confirmation_required = FALSE
+     WHERE id = _import_id
+     RETURNING * INTO v_import;
+
+    IF v_import.state <> 'waiting_confirmation'
+       OR (v_import.slug_conflict_root_nanoid IS NOT NULL AND v_import.slug_confirmed_at IS NULL) THEN
+        RETURN jsonb_build_object(
+            'ok', true,
+            'authors', to_jsonb(v_import.confirmed_authors),
+            'state', v_import.state,
+            'next_stage', NULL,
+            'job_id', NULL
+        );
+    END IF;
+
+    v_scheduled := schedule_next_import_stage(_import_id, 1::smallint, _handled_stages);
+
+    RETURN v_scheduled || jsonb_build_object('authors', to_jsonb(v_import.confirmed_authors));
+END;
+$$;
+
+COMMENT ON FUNCTION confirm_import_authors(BIGINT, TEXT[], TEXT[])
+    IS 'Stores the confirmed authors of one YouTube import. An import in waiting_confirmation then continues after metadata (position 1), unless a slug conflict still waits. A paused or finished import keeps its state, and the markdown stage uses the authors at its next run. Returns {ok:false, reason} for an unknown import, an uploaded file, an empty list, or a pending or running import.';
 
 -- Requests a pause before a stage that has not started. The current stage may
 -- finish; schedule_next_import_stage or start_import_stage stops before the
@@ -6321,6 +6418,7 @@ BEGIN
                root_slug = NULL,
                slug_conflict_root_nanoid = NULL,
                slug_confirmed_at = NULL,
+               authors_confirmation_required = FALSE,
                pause_at_stage = CASE
                    WHEN pause_at_stage IS NOT NULL
                     AND import_stage_position(pause_at_stage) >= v_target.position
@@ -6945,6 +7043,7 @@ AS $$
             i.source_content_type,
             i.source_byte_size,
             i.source_sha256,
+            i.source_url,
             i.root_nanoid,
             i.title,
             i.title_slug,
@@ -6955,6 +7054,7 @@ AS $$
             i.max_chunks_per_document,
             i.slug_conflict_root_nanoid,
             i.slug_confirmed_at,
+            i.authors_confirmation_required,
             i.root_deleted_at,
             i.last_error,
             i.requested_at,
@@ -6997,6 +7097,8 @@ AS $$
                     'source_content_type', p.source_content_type,
                     'source_byte_size', p.source_byte_size,
                     'source_sha256', p.source_sha256,
+                    'source_url', p.source_url,
+                    'authors_confirmation_required', p.authors_confirmation_required,
                     'root_nanoid', p.root_nanoid,
                     'title', p.title,
                     'title_slug', p.title_slug,
@@ -7037,7 +7139,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION get_imports_page_data(INT, INT)
-    IS 'Returns one page of imports as a JSONB document: total and imports ordered by latest activity first. last_activity_at is the latest of imports.updated_at, the import stages updated_at and the import tasks updated_at. Each import summary contains integer ids as text, ISO 8601 UTC dates, source metadata, root identity, state, options, pause/conflict fields, last_error and stage progress counts. Limit is clamped to 1..100 and offset to >= 0.';
+    IS 'Returns one page of imports as a JSONB document: total and imports ordered by latest activity first. last_activity_at is the latest of imports.updated_at, the import stages updated_at and the import tasks updated_at. Each import summary contains integer ids as text, ISO 8601 UTC dates, source metadata (a file or a YouTube URL), root identity, state, options, pause/conflict fields, last_error and stage progress counts. Limit is clamped to 1..100 and offset to >= 0.';
 
 DROP FUNCTION IF EXISTS get_import_task_json(BIGINT);
 
@@ -7114,6 +7216,10 @@ AS $$
             'source_byte_size', i.source_byte_size,
             'source_sha256', i.source_sha256,
             'source_object_key', i.source_object_key,
+            'source_url', i.source_url,
+            'authors_confirmation_required', i.authors_confirmation_required,
+            'confirmed_authors', i.confirmed_authors,
+            'speaker_attribution', i.speaker_attribution,
             'root_nanoid', i.root_nanoid,
             'title', i.title,
             'title_slug', i.title_slug,

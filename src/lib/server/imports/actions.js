@@ -12,6 +12,19 @@ export async function runConfirmImportSlug({ importId, handledStages }) {
     return row.data;
 }
 
+export async function runConfirmImportAuthors({ importId, authors, handledStages }) {
+    const [row] = await sql.unsafe(
+        `SELECT confirm_import_authors(
+            _import_id => $1::bigint,
+            _authors => $2::text[],
+            _handled_stages => $3::text[]
+        ) AS data`,
+        [importId, authors, handledStages],
+    );
+
+    return row.data;
+}
+
 export async function runPauseImportBeforeStage({ importId, stage }) {
     const [row] = await sql.unsafe(
         `SELECT pause_import_before_stage(

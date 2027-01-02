@@ -12,8 +12,9 @@ import { countTocEntries, parseYaml } from "./metadata.js";
 import { limitMarkdownFiles } from "./import-limits.js";
 import { loadSucceededImportStage } from "./stage-inputs.js";
 import { beginImportTask, finishImportTask } from "./tasks.js";
+import { fixFileTitles, titleCaseOptions } from "./title-case.js";
 
-const MARKDOWN_CODE_VERSION = "22";
+const MARKDOWN_CODE_VERSION = "23";
 const TOC_NAME = "toc.yaml";
 const REPORT_NAME = "report.json";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
@@ -91,7 +92,9 @@ async function loadArtifacts(artifactPrefix) {
 
     const markdownPrefix = `${artifactPrefix}markdown/`;
     const [toc, report] = await Promise.all(
-        [TOC_NAME, REPORT_NAME].map((name) => readImportObjectText(`${artifactPrefix}${name}`)),
+        [TOC_NAME, REPORT_NAME].map((name) =>
+            keys.includes(`${artifactPrefix}${name}`) ? readImportObjectText(`${artifactPrefix}${name}`) : null,
+        ),
     );
 
     return {
@@ -105,16 +108,26 @@ async function loadArtifacts(artifactPrefix) {
     };
 }
 
+async function convertFiles(context) {
+    const { importRecord, stageRecord, signal, checkpoint } = context;
+    const files = await convertImportBook(context);
+
+    await checkpoint();
+
+    return await fixFileTitles(files, { documentTitle: importRecord.title, importRecord, stageRecord, signal });
+}
+
 export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, signal, reportProgress }) {
     const metadataStage = await loadSucceededImportStage(importRecord.id, "metadata");
-    const source = findImportSource(importRecord.source_content_type);
+    const source = findImportSource(importRecord);
     const cache = buildImportStageCache({
         sourceSha256: importRecord.source_sha256,
         stage: "markdown",
         options: {
             metadata_cache_key: metadataStage.cache_key,
             ...(importRecord.max_documents == null ? {} : { max_documents: importRecord.max_documents }),
-            [source.kind]: source.modelOptions(),
+            [source.kind]: source.modelOptions(importRecord),
+            ...titleCaseOptions(),
         },
         codeVersion: MARKDOWN_CODE_VERSION,
     });
@@ -125,8 +138,10 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
     const stored = await loadArtifacts(artifactPrefix);
     const converted =
         stored ??
-        (await convertImportBook({
-            bytes: await readImportObjectBytes(importRecord.source_object_key),
+        (await convertFiles({
+            // The video source reads the captions that the metadata stage saved.
+            bytes: source.kind === "video" ? null : await readImportObjectBytes(importRecord.source_object_key),
+            metadataStage,
             importRecord,
             stageRecord,
             checkpoint,
@@ -140,7 +155,7 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
     if (!stored) {
         // An earlier run can leave files of another answer of the model.
         await deleteImportObjects({ prefix: artifactPrefix });
-        await writeImportObjectText(`${artifactPrefix}${TOC_NAME}`, converted.toc);
+        if (converted.toc !== null) await writeImportObjectText(`${artifactPrefix}${TOC_NAME}`, converted.toc);
 
         for (const image of converted.images) {
             await writeImportObjectBytes(`${artifactPrefix}markdown/images/${image.name}`, image.bytes);
@@ -168,8 +183,8 @@ export async function runMarkdownStage({ importRecord, stageRecord, checkpoint, 
         result: {
             source_kind: source.kind,
             images: converted.images.length,
-            toc_entries: countTocEntries(parseYaml(converted.toc).toc),
-            artifacts: [TOC_NAME, "markdown/", REPORT_NAME],
+            toc_entries: converted.toc === null ? 0 : countTocEntries(parseYaml(converted.toc).toc),
+            artifacts: [...(converted.toc === null ? [] : [TOC_NAME]), "markdown/", REPORT_NAME],
             ...saved,
             [source.kind]: source.summarize(JSON.parse(converted.report)),
         },

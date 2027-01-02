@@ -418,7 +418,11 @@ variable is unset or empty.
     API attempt, in seconds. Default `300`.
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_LLM_API_KEY` — provider API key. No
     default; the Open Library match and EPUB role fallbacks are skipped without
-    it.
+    it. PDF and YouTube imports are refused without it.
+- **YouTube imports**
+  - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_YT_DLP_PATH` — path of the `yt-dlp`
+    program. Default `yt-dlp`, found on the `PATH`. The container image
+    contains it. Install it on your machine to import a video locally.
 - **MCP read-only server**
   - `SKLEIN_BIBLIOGRAPHY_CORPUS_INDEXER_MCP_READONLY_POSTGRES_PASSWORD` —
     password of the reader role. No default; the endpoint returns 503 when it is

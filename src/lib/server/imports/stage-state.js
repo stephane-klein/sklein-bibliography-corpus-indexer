@@ -25,7 +25,8 @@ export async function completeImportStage({ importId, stage, cacheKey, artifactP
             _title => $7::text,
             _title_slug => $8::text,
             _root_slug => $9::text,
-            _slug_conflict_root_nanoid => $10::text
+            _slug_conflict_root_nanoid => $10::text,
+            _authors_confirmation_required => $11::boolean
         ) AS data`,
         [
             importId,
@@ -38,6 +39,7 @@ export async function completeImportStage({ importId, stage, cacheKey, artifactP
             metadata?.title_slug ?? null,
             metadata?.root_slug ?? null,
             metadata?.slug_conflict_root_nanoid ?? null,
+            metadata?.authors_confirmation_required === true,
         ],
     );
 

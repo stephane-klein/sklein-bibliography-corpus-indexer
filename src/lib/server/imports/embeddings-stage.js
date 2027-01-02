@@ -105,7 +105,7 @@ function validateChunkSidecar(relativePath, document) {
 
     if (
         typeof manifest.source_file !== "string" ||
-        !manifest.source_file.startsWith("books/") ||
+        !/^(?:books|videos)\//.test(manifest.source_file) ||
         !manifest.source_file.endsWith(`/markdown/${relativePath}`)
     ) {
         throw new Error(`Sidecar source_file does not match ${relativePath}`);

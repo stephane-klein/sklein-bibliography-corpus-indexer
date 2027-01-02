@@ -37,9 +37,27 @@ test("formats the import, stages, artifacts and cost", () => {
     const text = formatImportDocument(importDocument());
 
     assert.match(text, /Import #42 · running · A Book/);
-    assert.match(text, /\[succeeded\] metadata \(1\) · artifacts: config\.yaml, toc\.raw\.yaml/);
+    assert.match(text, /\[succeeded\] metadata \(1\) · artifacts: config\.yaml, openlibrary\.json/);
     assert.match(text, /\[pending\] markdown \(2\)/);
     assert.match(text, /cost: \$0\.003100/);
+});
+
+test("shows the URL of a video and the authors to confirm", () => {
+    const text = formatImportDocument(
+        importDocument({
+            import: {
+                title: null,
+                source_file_name: null,
+                source_byte_size: null,
+                source_url: "https://www.youtube.com/watch?v=ZKiqvj-qrK8",
+                authors_confirmation_required: true,
+            },
+        }),
+    );
+
+    assert.match(text, /^Import #42 · running · https:\/\/www\.youtube\.com\/watch\?v=ZKiqvj-qrK8$/m);
+    assert.match(text, /^source: https:\/\/www\.youtube\.com\/watch\?v=ZKiqvj-qrK8 · sha256:/m);
+    assert.match(text, /authors to confirm in the web interface/);
 });
 
 test("shows pause requests, slug conflicts, test limits and errors", () => {

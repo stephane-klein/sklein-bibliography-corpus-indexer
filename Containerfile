@@ -31,6 +31,12 @@ FROM node:26-slim
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
+# yt-dlp reads the YouTube videos of the import pipeline. This program contains its own
+# Python. YouTube changes often, so an old version stops working: update the version and
+# the checksum together.
+ADD --chmod=755 --checksum=sha256:57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a \
+    https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux /usr/local/bin/yt-dlp
+
 RUN npm install -g pnpm@12.30.1
 
 WORKDIR /app/

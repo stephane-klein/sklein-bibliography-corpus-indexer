@@ -20,6 +20,7 @@ export async function load({ params, locals }) {
                n.source_kind,
                n.derivative_kind,
                n.derivative_variant,
+               n.metadata->>'speaker_attribution' AS speaker_attribution,
                n.content,
                n.owner_user_id,
                n.verified_at,
