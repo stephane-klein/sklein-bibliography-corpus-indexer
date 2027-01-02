@@ -138,7 +138,12 @@ export function cutSections(lines, bookTitle, maxWords = MAX_WORDS) {
 // A footnote is on the page of its call. An endnote is far from it. So use the call of
 // the closest number, on the same page of notes or on the page before.
 function orphanPage(label, notePairs) {
-    const [, page, number] = ORPHAN_RE.exec(label);
+    const match = ORPHAN_RE.exec(label);
+
+    // A note with a call number can lose its call when the body changes. It has no page.
+    if (!match) return null;
+
+    const [, page, number] = match;
     const near = notePairs
         .filter(
             (pair) =>
@@ -230,6 +235,14 @@ export function splitBook(body, { title: bookTitle, headings = [], notePairs = [
         if (owners.has(label)) continue;
 
         const page = orphanPage(label, notePairs);
+
+        if (page === null) {
+            problems.push(`Note ${label} has no call and no page`);
+
+            if (sections.length > 0) sections[0].notes.push(label);
+            continue;
+        }
+
         const owner = pages.findLastIndex((start) => start !== null && start <= page);
         sections[Math.max(owner, 0)].notes.push(label);
     }

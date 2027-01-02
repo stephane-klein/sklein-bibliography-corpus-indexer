@@ -90,6 +90,17 @@ test("notes without call", () => {
     );
 });
 
+test("note without call and without page", () => {
+    const { sections, report } = split(
+        "## Un\n\nTexte[^1].\n\n## Deux\n\nB.\n\n[^1]: A.\n\n[^3]: Sans appel.\n\n[^abc]: Sans page.",
+    );
+
+    includes(sections[0].markdown, "[^3]: Sans appel.");
+    includes(sections[0].markdown, "[^abc]: Sans page.");
+    assert.ok(report.note_problems.includes("Note 3 has no call and no page"));
+    assert.ok(report.note_problems.includes("Note abc has no call and no page"));
+});
+
 test("distant reference", () => {
     const { sections, report } = split(
         "## Un\n\nTexte[^1].\n\n## Deux\n\nTexte[^2].\n\n[^1]: J. Schumpeter, *Histoire*, 1954.\n\n[^2]: J. Schumpeter, *op. cit.*, p. 4.",
